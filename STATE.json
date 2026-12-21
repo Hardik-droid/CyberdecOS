@@ -553,10 +553,9 @@
     },
     "06": {
       "title": "Application manager, settings, terminal and files",
-      "status": "BLOCKED",
-      "updated_at": "2026-12-21T12:04:10Z",
+      "status": "PASS",
+      "updated_at": "2026-12-21T13:04:00Z",
       "report_path": "docs/phase-reports/phase-06.md",
-      "blocker_summary": "Phase 06 Rust daemon app discovery, Slint Files/Network/Settings+Power views, atomic TOML settings, and 37 Rust + 138 Python host tests PASS; live Linux CI build and QEMU VM D-Bus/logind/app-launch checks are pending next CI tag push.",
       "tests": [
         {
           "name": "phase06-rust-fmt-clippy-test",
@@ -564,7 +563,7 @@
           "environment": "Windows 11 Home, rustc 1.97.1",
           "exit_code": 0,
           "expected_exit_code": 0,
-          "timestamp": "2026-12-21T12:01:30Z",
+          "timestamp": "2026-12-21T12:24:42Z",
           "log_path": "docs/phase-reports/phase-06.md",
           "result": "PASS"
         },
@@ -574,8 +573,48 @@
           "environment": "Windows 11 Home, Python 3.13.7",
           "exit_code": 0,
           "expected_exit_code": 0,
-          "timestamp": "2026-12-21T12:04:10Z",
+          "timestamp": "2026-12-21T12:15:50Z",
           "log_path": "docs/phase-reports/phase-06.md",
+          "result": "PASS"
+        },
+        {
+          "name": "ci-phase06-linux-build-and-smoke",
+          "command": "GitHub Actions build-virtual (tag virtual-build-011, run 50803039673, commit e2461d3d1cf0)",
+          "environment": "GitHub Actions ubuntu-24.04 (Debian 13 trixie amd64, QEMU TCG 2 vCPUs, 2048 MiB)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T12:56:56Z",
+          "log_path": "work/ci-run-50803039673/phase05/reports/desktop-metrics.json",
+          "result": "PASS"
+        },
+        {
+          "name": "windows-phase06-cold-boot-1-views-and-screenshots",
+          "command": "py -3 scripts/ci/qemu_smoke.py --artifact-dir artifacts/virtual-x86_64/virtual-x86_64-20261221T125227Z-e2461d3d1cf0 --smoke-arg cyberdeck.phase06_smoke=1 --marker-prefix CYBERDECK_PHASE06_OK --graphics-device virtio-vga",
+          "environment": "Windows 11 Home, QEMU 11.2.0 TCG, 2 vCPUs, 2048 MiB, disposable QCOW2 overlay",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T13:00:52Z",
+          "log_path": "work/phase06-boot1/result.json",
+          "result": "PASS"
+        },
+        {
+          "name": "windows-phase06-cold-boot-2-metrics-and-ipc",
+          "command": "py -3 scripts/ci/qemu_smoke.py --artifact-dir artifacts/virtual-x86_64/virtual-x86_64-20261221T125227Z-e2461d3d1cf0 --smoke-arg cyberdeck.phase05_smoke=1 --marker-prefix CYBERDECK_PHASE05_OK --graphics-device virtio-vga",
+          "environment": "Windows 11 Home, QEMU 11.2.0 TCG, fresh independent disposable QCOW2 overlay",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T13:02:24Z",
+          "log_path": "work/phase06-boot2/result.json",
+          "result": "PASS"
+        },
+        {
+          "name": "windows-phase06-console-recovery-boot",
+          "command": "py -3 scripts/ci/qemu_smoke.py --artifact-dir artifacts/virtual-x86_64/virtual-x86_64-20261221T124305Z-e2461d3d1cf0 --marker-prefix CYBERDECK_BOOT_OK",
+          "environment": "Windows 11 Home, QEMU 11.2.0 TCG, disposable QCOW2 overlay",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T13:03:10Z",
+          "log_path": "work/phase06-console-recovery/result.json",
           "result": "PASS"
         }
       ]
@@ -624,5 +663,5 @@
   "blockers": [
     "Physical Lenovo TB-X304L is not connected/authorized for Phase 10 read-only discovery, blocking Phase 11 hardware-specific verification; arm64 source lock remains UNRESOLVED."
   ],
-  "last_verified_commit": "677c2c1a248a"
+  "last_verified_commit": "e2461d3d1cf0"
 }

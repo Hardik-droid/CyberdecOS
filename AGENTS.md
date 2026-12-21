@@ -67,6 +67,12 @@ This file is the permanent rule contract for all coding-agent sessions working i
 - Write concrete decisions and remaining work into the handoff before the session ends.
 - Never infer that missing context means permission to redesign the architecture.
 
+### G. Rolling Rollback and Cleanup Policy
+- Keep **only one** verified rolling rollback generation on local disk (`artifacts/virtual-x86_64/<latest-console>` and `artifacts/virtual-x86_64/<latest-desktop>`) plus its matching `work/` verification logs and an annotated Git tag (`rollback-phaseNN-v1`).
+- Only after all acceptance criteria for a new phase pass, promote the new verified generation as the sole rolling rollback baseline and remove superseded local artifact generations, obsolete temporary test cases, and historical `work/` execution logs.
+- Preserve Git history and permanent regression test suites (`tests/`).
+- Never delete active QEMU backing images or overlays while a VM is running, and never delete remote Git release/rollback tags without explicit user authorization.
+
 ## Architecture Contract
 
 ```text

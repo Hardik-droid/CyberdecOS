@@ -1,7 +1,23 @@
 # Phase 06 — Application manager, settings, terminal and files
 
-Status: BLOCKED (Rust daemon app discovery, native Slint Files/Network/Settings+Power views, atomic TOML settings, and host test suites PASS; live Linux CI build & QEMU VM D-Bus/logind/app-launch checks pending tag push)
-Target: `virtual-x86_64` (`phase06-apps-settings` branch, built on `rollback-phase05-v1` `3405a60cfdde`; zero tablet activity)
+Status: PASS (`virtual-x86_64` CI build + Linux Rust/Slint + two independent Windows 11 QEMU 11.2.0 cold boots + real `Files`/`Network`/`Settings` `1280x800` screenshots; zero tablet activity)
+Target: `virtual-x86_64` (`phase06-apps-settings` branch, rollback tag `rollback-phase06-v1`)
+Verified Artifacts:
+- Desktop: `artifacts/virtual-x86_64/virtual-x86_64-20261221T125227Z-e2461d3d1cf0` (`444,402,210` B zip, GitHub Actions run `50803039673`, tag `virtual-build-011`)
+- Console Recovery: `artifacts/virtual-x86_64/virtual-x86_64-20261221T124305Z-e2461d3d1cf0` (`321,955,719` B zip)
+
+## Live QEMU & CI Verification (`2026-12-21T13:03:10Z`)
+- **GitHub Actions (`50803039673`, `virtual-build-011`):** `phase04-console` (`2m 47s`) and `phase05-desktop` (`10m 44s`) both **PASS** (`guest_cpu_percent: 4.99%`, `guest_used_kib: 233,204`, `shell_rss_kib: 24,516`).
+- **Cold Boot #1 (`CYBERDECK_PHASE06_OK`, `1m 36s`):**
+  - `PHASE06_APPS_DISCOVERED:OK`: `cyberdeckctl apps list --json` returned `terminal`, `files`, `network`, `settings` from `/usr/share/cyberdeck/apps`.
+  - `PHASE06_CORRUPT_SETTINGS_SURVIVED:OK`: corrupted `settings.toml` fell back to defaults without crashing and displayed `Invalid settings.toml (using defaults): settings validation error: missing required schema_version`.
+  - `foot --working-directory /home/cyber /bin/true` succeeded inside Cage.
+  - Captured real `1280x800` `grim` PNGs: `work/phase06-boot1/files-1280x800.png` (`35,330` B), `network-1280x800.png` (`39,261` B), `settings-1280x800.png` (`64,633` B).
+- **Cold Boot #2 (`CYBERDECK_PHASE05_OK`, `1m 24s`):**
+  - Verified `PipeWire STREAM_OK_PW_PLAY`, `foot OK`, and `PHASE05_DAEMON_RESTART_SURVIVED:OK` (`LIVE -> RETRY -> LIVE`).
+  - Resource comparison vs Phase 05 (`5.16%` CPU, `231,676 KiB` used, `24,164 kB` shell RSS): Phase 06 measured `6.45%` CPU, `238,580 KiB` used (`233.0 MiB`), `24,600 kB` `cyberdeck-shell` RSS (`24.0 MiB`), `16,804 kB` `cage` RSS, `2,492 kB` `cyberdeckd` RSS.
+- **Console Recovery Boot (`CYBERDECK_BOOT_OK`, `39s`):** Verified on `virtual-x86_64-20261221T124305Z-e2461d3d1cf0`.
+- **Honest Limitations:** `busctl ... CanReboot` as unprivileged `cyber` returned `Access denied` (minimal Debian 13 omits `polkitd` and `su` lacks an active seat), so `Settings` honestly displays `Reboot (N/A)` / `Power Off (N/A)` unless authorized. Interactive SDL mouse/keyboard click-through and persistent overlay reboot are left for manual inspection in the open SDL window.
 
 ## Phase 06 Runtime Integration (`2026-12-21T12:04:10Z`)
 - **Daemon App Discovery (`crates/daemon/src/apps.rs`, `handler.rs`):** Replaced empty `list_applications` stub with `.toml` descriptor discovery from `/usr/share/cyberdeck/apps` (or `CYBERDECK_APPS_DIR`), validating `schema_version = 1`, rejecting forbidden shell keys, shell interpreters, traversal paths, `run_as_root = true`, duplicate IDs, and incompatible architectures, and checking executable presence on disk.
