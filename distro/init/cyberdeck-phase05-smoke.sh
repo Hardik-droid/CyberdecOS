@@ -25,7 +25,6 @@ fail() {
 }
 
 stop_cage_session() {
-    local i
     if [[ -n "${WORK_DIR}" && -d "${WORK_DIR}" ]]; then
         : > "${WORK_DIR}/stop" 2>/dev/null || true
     fi
