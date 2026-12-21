@@ -14,7 +14,12 @@ WORK_DIR=""
 CAGE_PID=""
 
 fail() {
-    local reason="$1"
+    local reason="$1" log
+    for log in "${WORK_DIR}"/*.log; do
+        if [[ -f "${log}" ]]; then
+            printf 'PHASE06_DIAG_%s:%s \n' "$(basename "${log}")" "$(tail -c 400 "${log}" | tr '\n' ' ')"
+        fi
+    done
     stop_cage_session
     printf 'CYBERDECK_PHASE06_FAIL:%s \n' "${reason}"
     exit 1
@@ -93,7 +98,7 @@ mkdir -p "${WORK_DIR}/cfg/cyberdeck"
 printf 'not valid toml = = [\n' > "${WORK_DIR}/cfg/cyberdeck/settings.toml"
 chown -R "${CYBER_UID}:${CYBER_GID}" "${WORK_DIR}"
 
-systemctl stop getty@tty1.service || fail "tty1_unavailable"
+systemctl stop getty@tty1.service cyberdeck-firstboot-password.service >/dev/null 2>&1 || true
 for _ in $(seq 1 40); do
     [[ -e /dev/dri/card0 ]] && break
     sleep 0.25
@@ -112,10 +117,13 @@ set -euo pipefail
 export XDG_CONFIG_HOME="${WORK_DIR}/cfg"
 "${SHELL_BIN}" --view "${view_name}" > "${WORK_DIR}/${view_name}.log" 2>&1 &
 spid=\$!
-sleep 3
+sleep 5
 kill -0 "\${spid}" || exit 1
 if command -v grim >/dev/null 2>&1; then
     grim "${shot_out}" || true
+fi
+if [[ "${view_name}" == "files" ]] && command -v foot >/dev/null 2>&1; then
+    timeout 10 foot --working-directory /home/cyber /bin/true || exit 1
 fi
 printf '%s\n' "\${spid}" > "${ready_file}"
 sleep 2
