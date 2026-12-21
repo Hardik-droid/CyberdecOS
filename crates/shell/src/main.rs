@@ -75,10 +75,19 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
     let current_dir = Arc::new(Mutex::new(resolve_user_home()));
     let current_entries: Arc<Mutex<Vec<DirEntryInfo>>> = Arc::new(Mutex::new(Vec::new()));
     let settings_path = resolve_settings_path();
-    let initial_settings = settings_path
-        .as_deref()
-        .and_then(|p| load_settings(p).ok())
-        .unwrap_or_default();
+    let (initial_settings, initial_settings_err) = match settings_path.as_deref() {
+        Some(p) => match load_settings(p) {
+            Ok(cfg) => (cfg, None),
+            Err(err) => (ShellSettings::default(), Some(err.to_string())),
+        },
+        None => (ShellSettings::default(), None),
+    };
+    if let Some(err) = &initial_settings_err {
+        state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .record_activity(format!("Settings load failed (using defaults): {err}"));
+    }
     let cfg_state = Arc::new(Mutex::new(initial_settings));
 
     {
@@ -94,6 +103,11 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
         refresh_network_ui(&ui);
         let cfg = cfg_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
         refresh_settings_ui(&ui, &cfg, settings_path.as_deref());
+        if let Some(err) = initial_settings_err {
+            ui.set_cfg_settings_status(SharedString::from(format!(
+                "Invalid settings.toml (using defaults): {err}"
+            )));
+        }
     }
     let start_view = match view {
         ShellView::Overview => "overview",

@@ -240,6 +240,18 @@ run_as_root = true
 "#;
     assert!(parse_descriptor_str(root_bad, "x86_64").is_err());
 
+    let wrong_arch = r#"
+schema_version = 1
+id = "armonly"
+name = "ArmOnly"
+exec_path = "/usr/bin/foot"
+architectures = ["aarch64"]
+
+[availability]
+run_as_root = false
+"#;
+    assert!(parse_descriptor_str(wrong_arch, "x86_64").is_err());
+
     let tmp = std::env::temp_dir().join(format!("cd_apps_test_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();

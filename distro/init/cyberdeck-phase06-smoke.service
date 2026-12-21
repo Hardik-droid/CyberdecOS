@@ -1,0 +1,22 @@
+[Unit]
+Description=CyberDeck OS Phase 06 desktop & app integration smoke test (cmdline-gated)
+Documentation=file:///etc/cyberdeck-build
+ConditionKernelCommandLine=cyberdeck.phase06_smoke=1
+DefaultDependencies=yes
+After=local-fs.target dbus.service systemd-udevd.service systemd-logind.service cyberdeck-daemon.service
+Wants=dbus.service systemd-udevd.service systemd-logind.service cyberdeck-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/cyberdeck/phase06-smoke.sh
+StandardOutput=journal+console
+StandardError=journal+console
+RemainAfterExit=no
+PrivateNetwork=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target

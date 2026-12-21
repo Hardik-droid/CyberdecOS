@@ -1347,7 +1347,12 @@ class TestWave3Phase04Phase05AndSessionParity(unittest.TestCase):
         # Verify qemu_smoke.py marker prefixes & zero default QMP port.
         self.assertEqual(
             set(qemu_smoke.MARKER_PREFIX_TO_FAIL),
-            {"CYBERDECK_BOOT_OK", "CYBERDECK_PHASE04_OK", "CYBERDECK_PHASE05_OK"},
+            {
+                "CYBERDECK_BOOT_OK",
+                "CYBERDECK_PHASE04_OK",
+                "CYBERDECK_PHASE05_OK",
+                "CYBERDECK_PHASE06_OK",
+            },
         )
         cmd = qemu_smoke.build_qemu_command(
             qemu_bin="qemu-system-x86_64",

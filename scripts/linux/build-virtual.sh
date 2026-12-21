@@ -982,6 +982,16 @@ PY
     chmod 0644 "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-phase05-smoke.service"
     ln -sfn /etc/systemd/system/cyberdeck-phase05-smoke.service \
         "${ROOTFS_STAGE}/etc/systemd/system/multi-user.target.wants/cyberdeck-phase05-smoke.service"
+
+    # Install cmdline-gated Phase 06 desktop & app integration smoke unit (cyberdeck.phase06_smoke=1).
+    cp -- "${REPO_ROOT}/distro/init/cyberdeck-phase06-smoke.sh" \
+          "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/phase06-smoke.sh"
+    chmod 0755 "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/phase06-smoke.sh"
+    cp -- "${REPO_ROOT}/distro/init/cyberdeck-phase06-smoke.service" \
+          "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-phase06-smoke.service"
+    chmod 0644 "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-phase06-smoke.service"
+    ln -sfn /etc/systemd/system/cyberdeck-phase06-smoke.service \
+        "${ROOTFS_STAGE}/etc/systemd/system/multi-user.target.wants/cyberdeck-phase06-smoke.service"
 fi
 
 # Verify smoke-test runtime tools exist inside the guest (bash, mountpoint, findmnt, systemctl, dpkg, mktemp, uname).

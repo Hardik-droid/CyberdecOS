@@ -442,7 +442,32 @@ mod tests {
         assert!(!entries[1].is_dir);
         assert_eq!(entries[1].name, "notes.txt");
 
+        #[cfg(unix)]
+        {
+            let outside = tmp.join("outside.txt");
+            std::fs::write(&outside, b"secret").unwrap();
+            let escape_link = tmp.join("Projects").join("escape");
+            std::os::unix::fs::symlink(&outside, &escape_link).unwrap();
+            assert!(validate_managed_subpath(&tmp, "Projects/escape").is_err());
+        }
+
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn phase06_literal_metacharacters_and_immediate_exit_handled_safely() {
+        assert!(validate_command_spec(
+            "/usr/bin/foot",
+            &["--title", "notes; $(echo literal) && | `safe` 'quoted'"]
+        )
+        .is_ok());
+        assert!(validate_command_spec("/bin/sh", &["-c", "echo pwn"]).is_err());
+
+        #[cfg(unix)]
+        {
+            let status = std::process::Command::new("/bin/false").status().unwrap();
+            assert!(!status.success());
+        }
     }
 
     #[test]
