@@ -16,7 +16,7 @@ if ! command -v cage >/dev/null 2>&1 || [[ ! -x /usr/bin/cyberdeck-shell ]]; the
 fi
 
 if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
-    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    export XDG_RUNTIME_DIR="/run/user/${EUID}"
 fi
 if [[ ! -d "${XDG_RUNTIME_DIR}" || ! -w "${XDG_RUNTIME_DIR}" ]]; then
     printf 'cyberdeck-session: XDG_RUNTIME_DIR (%s) missing or not writable; check libpam-systemd / logind.\n' "${XDG_RUNTIME_DIR}" >&2
