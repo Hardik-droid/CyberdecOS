@@ -31,6 +31,14 @@
 - `-ConfigureDevLogin` interactive password setup requires live `Read-Host` input from the user and was not pre-seeded with any default password.
 - `Settings`, `Network`, and `Files` interactive views remain `UNAVAILABLE` until Phase 06.
 
+### Interactive tty1 login and keyboard test
+
+In a separate disposable QEMU boot of `virtual-build-008`, a temporary read-only disk provisioned a random test password. Signing in on tty1 launched Cage and the Slint desktop automatically. Arrow keys moved the highlight to Terminal, Enter opened Foot, and `whoami` printed `cyber`. After `exit`, the left arrow moved the highlight back to Security. Foot reported a fallback to C.UTF-8 and the tty banner showed a missing punctuation glyph.
+
+The interactive desktop averaged **5.26% guest CPU** over 15 seconds (150 busy and 2700 idle ticks). MemTotal minus MemAvailable was **211.2 MiB**. The shell, Cage and daemon used 24740, 18312 and 2412 KiB RSS respectively. These samples were taken before opening Foot. The other measurements above come from the automated restart scenarios.
+
+Local logs and 1280?800 captures are in `work/local05/term008/`. The [Actions run](https://github.com/Hardik-droid/CyberdecOS/actions/runs/50787392049) includes the [desktop bundle](https://github.com/Hardik-droid/CyberdecOS/actions/runs/50787392049/artifacts/17431604066), [console recovery bundle](https://github.com/Hardik-droid/CyberdecOS/actions/runs/50787392049/artifacts/17432086384) and [QEMU evidence](https://github.com/Hardik-droid/CyberdecOS/actions/runs/50787392049/artifacts/17431693926). The Linux workflow passed. A separate Windows test of mount cleanup could not start Git Bash due to an MSYS permission error.
+
 ## Earlier blocked report (historical)
 
 Phase 04 passed locally. The standalone Windows Slint build and 11 tests passed. The desktop profile starts Cage and the software-rendered Slint client for cyber after interactive tty1 login. Serial and other TTYs remain recovery paths. The smoke gate now requires DRM, a PipeWire stream and a 1280×800 QEMU capture in CI. It samples guest CPU over ten seconds and records guest memory and shell RSS. Headless fallback can provide diagnostics only.

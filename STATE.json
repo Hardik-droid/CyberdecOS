@@ -420,16 +420,6 @@
           "timestamp": "2026-12-21T05:26:31Z",
           "log_path": "work/local04/launcher.log",
           "result": "PASS"
-        },
-        {
-          "name": "virtual-build-008-phase-04",
-          "command": "build-virtual.yml at virtual-build-008",
-          "environment": "GitHub Actions ubuntu-24.04, Debian 13 amd64 guest, QEMU TCG",
-          "exit_code": 0,
-          "expected_exit_code": 0,
-          "timestamp": "2026-12-21T11:53:29Z",
-          "log_path": "https://github.com/Hardik-droid/CyberdecOS/actions/runs/50787392049/job/156728805897",
-          "result": "PASS"
         }
       ]
     },
@@ -547,16 +537,6 @@
           "expected_exit_code": 0,
           "timestamp": "2026-12-21T05:55:30Z",
           "log_path": "work/local05/clippy.log",
-          "result": "PASS"
-        },
-        {
-          "name": "virtual-build-008-phase-05",
-          "command": "build-virtual.yml at virtual-build-008",
-          "environment": "GitHub Actions ubuntu-24.04, Debian 13 amd64 guest, QEMU TCG",
-          "exit_code": 0,
-          "expected_exit_code": 0,
-          "timestamp": "2026-12-21T11:53:29Z",
-          "log_path": "https://github.com/Hardik-droid/CyberdecOS/actions/runs/50787392049/job/156730822662",
           "result": "PASS"
         },
         {
