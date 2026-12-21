@@ -104,7 +104,7 @@ reject_x86_leakage_value() {
     local lower
     lower="$(printf '%s' "${val}" | tr '[:upper:]' '[:lower:]')"
     case "${lower}" in
-        *x86_64*|*x86-64*|*amd64*|*i386*|*i686*|*virtual-x86*|*linux-image-amd64*)
+        *linux-image-amd64*|*x86_64*|*x86-64*|*amd64*|*i386*|*i686*|*virtual-x86*)
             cb_die "TARGET_LEAKAGE_REJECTED: ${label} contains forbidden x86/amd64 token: ${val}"
             ;;
     esac
