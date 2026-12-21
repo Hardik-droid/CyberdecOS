@@ -5,13 +5,16 @@
 //! launcher safety, and restart-cap backoff can be unit-tested on any host.
 
 pub mod cli;
+pub mod dev;
 pub mod files;
 pub mod gaming;
+pub mod homelab;
 pub mod ipc;
 pub mod launcher;
 pub mod network;
 pub mod power;
 pub mod protocol;
+pub mod security;
 pub mod settings;
 pub mod state;
 
@@ -595,5 +598,156 @@ mod tests {
         );
         let net = probe_network_provider();
         assert!(!net.provider.is_empty());
+    }
+
+    #[test]
+    fn phase08_security_dev_and_homelab_safety_and_parsers() {
+        use crate::dev::{
+            build_editor_terminal_argv, list_projects, probe_dev_tools, validate_project_dir,
+        };
+        use crate::homelab::{
+            atomic_save_hosts, build_ssh_readonly_argv, parse_and_validate_hosts, HostKeyPolicy,
+            ReadOnlyCheck, SshHostRecord,
+        };
+        use crate::security::{
+            build_nmap_probe_argv, build_tcpdump_offline_argv, probe_security_tools,
+            validate_lab_target, WIFI_MONITOR_MODE_STATUS, WIFI_PACKET_INJECTION_STATUS,
+        };
+
+        assert_eq!(WIFI_MONITOR_MODE_STATUS, "UNTESTED");
+        assert_eq!(WIFI_PACKET_INJECTION_STATUS, "UNTESTED");
+        assert!(validate_lab_target("192.0.2.10").is_ok());
+        assert!(validate_lab_target("lab.local; rm -rf /").is_err());
+        assert!(validate_lab_target("-oX").is_err());
+        assert!(build_nmap_probe_argv("192.0.2.10", false).is_err());
+        let nmap_argv = build_nmap_probe_argv("192.0.2.10", true).unwrap();
+        assert_eq!(nmap_argv, vec!["-sn", "-n", "192.0.2.10"]);
+        assert!(!probe_security_tools().is_empty());
+
+        let tmp = std::env::temp_dir().join(format!("cd_phase08_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let caps = tmp.join("Captures");
+        let projs = tmp.join("Projects");
+        std::fs::create_dir_all(&caps).unwrap();
+        std::fs::create_dir_all(projs.join("My Rust App")).unwrap();
+        std::fs::write(projs.join("My Rust App").join("Cargo.toml"), b"[package]\n").unwrap();
+        let cap_file = caps.join("sample.pcap");
+        std::fs::write(&cap_file, b"\xd4\xc3\xb2\xa1").unwrap();
+
+        let td_argv = build_tcpdump_offline_argv(&caps, "sample.pcap", 50).unwrap();
+        assert_eq!(td_argv[0], "-nn");
+        assert_eq!(td_argv[2], "50");
+        assert!(build_tcpdump_offline_argv(&caps, "../outside.pcap", 10).is_err());
+
+        let listed = list_projects(&projs).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "My Rust App");
+        assert_eq!(listed[0].project_kind, "Rust");
+        assert!(validate_project_dir(&projs, "My Rust App").is_ok());
+        assert!(validate_project_dir(&projs, "../Captures").is_err());
+        assert_eq!(
+            build_editor_terminal_argv("/usr/bin/nvim")[2],
+            "/usr/bin/nvim"
+        );
+        assert!(!probe_dev_tools().is_empty());
+
+        let hosts_path = tmp.join("hosts.toml");
+        let rec = SshHostRecord {
+            id: "lab-node".to_string(),
+            display_name: "Lab Node".to_string(),
+            hostname: "lab-node.local".to_string(),
+            port: 2222,
+            username: "cyber".to_string(),
+            key_ref: Some("~/.ssh/id_ed25519".to_string()),
+            host_key_policy: HostKeyPolicy::StrictYes,
+        };
+        atomic_save_hosts(&hosts_path, std::slice::from_ref(&rec)).unwrap();
+        let raw_hosts = std::fs::read_to_string(&hosts_path).unwrap();
+        assert_eq!(parse_and_validate_hosts(&raw_hosts).unwrap().len(), 1);
+        let ssh_argv = build_ssh_readonly_argv(&rec, ReadOnlyCheck::Uptime).unwrap();
+        assert!(ssh_argv.contains(&"StrictHostKeyChecking=yes".to_string()));
+        assert!(ssh_argv.contains(&"BatchMode=yes".to_string()));
+
+        assert!(parse_and_validate_hosts(
+            "schema_version = 1\n[[hosts]]\nid = \"a\"\ndisplay_name = \"A\"\nhostname = \"h\"\nusername = \"u\"\nhost_key_policy = \"no\"\n"
+        ).is_err());
+        assert!(parse_and_validate_hosts(
+            "schema_version = 1\n[[hosts]]\nid = \"a\"\ndisplay_name = \"A\"\nhostname = \"h\"\nusername = \"u\"\npassword = \"secret\"\n"
+        ).is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn phase08_security_dev_and_homelab_safety_and_parsers() {
+        use crate::dev::{build_editor_terminal_argv, list_projects, probe_dev_tools, validate_project_dir};
+        use crate::homelab::{
+            atomic_save_hosts, build_ssh_readonly_argv, parse_and_validate_hosts, HostKeyPolicy,
+            ReadOnlyCheck, SshHostRecord,
+        };
+        use crate::security::{
+            build_nmap_probe_argv, build_tcpdump_offline_argv, probe_security_tools,
+            validate_lab_target, WIFI_MONITOR_MODE_STATUS, WIFI_PACKET_INJECTION_STATUS,
+        };
+
+        assert_eq!(WIFI_MONITOR_MODE_STATUS, "UNTESTED");
+        assert_eq!(WIFI_PACKET_INJECTION_STATUS, "UNTESTED");
+        assert!(validate_lab_target("192.0.2.10").is_ok());
+        assert!(validate_lab_target("lab.local; rm -rf /").is_err());
+        assert!(validate_lab_target("-oX").is_err());
+        assert!(build_nmap_probe_argv("192.0.2.10", false).is_err());
+        let nmap_argv = build_nmap_probe_argv("192.0.2.10", true).unwrap();
+        assert_eq!(nmap_argv, vec!["-sn", "-n", "192.0.2.10"]);
+        assert!(!probe_security_tools().is_empty());
+
+        let tmp = std::env::temp_dir().join(format!("cd_phase08_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let caps = tmp.join("Captures");
+        let projs = tmp.join("Projects");
+        std::fs::create_dir_all(&caps).unwrap();
+        std::fs::create_dir_all(projs.join("My Rust App")).unwrap();
+        std::fs::write(projs.join("My Rust App").join("Cargo.toml"), b"[package]\n").unwrap();
+        let cap_file = caps.join("sample.pcap");
+        std::fs::write(&cap_file, b"\xd4\xc3\xb2\xa1").unwrap();
+
+        let td_argv = build_tcpdump_offline_argv(&caps, "sample.pcap", 50).unwrap();
+        assert_eq!(td_argv[0], "-nn");
+        assert_eq!(td_argv[2], "50");
+        assert!(build_tcpdump_offline_argv(&caps, "../outside.pcap", 10).is_err());
+
+        let listed = list_projects(&projs).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, "My Rust App");
+        assert_eq!(listed[0].project_kind, "Rust");
+        assert!(validate_project_dir(&projs, "My Rust App").is_ok());
+        assert!(validate_project_dir(&projs, "../Captures").is_err());
+        assert_eq!(build_editor_terminal_argv("/usr/bin/nvim")[2], "/usr/bin/nvim");
+        assert!(!probe_dev_tools().is_empty());
+
+        let hosts_path = tmp.join("hosts.toml");
+        let rec = SshHostRecord {
+            id: "lab-node".to_string(),
+            display_name: "Lab Node".to_string(),
+            hostname: "lab-node.local".to_string(),
+            port: 2222,
+            username: "cyber".to_string(),
+            key_ref: Some("~/.ssh/id_ed25519".to_string()),
+            host_key_policy: HostKeyPolicy::StrictYes,
+        };
+        atomic_save_hosts(&hosts_path, std::slice::from_ref(&rec)).unwrap();
+        let raw_hosts = std::fs::read_to_string(&hosts_path).unwrap();
+        assert_eq!(parse_and_validate_hosts(&raw_hosts).unwrap().len(), 1);
+        let ssh_argv = build_ssh_readonly_argv(&rec, ReadOnlyCheck::Uptime).unwrap();
+        assert!(ssh_argv.contains(&"StrictHostKeyChecking=yes".to_string()));
+        assert!(ssh_argv.contains(&"BatchMode=yes".to_string()));
+
+        assert!(parse_and_validate_hosts(
+            "schema_version = 1\n[[hosts]]\nid = \"a\"\ndisplay_name = \"A\"\nhostname = \"h\"\nusername = \"u\"\nhost_key_policy = \"no\"\n"
+        ).is_err());
+        assert!(parse_and_validate_hosts(
+            "schema_version = 1\n[[hosts]]\nid = \"a\"\ndisplay_name = \"A\"\nhostname = \"h\"\nusername = \"u\"\npassword = \"secret\"\n"
+        ).is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -1,6 +1,18 @@
-# Phase 08 — Security, Developer, and Home Lab Modules (Profile & Spec Prep)
-Status: BLOCKED
-Target: `virtual-x86_64` (primary), `tablet-tbx304l` (secondary, unverified / no hardware access)
+# Phase 08 — Security, Developer, and Home Lab Modules
+Status: BLOCKED (Rust 08A/08B/08C modules, Debian 13 snapshot verification of all 21 packages, and 17/17 Rust unit tests PASS; live VM loopback/pcap, C/Rust/Python compile/ABI, controlled SSH, and Wi-Fi monitor-mode checks remain pending/untested)
+Target: `virtual-x86_64` (`phase08-modules` branch), `tablet-tbx304l` (`NOT_STARTED`, untouched)
+
+## Phase 08 Implementation (`2026-12-21T18:34:00Z`)
+- **08A Authorized Security Toolkit (`crates/shell/src/security.rs`):**
+  - Tool probe (`nmap`, `tcpdump`, `tshark`, `dig`, `ip`, `openssl`, `curl`), strict `validate_lab_target()`, confirmation-gated `build_nmap_probe_argv()`, path/symlink-bounded `build_tcpdump_offline_argv()` (`MAX_CAPTURE_PACKETS = 1000`), and honest `WIFI_MONITOR_MODE_STATUS = "UNTESTED"` / `WIFI_PACKET_INJECTION_STATUS = "UNTESTED"`.
+- **08B Developer Workstation (`crates/shell/src/dev.rs`):**
+  - Toolchain probe (`rustc`, `cargo`, `go`, `gcc`, `g++`, `make`, `python3`, `git`, `nvim`, `pkgconf`), `list_projects()` supporting spaces in directory names and rejecting `..` traversal/symlink escapes, and fixed-argv `foot` + `nvim` launch helper.
+- **08C Home Lab Client (`crates/shell/src/homelab.rs`):**
+  - Versioned `hosts.toml` (`schema_version = 1`) parser/validator and atomic save (`0o600` + `sync_all` + `rename`), rejecting disabled `StrictHostKeyChecking`, raw password keys, invalid hostnames/ports, and duplicate IDs; fixed-argv read-only OpenSSH commands (`BatchMode=yes`, `ConnectTimeout=5`).
+- **Debian 13 (`trixie`) Snapshot Probe (`20261220T204557Z`, `main/binary-amd64`):**
+  - All 21 packages verified present in `main`: `bind9-dnsutils` (`1:9.20.30-1~deb13u1`), `cargo` (`1.85.1+dfsg1-1+deb13u1`), `curl` (`8.14.1-2+deb13u7`), `docker-cli` (`26.1.5+dfsg1-9+deb13u1+b1`), `g++` (`4:14.2.0-1`), `gcc` (`4:14.2.0-1`), `git` (`1:2.47.3-0+deb13u1`), `golang-go` (`2:1.24~2`), `iproute2` (`6.15.0-1`), `make` (`4.4.1-2`), `neovim` (`0.10.4-8+deb13u1`), `nmap` (`7.95+dfsg-3`), `openssh-client` (`1:10.0p1-7+deb13u4`), `openssl` (`3.5.9-1~deb13u1`), `pkg-config` (`1.8.1-4`), `pkgconf` (`1.8.1-4`), `python3` (`3.13.5-1`), `rustc` (`1.85.1+dfsg1-1+deb13u1`), `tcpdump` (`4.99.5-2`), `tshark` (`4.4.19-0+deb13u1`), `wireshark-common` (`4.4.19-0+deb13u1`).
+
+## Earlier prep report (historical)
 Source commit: none (repository has 0 commits; no commits made)
 Environment: Windows 11 Home, Windows PowerShell 5.1, Python 3.13.7 (`py -3`), no WSL, no Docker Desktop, no QEMU/Linux builder, no authorized lab/home-lab hosts, no tablet access
 

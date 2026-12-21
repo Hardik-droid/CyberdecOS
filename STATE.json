@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "project": "cyberdeck-os",
-  "active_phase": "07",
+  "active_phase": "08",
   "phases": {
     "00": {
       "title": "Repository, host doctor, guardrails",
@@ -651,9 +651,31 @@
     "08": {
       "title": "Security, developer, and home lab modules",
       "status": "BLOCKED",
-      "updated_at": "2026-12-21T01:52:28Z",
+      "updated_at": "2026-12-21T18:34:00Z",
       "report_path": "docs/phase-reports/phase-08.md",
-      "blocker_summary": "Optional profiles and specs approved; package locking, VM loopback/offline pcap, compile/glibc ABI checks, Wi-Fi monitor-mode/injection, and authorized home-lab SSH/Docker checks remain blocked or untested."
+      "blocker_summary": "Phase 08A/08B/08C Rust modules (security.rs, dev.rs, homelab.rs), Debian 13 snapshot verification of all 21 packages, and host unit tests PASS; live VM loopback/pcap, C/Rust/Python compile/ABI, and controlled SSH/Docker checks remain blocked pending CI/VM profile execution.",
+      "tests": [
+        {
+          "name": "phase08-rust-clippy-and-tests",
+          "command": "cargo fmt --manifest-path crates/shell/Cargo.toml -- --check; cargo clippy --manifest-path crates/shell/Cargo.toml --all-targets --locked -- -D warnings; cargo test --manifest-path crates/shell/Cargo.toml --locked",
+          "environment": "Windows 11 Home, rustc 1.97.1",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T18:34:00Z",
+          "log_path": "docs/phase-reports/phase-08.md",
+          "result": "PASS"
+        },
+        {
+          "name": "phase08-debian13-snapshot-pkg-probe",
+          "command": "py -3 inline snapshot.debian.org trixie/main Packages.xz probe (21 packages)",
+          "environment": "Windows 11 Home, Python 3.13.7, snapshot 20261220T204557Z",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T18:33:04Z",
+          "log_path": "docs/phase-reports/phase-08.md",
+          "result": "PASS"
+        }
+      ]
     },
     "10": {
       "title": "Read-only TB-X304L hardware discovery",
