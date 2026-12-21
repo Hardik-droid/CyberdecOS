@@ -18,7 +18,13 @@ CAGE_LOG=""
 BACKEND_USED="none"
 
 fail() {
-    local reason="$1"
+    local reason="$1" log
+    for log in cage shell pipewire; do
+        if [[ -n "${WORK_DIR}" && -f "${WORK_DIR}/${log}.log" && ! -L "${WORK_DIR}/${log}.log" ]]; then
+            printf 'PHASE05_DIAGNOSTIC_%s\n' "${log}"
+            su -s /bin/sh cyber -c "tail -c 1200 '${WORK_DIR}/${log}.log'" || true
+        fi
+    done
     stop_cage_session
     printf 'CYBERDECK_PHASE05_FAIL:%s \n' "${reason}"
     exit 1
@@ -254,15 +260,22 @@ if [[ ! -S "${XDG_RUNTIME_DIR}/pipewire-0" ]]; then
 fi
 
 if [[ -S "${XDG_RUNTIME_DIR}/pipewire-0" ]]; then
+    # QEMU has no physical sound device. Keep a test sink in this disposable VM.
+    if command -v pw-cli >/dev/null 2>&1; then
+        timeout 5 pw-cli create-node adapter \
+            '{ factory.name=support.null-audio-sink node.name=cyberdeck_test media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] }' \
+            >> "${PW_LOG}" 2>&1 || true
+        sleep 2
+    fi
     PW_NODES=""
     if command -v pw-cli >/dev/null 2>&1; then
         PW_NODES="$(timeout 5 pw-cli ls Node 2>/dev/null || true)"
-        printf '--- pw-cli ls Node ---\n%s\n' "${PW_NODES}" >> "${PW_LOG}"
+        printf '%s\n%s\n' '--- pw-cli ls Node ---' "${PW_NODES}" >> "${PW_LOG}"
     fi
     silence_pcm="${WORK_DIR}/silence.pcm"
     head -c 48000 /dev/zero > "${silence_pcm}"
     if command -v pw-play >/dev/null 2>&1; then
-        if timeout 10 pw-play --raw --rate 48000 --channels 1 --format s16 "${silence_pcm}" >> "${PW_LOG}" 2>&1; then
+        if timeout 10 pw-play --target cyberdeck_test --rate 48000 --channels 1 --format s16 - < "${silence_pcm}" >> "${PW_LOG}" 2>&1; then
             PW_STATUS="STREAM_OK_PW_PLAY"
         elif [[ -n "${PW_NODES}" ]]; then
             PW_STATUS="NODE_UP_PLAY_FAILED"
@@ -270,7 +283,7 @@ if [[ -S "${XDG_RUNTIME_DIR}/pipewire-0" ]]; then
             PW_STATUS="SOCKET_UP_NO_NODE"
         fi
     elif command -v pw-cat >/dev/null 2>&1; then
-        if timeout 10 pw-cat --playback --raw --rate 48000 --channels 1 --format s16 "${silence_pcm}" >> "${PW_LOG}" 2>&1; then
+        if timeout 10 pw-cat --playback --target cyberdeck_test --rate 48000 --channels 1 --format s16 - < "${silence_pcm}" >> "${PW_LOG}" 2>&1; then
             PW_STATUS="STREAM_OK_PW_CAT"
         elif [[ -n "${PW_NODES}" ]]; then
             PW_STATUS="NODE_UP_CAT_FAILED"
@@ -315,24 +328,26 @@ chmod 0755 "${CLIENT_SCRIPT}"
 launch_cage_attempt() {
     local backend_mode="$1"
     local use_headless="$2"
-    local wlr_env dbus_prefix
+    local -a launch_env
 
     rm -f -- "${WORK_DIR}/wayland_display" "${WORK_DIR}/shell_pid" "${WORK_DIR}/shell_state" \
         "${WORK_DIR}/pw_status" "${WORK_DIR}/wlr-randr.txt" "${WORK_DIR}/stop"
 
+    launch_env=(--setenv="XDG_RUNTIME_DIR=${RUNTIME_DIR}" --setenv=XDG_SESSION_TYPE=wayland
+        --setenv=SLINT_BACKEND=winit-software --setenv=WLR_RENDERER=pixman
+        --setenv=WLR_LIBINPUT_NO_DEVICES=1)
     if [[ "${use_headless}" == "1" ]]; then
-        wlr_env="WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1"
+        launch_env+=(--setenv=WLR_BACKENDS=headless --setenv=WLR_HEADLESS_OUTPUTS=1)
     else
-        wlr_env="WLR_BACKENDS=drm WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1"
+        # A plain su process has no active VT. Register a real PAM/logind
+        # session on tty1 only in this kernel-command-line-gated test.
+        launch_env+=(--setenv=WLR_BACKENDS=drm --setenv=LIBSEAT_BACKEND=logind
+            -p PAMName=login -p TTYPath=/dev/tty1 -p StandardInput=tty)
     fi
-
-    dbus_prefix=""
-    if [[ ! -S "${RUNTIME_DIR}/bus" ]] && command -v dbus-run-session >/dev/null 2>&1; then
-        dbus_prefix="dbus-run-session -- "
-    fi
-
-    su -s /bin/bash cyber -c "export XDG_RUNTIME_DIR='${RUNTIME_DIR}' XDG_SESSION_TYPE=wayland SLINT_BACKEND=winit-software ${wlr_env}; exec ${dbus_prefix}cage -s -- '${CLIENT_SCRIPT}' '${WORK_DIR}' '${use_headless}'" \
-        > "${CAGE_LOG}" 2>&1 &
+    systemd-run --unit="cyberdeck-test-${backend_mode}" --wait --collect \
+        --uid=cyber --working-directory=/home/cyber "${launch_env[@]}" \
+        /bin/bash -c 'exec cage -s -- "$1" "$2" "$3" > "$2/cage.log" 2>&1' \
+        bash "${CLIENT_SCRIPT}" "${WORK_DIR}" "${use_headless}" &
     CAGE_PID=$!
 
     # Allow up to 45s under TCG so PipeWire/WirePlumber/pw-play probe completes before shell_pid is written.
@@ -350,6 +365,12 @@ launch_cage_attempt() {
     stop_cage_session
     return 1
 }
+
+systemctl stop getty@tty1.service || fail "tty1_unavailable"
+for _ in $(seq 1 40); do
+    [[ -e /dev/dri/card0 ]] && break
+    sleep 0.25
+done
 
 # Prefer DRM (virtio-vga 1280x800) so host QMP screendump captures the live GUI frame.
 if [[ -e /dev/dri/card0 ]] && launch_cage_attempt "drm" "0"; then
