@@ -24,6 +24,9 @@ fn temp_runtime_dir(label: &str) -> PathBuf {
 }
 
 fn fixture_root(name: &str) -> PathBuf {
+    if let Some(root) = std::env::var_os("CYBERDECK_TEST_TELEMETRY_DIR") {
+        return PathBuf::from(root).join(name);
+    }
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")
@@ -35,7 +38,7 @@ fn fixture_root(name: &str) -> PathBuf {
 
 fn wait_for_socket(path: &Path) {
     for _ in 0..40 {
-        if path.exists() {
+        if fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o777 == 0o660) {
             return;
         }
         thread::sleep(Duration::from_millis(25));
@@ -95,6 +98,20 @@ fn unix_socket_roundtrip_permissions_oversized_and_restart() {
         })
     );
 
+    writeln!(
+        stream,
+        r#"{{"request_id":"s1","version":1,"action":"get_snapshot"}}"#
+    )
+    .unwrap();
+    line.clear();
+    reader.read_line(&mut line).unwrap();
+    let response = decode_response_line(line.as_bytes()).unwrap();
+    assert_eq!(response.request_id, "s1");
+    let Some(ResponseData::Snapshot { snapshot }) = response.data else {
+        panic!("expected a snapshot: {response:?}");
+    };
+    assert!(snapshot.memory_total_bytes.unwrap() > 0);
+
     // Oversized frame rejected cleanly
     let mut bad = UnixStream::connect(&sock).unwrap();
     bad.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
@@ -111,11 +128,46 @@ fn unix_socket_roundtrip_permissions_oversized_and_restart() {
         ProtocolErrorCode::MessageTooLarge
     );
 
+    drop(reader);
+    drop(stream);
     shutdown.store(true, Ordering::Relaxed);
     handle.join().unwrap().unwrap();
     assert!(!sock.exists(), "socket should be removed on clean shutdown");
 
+    // Simulate an unclean exit, then restart with a stale socket.
+    drop(std::os::unix::net::UnixListener::bind(&sock).unwrap());
+    let sampler = TelemetrySampler::new(
+        SystemSource::with_root(fixture_root("normal")),
+        RealClock::new(),
+    );
+    let cfg = DaemonConfig {
+        socket_path: sock.clone(),
+        ..DaemonConfig::default()
+    };
+    run_server(cfg, sampler, Arc::new(AtomicBool::new(true))).unwrap();
+    assert!(!sock.exists());
+
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unix_socket_preserves_running_listener() {
+    let dir = temp_runtime_dir("active");
+    let socket_path = dir.join("control.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket_path).unwrap();
+    let cfg = DaemonConfig {
+        socket_path: socket_path.clone(),
+        ..DaemonConfig::default()
+    };
+    let sampler = TelemetrySampler::new(
+        SystemSource::with_root(fixture_root("normal")),
+        RealClock::new(),
+    );
+    let err = run_server(cfg, sampler, Arc::new(AtomicBool::new(true))).unwrap_err();
+    assert!(err.to_string().contains("active"));
+    UnixStream::connect(socket_path).unwrap();
+    drop(listener);
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

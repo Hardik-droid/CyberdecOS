@@ -10,10 +10,13 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -301,6 +304,27 @@ class TestArtifactVerification(unittest.TestCase):
                     with self.assertRaises(qemu_smoke.ArtifactValidationError):
                         qemu_smoke.verify_artifact_bundle(bundle)
 
+    def test_profile_field_allows_console_desktop_and_rejects_invalid(self) -> None:
+        for profile in ("console", "desktop"):
+            with self.subTest(profile=profile):
+                with tempfile.TemporaryDirectory() as tmp:
+                    bundle = _create_valid_bundle(
+                        Path(tmp),
+                        manifest_overrides={"profile": profile},
+                    )
+                    verified = qemu_smoke.verify_artifact_bundle(bundle)
+                    self.assertEqual(verified.manifest["profile"], profile)
+
+        for bad_profile in ("tablet", "gnome", 123, ""):
+            with self.subTest(bad_profile=bad_profile):
+                with tempfile.TemporaryDirectory() as tmp:
+                    bundle = _create_valid_bundle(
+                        Path(tmp),
+                        manifest_overrides={"profile": bad_profile},
+                    )
+                    with self.assertRaises(qemu_smoke.ArtifactValidationError):
+                        qemu_smoke.verify_artifact_bundle(bundle)
+
     def test_duplicate_names_and_json_keys_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bundle = _create_valid_bundle(Path(tmp))
@@ -410,6 +434,67 @@ class TestSerialClassifier(unittest.TestCase):
         self.assertEqual(res.status, qemu_smoke.STATUS_EARLY_EXIT)
         self.assertIn("dbus_not_active", res.reason)
 
+    def test_marker_prefix_phase04_and_phase05_and_allowlist(self) -> None:
+        expected = "virtual-x86_64-20261221T100000Z-abcdef012345"
+        for ok_prefix, fail_prefix in (
+            ("CYBERDECK_PHASE04_OK", "CYBERDECK_PHASE04_FAIL"),
+            ("CYBERDECK_PHASE05_OK", "CYBERDECK_PHASE05_FAIL"),
+        ):
+            with self.subTest(prefix=ok_prefix):
+                ok_res = qemu_smoke.classify_serial_output(
+                    f"{ok_prefix}:{expected}[   12.345678] drm\r\n",
+                    expected,
+                    marker_prefix=ok_prefix,
+                )
+                self.assertEqual(ok_res.status, qemu_smoke.STATUS_PASS)
+                self.assertEqual(ok_res.observed_build_id, expected)
+                self.assertIn(ok_prefix, ok_res.reason)
+
+                fail_res = qemu_smoke.classify_serial_output(
+                    f"{fail_prefix}:daemon_down \n",
+                    expected,
+                    marker_prefix=ok_prefix,
+                )
+                self.assertEqual(fail_res.status, qemu_smoke.STATUS_EARLY_EXIT)
+                self.assertIn(fail_prefix, fail_res.reason)
+                self.assertIn("daemon_down", fail_res.reason)
+
+                wrong_id = qemu_smoke.classify_serial_output(
+                    f"{ok_prefix}:wrong-build \n",
+                    expected,
+                    marker_prefix=ok_prefix,
+                )
+                self.assertEqual(wrong_id.status, qemu_smoke.STATUS_BAD_ARTIFACT)
+
+                # Cross-prefix isolation: BOOT_OK must not satisfy PHASE04/05.
+                wrong_prefix = qemu_smoke.classify_serial_output(
+                    f"CYBERDECK_BOOT_OK:{expected} \n",
+                    expected,
+                    marker_prefix=ok_prefix,
+                )
+                self.assertEqual(wrong_prefix.status, qemu_smoke.STATUS_EARLY_EXIT)
+
+        with self.assertRaises(ValueError):
+            qemu_smoke.classify_serial_output(
+                "CYBERDECK_CUSTOM_OK:build-1\n",
+                "build-1",
+                marker_prefix="CYBERDECK_CUSTOM_OK",
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = _create_valid_bundle(Path(tmp))
+            with self.assertRaises(SystemExit) as ctx:
+                qemu_smoke.main(
+                    [
+                        "--verify-only",
+                        "--artifact-dir",
+                        str(bundle),
+                        "--marker-prefix",
+                        "CYBERDECK_INVALID_OK",
+                    ]
+                )
+            self.assertEqual(ctx.exception.code, 2)
+
 
 class TestCommandBuilder(unittest.TestCase):
     def test_build_command_escapes_commas_and_disables_net(self) -> None:
@@ -423,9 +508,57 @@ class TestCommandBuilder(unittest.TestCase):
         self.assertIn("-nic", cmd)
         self.assertEqual(cmd[cmd.index("-nic") + 1], "none")
         self.assertIn("-no-reboot", cmd)
+        self.assertNotIn("-qmp", cmd)
+        self.assertNotIn("-device", cmd)
         drive_val = cmd[cmd.index("-drive") + 1]
         self.assertIn("a,,b", drive_val)
         self.assertIn("format=raw,if=virtio", drive_val)
+
+    def test_build_command_graphics_devices_and_qmp(self) -> None:
+        virtio_cmd = qemu_smoke.build_qemu_command(
+            qemu_bin="qemu-system-x86_64",
+            kernel_path=Path("kernel"),
+            initrd_path=Path("initramfs"),
+            drive_path=Path("rootfs.ext4"),
+            graphics_device="virtio-vga",
+            qmp_arg="unix:/tmp/cdqmp-test/qmp.sock,server=on,wait=off",
+        )
+        self.assertEqual(
+            virtio_cmd[virtio_cmd.index("-device") + 1],
+            "virtio-vga,edid=on,xres=1280,yres=800",
+        )
+        self.assertEqual(
+            virtio_cmd[virtio_cmd.index("-qmp") + 1],
+            "unix:/tmp/cdqmp-test/qmp.sock,server=on,wait=off",
+        )
+
+        std_cmd = qemu_smoke.build_qemu_command(
+            qemu_bin="qemu-system-x86_64",
+            kernel_path=Path("kernel"),
+            initrd_path=Path("initramfs"),
+            drive_path=Path("rootfs.ext4"),
+            graphics_device="std",
+        )
+        self.assertEqual(std_cmd[std_cmd.index("-vga") + 1], "std")
+        self.assertNotIn("-device", std_cmd)
+
+        with self.assertRaises(ValueError):
+            qemu_smoke.build_qemu_command(
+                qemu_bin="qemu-system-x86_64",
+                kernel_path=Path("kernel"),
+                initrd_path=Path("initramfs"),
+                drive_path=Path("rootfs.ext4"),
+                graphics_device="qxl",
+            )
+
+        with self.assertRaises(ValueError):
+            qemu_smoke.build_qemu_command(
+                qemu_bin="qemu-system-x86_64",
+                kernel_path=Path("kernel"),
+                initrd_path=Path("initramfs"),
+                drive_path=Path("rootfs.ext4"),
+                qmp_arg="tcp:0.0.0.0:4444\n",
+            )
 
     def test_build_command_rejects_unsafe_smoke_arg(self) -> None:
         with self.assertRaises(ValueError):
@@ -726,6 +859,252 @@ class TestMockedSubprocessLauncher(unittest.TestCase):
             missing = Path(tmp) / "does-not-exist"
             code = qemu_smoke.main(["--verify-only", "--artifact-dir", str(missing), "--json"])
             self.assertEqual(code, qemu_smoke.EXIT_BAD_ARTIFACT)
+
+    def test_simulated_phase05_screendump_success_and_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = _create_valid_bundle(
+                Path(tmp),
+                build_id="sim-p05-01",
+                manifest_overrides={"profile": "desktop"},
+            )
+            dump_path = Path(tmp) / "screens" / "desktop-1280x800.ppm"
+            captured_cmds: list[list[str]] = []
+
+            class _FakeQmpOk:
+                qmp_arg = "tcp:127.0.0.1:12345,server=off"
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return None
+
+                def capture_screendump(self, output_path: Path, timeout_seconds: float = 5.0) -> str:
+                    output_path.parent.mkdir(parents=True, exist_ok=True)
+                    output_path.write_bytes(b"P6\n1 1\n255\n\x00\x00\x00")
+                    return str(output_path.resolve())
+
+            def fake_popen(cmd, **kwargs):  # noqa: ARG001
+                captured_cmds.append(list(cmd))
+                return _FakeQemuProcess(
+                    [b"CYBERDECK_PHASE05_OK:sim-p05-01 \n"],
+                    block_forever=True,
+                )
+
+            code, result = qemu_smoke.run_smoke_test(
+                artifact_dir=bundle,
+                qemu_bin=sys.executable,
+                disk_mode="copy",
+                marker_prefix="CYBERDECK_PHASE05_OK",
+                graphics_device="virtio-vga",
+                capture_screendump_path=dump_path,
+                screendump_delay_seconds=0.0,
+                qmp_session_factory=_FakeQmpOk,
+                popen_factory=fake_popen,
+                simulated=True,
+            )
+            self.assertEqual(code, qemu_smoke.EXIT_PASS)
+            self.assertEqual(result["marker_prefix"], "CYBERDECK_PHASE05_OK")
+            self.assertEqual(result["graphics_device"], "virtio-vga")
+            self.assertEqual(result["screendump_path"], str(dump_path.resolve()))
+            self.assertIsNone(result["screendump_error"])
+            self.assertEqual(
+                captured_cmds[0][captured_cmds[0].index("-device") + 1],
+                "virtio-vga,edid=on,xres=1280,yres=800",
+            )
+            self.assertIn("-qmp", captured_cmds[0])
+
+            class _FakeQmpFail:
+                qmp_arg = "tcp:127.0.0.1:12346,server=off"
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return None
+
+                def capture_screendump(self, output_path: Path, timeout_seconds: float = 5.0) -> str:
+                    raise TimeoutError("mock qmp timeout")
+
+            code_err, result_err = qemu_smoke.run_smoke_test(
+                artifact_dir=bundle,
+                qemu_bin=sys.executable,
+                disk_mode="copy",
+                marker_prefix="CYBERDECK_PHASE05_OK",
+                graphics_device="virtio-vga",
+                capture_screendump_path=Path(tmp) / "missing.ppm",
+                screendump_delay_seconds=0.0,
+                qmp_session_factory=_FakeQmpFail,
+                popen_factory=fake_popen,
+                simulated=True,
+            )
+            self.assertEqual(code_err, qemu_smoke.EXIT_PASS)
+            self.assertIsNone(result_err["screendump_path"])
+            self.assertIn("mock qmp timeout", result_err["screendump_error"])
+
+    def test_dry_run_with_screendump_emits_local_only_qmp(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = _create_valid_bundle(Path(tmp), manifest_overrides={"profile": "desktop"})
+            code, result = qemu_smoke.run_smoke_test(
+                artifact_dir=bundle,
+                qemu_bin=sys.executable,
+                dry_run=True,
+                graphics_device="virtio-vga",
+                marker_prefix="CYBERDECK_PHASE05_OK",
+                capture_screendump_path=Path(tmp) / "desktop.ppm",
+                simulated=True,
+            )
+            self.assertEqual(code, qemu_smoke.EXIT_PASS)
+            cmd = result["qemu_command"]
+            self.assertIn("-qmp", cmd)
+            qmp_val = cmd[cmd.index("-qmp") + 1]
+            self.assertTrue(
+                qmp_val.startswith("unix:") or qmp_val.startswith("tcp:127.0.0.1:"),
+                msg=qmp_val,
+            )
+
+    def test_local_qmp_session_loopback_wire_protocol(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_ppm = Path(tmp) / "frame.ppm"
+            received_cmds: list[dict] = []
+            with qemu_smoke._LocalQmpSession() as session:
+                self.assertTrue(
+                    session.qmp_arg.startswith("tcp:127.0.0.1:")
+                    or session.qmp_arg.startswith("unix:")
+                )
+                if session.qmp_arg.startswith("tcp:127.0.0.1:"):
+                    port = int(session.qmp_arg.split(":")[2].split(",")[0])
+
+                    def mock_qemu_qmp_client() -> None:
+                        with socket.create_connection(("127.0.0.1", port), timeout=3.0) as sock:
+                            sock.sendall(
+                                b'{"QMP":{"version":{"qemu":{"major":11,"minor":2,"micro":0}},"capabilities":[]}}\r\n'
+                            )
+                            buf = sock.makefile("rb")
+                            cap = json.loads(buf.readline().decode("utf-8"))
+                            received_cmds.append(cap)
+                            sock.sendall(b'{"event":"RESET","data":{"guest":false}}\r\n')
+                            sock.sendall(b'{"return":{}}\r\n')
+                            dump = json.loads(buf.readline().decode("utf-8"))
+                            received_cmds.append(dump)
+                            Path(dump["arguments"]["filename"]).write_bytes(
+                                b"P6\n1 1\n255\n\x01\x02\x03"
+                            )
+                            sock.sendall(b'{"return":{}}\r\n')
+
+                    t = threading.Thread(target=mock_qemu_qmp_client, daemon=True)
+                    t.start()
+                    saved = session.capture_screendump(out_ppm, timeout_seconds=3.0)
+                    t.join(timeout=3.0)
+                    self.assertEqual(saved, str(out_ppm.resolve()))
+                    self.assertTrue(out_ppm.is_file())
+                    self.assertEqual(received_cmds[0]["execute"], "qmp_capabilities")
+                    self.assertEqual(received_cmds[1]["execute"], "screendump")
+
+
+@unittest.skipUnless(os.name == "nt", "Windows PowerShell 5.1 launcher tests")
+class TestStartVirtualPs1(unittest.TestCase):
+    SCRIPT = REPO_ROOT / "scripts" / "windows" / "Start-Virtual.ps1"
+
+    def _run_ps(self, command: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    def test_ast_parse_ascii_crlf_and_security_guards(self) -> None:
+        raw = self.SCRIPT.read_bytes()
+        self.assertTrue(all(b < 128 for b in raw), "Start-Virtual.ps1 must be pure ASCII")
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""), "Start-Virtual.ps1 must use CRLF")
+        text = raw.decode("ascii")
+        for token in (
+            "ZeroFreeBSTR",
+            "passwd -6 -stdin",
+            "icacls.exe",
+            ":(R,W,D)",
+            "Remove-DevAuthDiskImage",
+            "format=raw,if=none,id=cddevauth0,readonly=on",
+            "virtio-blk-pci,drive=cddevauth0,serial=cddevauth",
+            "cyberdeck.dev_login=1",
+            "cyberdeck.console=1",
+            "loglevel=3 quiet systemd.show_status=auto",
+            "virtio-vga,edid=on,xres=",
+        ):
+            self.assertIn(token, text)
+
+        escaped = str(self.SCRIPT).replace("'", "''")
+        ast_proc = self._run_ps(
+            f"$t=$null; $e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('{escaped}', [ref]$t, [ref]$e); "
+            "if ($e.Count -ne 0) { $e | ForEach-Object { Write-Output $_.ToString() }; exit 1 }; "
+            "Write-Output ('AST_OK:' + $t.Count)"
+        )
+        self.assertEqual(ast_proc.returncode, 0, msg=ast_proc.stdout + ast_proc.stderr)
+        self.assertIn("AST_OK:", ast_proc.stdout)
+
+    def test_dry_run_flags_and_no_prompt_for_dev_login(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = _create_valid_bundle(
+                Path(tmp) / "dir, with spaces",
+                build_id="ps-dryrun-01",
+                manifest_overrides={"profile": "desktop"},
+            )
+            serial_log = Path(tmp) / "logs, space" / "serial.log"
+            script_esc = str(self.SCRIPT).replace("'", "''")
+            bundle_esc = str(bundle).replace("'", "''")
+            log_esc = str(serial_log).replace("'", "''")
+
+            gui_proc = self._run_ps(
+                f"& '{script_esc}' -DryRun -Mode gui -GraphicsDevice virtio-vga "
+                f"-ConfigureDevLogin -ConsoleRecovery -ArtifactDir '{bundle_esc}' -SerialLog '{log_esc}'"
+            )
+            self.assertEqual(gui_proc.returncode, 0, msg=gui_proc.stdout + gui_proc.stderr)
+            out = gui_proc.stdout
+            self.assertIn("GraphicsDevice=virtio-vga", out)
+            self.assertIn("ConfigureDevLogin=True", out)
+            self.assertIn("ConsoleRecovery=True", out)
+            self.assertIn("no prompt in -DryRun", out)
+            self.assertIn("virtio-vga,edid=on,xres=1280,yres=800", out)
+            self.assertIn("console=ttyS0 console=tty0 loglevel=3 quiet systemd.show_status=auto", out)
+            self.assertIn("cyberdeck.console=1", out)
+            self.assertIn("cyberdeck.dev_login=1", out)
+            self.assertIn("format=raw,if=none,id=cddevauth0,readonly=on", out)
+            self.assertIn("virtio-blk-pci,drive=cddevauth0,serial=cddevauth", out)
+            self.assertLess(out.index("virtio-blk-pci,drive=cdroot"), out.index("virtio-blk-pci,drive=cddevauth0"))
+            self.assertIn("dev-auth.raw", out)
+            self.assertIn("OpenSSL Found: True", out)
+            self.assertIn("logs,, space", out)
+            self.assertIn("-nic none", out)
+            self.assertIn("-no-reboot", out)
+
+            verbose_proc = self._run_ps(
+                f"& '{script_esc}' -DryRun -Mode gui -VerboseConsole -GraphicsDevice std "
+                f"-ArtifactDir '{bundle_esc}'"
+            )
+            self.assertEqual(verbose_proc.returncode, 0, msg=verbose_proc.stdout + verbose_proc.stderr)
+            self.assertIn("VerboseConsole=True", verbose_proc.stdout)
+            self.assertIn("-vga std", verbose_proc.stdout)
+            self.assertNotIn("loglevel=3 quiet", verbose_proc.stdout)
+
+            smoke_proc = self._run_ps(
+                f"& '{script_esc}' -DryRun -Mode gui -EnableSmokeArg "
+                f"-ArtifactDir '{bundle_esc}'"
+            )
+            self.assertEqual(smoke_proc.returncode, 0, msg=smoke_proc.stdout + smoke_proc.stderr)
+            self.assertIn("cyberdeck.smoke=1", smoke_proc.stdout)
+            self.assertNotIn(" quiet ", smoke_proc.stdout)
+            self.assertNotIn("loglevel=", smoke_proc.stdout)
+
+            console_proc = self._run_ps(
+                f"& '{script_esc}' -DryRun -Mode console -ArtifactDir '{bundle_esc}'"
+            )
+            self.assertEqual(console_proc.returncode, 0, msg=console_proc.stdout + console_proc.stderr)
+            self.assertIn("Display=none", console_proc.stdout)
+            self.assertIn("GraphicsDevice=none", console_proc.stdout)
+            self.assertNotIn("virtio-vga", console_proc.stdout)
+            self.assertNotIn("loglevel=3 quiet", console_proc.stdout)
 
 
 if __name__ == "__main__":

@@ -88,7 +88,15 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          scripts=(scripts/linux/*.sh distro/init/*.sh)
+          scripts=(
+            scripts/linux/*.sh
+            distro/init/*.sh
+            distro/overlay/etc/profile.d/*.sh
+            distro/overlay/usr/local/bin/cyberdeck-session
+            distro/packages/debian/postinst
+            distro/packages/debian/prerm
+            distro/packages/debian/postrm
+          )
           for script in "${scripts[@]}"; do
             bash -n "${script}"
             echo "BASH -n OK: ${script}"

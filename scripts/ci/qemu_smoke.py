@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import queue
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -63,13 +64,24 @@ ALLOWED_SHA256SUMS_ENTRIES: frozenset[str] = frozenset(
     + ("manifest.json", "boot-instructions.md", "build.log", "package-manifest.txt")
 )
 ALLOWED_ACCELS: frozenset[str] = frozenset({"tcg", "kvm", "whpx"})
+ALLOWED_PROFILES: frozenset[str] = frozenset({"console", "desktop"})
+ALLOWED_GRAPHICS_DEVICES: frozenset[str] = frozenset({"none", "std", "virtio-vga"})
+MARKER_PREFIX_TO_FAIL: dict[str, str] = {
+    "CYBERDECK_BOOT_OK": "CYBERDECK_BOOT_FAIL",
+    "CYBERDECK_PHASE04_OK": "CYBERDECK_PHASE04_FAIL",
+    "CYBERDECK_PHASE05_OK": "CYBERDECK_PHASE05_FAIL",
+}
 
 DEFAULT_TIMEOUT_SECONDS = 180.0
 DEFAULT_MEMORY_MB = 2048
 DEFAULT_SMP = 2
 DEFAULT_ACCEL = "tcg"
+DEFAULT_GRAPHICS_DEVICE = "none"
+DEFAULT_MARKER_PREFIX = "CYBERDECK_BOOT_OK"
 DEFAULT_MAX_LOG_BYTES = 2 * 1024 * 1024
 DEFAULT_SMOKE_ARG = "cyberdeck.smoke=1"
+DEFAULT_SCREENDUMP_DELAY_SECONDS = 1.0
+VIRTIO_VGA_DEVICE_SPEC = "virtio-vga,edid=on,xres=1280,yres=800"
 HASH_CHUNK_BYTES = 1024 * 1024
 TAIL_WINDOW_BYTES = 8192
 
@@ -98,6 +110,24 @@ _BOOT_OK_RE = re.compile(rf"CYBERDECK_BOOT_OK:([^\r\n\s\x1b]+?)(?=$|{_MARKER_END
 _BOOT_OK_LIVE_RE = re.compile(rf"CYBERDECK_BOOT_OK:([^\r\n\s\x1b]+?)(?={_MARKER_END})")
 _BOOT_FAIL_RE = re.compile(rf"CYBERDECK_BOOT_FAIL:([^\r\n\s\x1b]+?)(?=$|{_MARKER_END})")
 _BOOT_FAIL_LIVE_RE = re.compile(rf"CYBERDECK_BOOT_FAIL:([^\r\n\s\x1b]+?)(?={_MARKER_END})")
+
+
+def _compile_marker_patterns(
+    marker_prefix: str,
+) -> tuple[re.Pattern[str], re.Pattern[str], re.Pattern[str], re.Pattern[str], str]:
+    if marker_prefix not in MARKER_PREFIX_TO_FAIL:
+        allowed = ", ".join(sorted(MARKER_PREFIX_TO_FAIL))
+        raise ValueError(
+            f"Unsupported marker_prefix: {marker_prefix!r} (expected one of: {allowed})"
+        )
+    fail_prefix = MARKER_PREFIX_TO_FAIL[marker_prefix]
+    ok_esc = re.escape(marker_prefix)
+    fail_esc = re.escape(fail_prefix)
+    ok_re = re.compile(rf"{ok_esc}:([^\r\n\s\x1b]+?)(?=$|{_MARKER_END})")
+    ok_live_re = re.compile(rf"{ok_esc}:([^\r\n\s\x1b]+?)(?={_MARKER_END})")
+    fail_re = re.compile(rf"{fail_esc}:([^\r\n\s\x1b]+?)(?=$|{_MARKER_END})")
+    fail_live_re = re.compile(rf"{fail_esc}:([^\r\n\s\x1b]+?)(?={_MARKER_END})")
+    return ok_re, ok_live_re, fail_re, fail_live_re, fail_prefix
 
 
 def _extract_markers(pattern: re.Pattern[str], text: str, *, stream_eof: bool) -> list[str]:
@@ -349,6 +379,14 @@ def verify_artifact_bundle(artifact_dir: Path) -> VerifiedArtifact:
             f"Invalid manifest.json source_lock_sha256: {source_lock_sha!r}"
         )
 
+    if "profile" in manifest:
+        profile = manifest["profile"]
+        if not isinstance(profile, str) or profile not in ALLOWED_PROFILES:
+            raise ArtifactValidationError(
+                f"Unsupported manifest.json field 'profile': {profile!r} "
+                f"(expected one of {sorted(ALLOWED_PROFILES)})"
+            )
+
     if "standalone_iso" in manifest:
         if type(manifest["standalone_iso"]) is not bool or manifest["standalone_iso"] is not False:
             raise ArtifactValidationError("manifest.json field 'standalone_iso' must be boolean false")
@@ -490,6 +528,8 @@ def build_qemu_command(
     smp: int = DEFAULT_SMP,
     accel: str = DEFAULT_ACCEL,
     smoke_arg: str = DEFAULT_SMOKE_ARG,
+    graphics_device: str = DEFAULT_GRAPHICS_DEVICE,
+    qmp_arg: str | None = None,
 ) -> list[str]:
     """Construct a fixed QEMU argument list without invoking a shell."""
     if not qemu_bin or "\x00" in qemu_bin:
@@ -504,9 +544,13 @@ def build_qemu_command(
         raise ValueError(f"Unsupported accelerator: {accel!r}")
     if not _SMOKE_ARG_RE.match(smoke_arg):
         raise ValueError(f"Unsafe smoke kernel argument: {smoke_arg!r}")
+    if graphics_device not in ALLOWED_GRAPHICS_DEVICES:
+        raise ValueError(f"Unsupported graphics_device: {graphics_device!r}")
+    if qmp_arg is not None and (not qmp_arg or any(ch in qmp_arg for ch in "\r\n\x00")):
+        raise ValueError(f"Unsafe qmp_arg value: {qmp_arg!r}")
 
     escaped_drive = escape_qemu_drive_path(drive_path)
-    return [
+    cmd = [
         qemu_bin,
         "-machine",
         "q35",
@@ -524,16 +568,16 @@ def build_qemu_command(
         f"file={escaped_drive},format={drive_format},if=virtio",
         "-append",
         f"root=/dev/vda rw rootwait console=ttyS0 {smoke_arg}",
-        "-display",
-        "none",
-        "-serial",
-        "stdio",
-        "-monitor",
-        "none",
-        "-nic",
-        "none",
-        "-no-reboot",
     ]
+    if graphics_device == "virtio-vga":
+        cmd.extend(["-device", VIRTIO_VGA_DEVICE_SPEC])
+    elif graphics_device == "std":
+        cmd.extend(["-vga", "std"])
+    cmd.extend(["-display", "none", "-serial", "stdio"])
+    if qmp_arg is not None:
+        cmd.extend(["-qmp", qmp_arg])
+    cmd.extend(["-monitor", "none", "-nic", "none", "-no-reboot"])
+    return cmd
 
 
 def _match_any(patterns: Sequence[re.Pattern[str]], text: str) -> str | None:
@@ -551,13 +595,18 @@ def classify_serial_output(
     timed_out: bool = False,
     exit_code: int | None = None,
     stream_eof: bool = True,
+    marker_prefix: str = DEFAULT_MARKER_PREFIX,
 ) -> Classification:
     """Classify captured guest serial text against expected build_id.
 
-    When stream_eof=False (live streaming), CYBERDECK_BOOT_OK/FAIL markers must
-    be followed by whitespace, newline, or ESC so chunk-split tokens do not
-    trigger false mismatches.
+    When stream_eof=False (live streaming), OK/FAIL markers must be followed by
+    whitespace, newline, ESC, or an exact Linux printk timestamp so chunk-split
+    tokens do not trigger false mismatches.
     """
+    ok_re_eof, ok_re_live, fail_re_eof, fail_re_live, fail_prefix = _compile_marker_patterns(
+        marker_prefix
+    )
+
     panic_hit = _match_any(_KERNEL_PANIC_PATTERNS, text)
     if panic_hit is not None:
         return Classification(STATUS_KERNEL_PANIC, f"Detected kernel panic indicator: {panic_hit!r}")
@@ -570,15 +619,15 @@ def classify_serial_output(
     if shell_hit is not None:
         return Classification(STATUS_EMERGENCY_SHELL, f"Detected emergency shell indicator: {shell_hit!r}")
 
-    fail_re = _BOOT_FAIL_RE if stream_eof else _BOOT_FAIL_LIVE_RE
+    fail_re = fail_re_eof if stream_eof else fail_re_live
     fail_markers = _extract_markers(fail_re, text, stream_eof=stream_eof)
     if fail_markers:
         return Classification(
             STATUS_EARLY_EXIT,
-            f"Guest smoke check reported failure: {fail_markers[0]}",
+            f"Guest smoke check reported failure ({fail_prefix}): {fail_markers[0]}",
         )
 
-    ok_re = _BOOT_OK_RE if stream_eof else _BOOT_OK_LIVE_RE
+    ok_re = ok_re_eof if stream_eof else ok_re_live
     markers = _extract_markers(ok_re, text, stream_eof=stream_eof)
     if markers:
         for observed in markers:
@@ -590,17 +639,17 @@ def classify_serial_output(
                 )
         return Classification(
             STATUS_PASS,
-            f"Verified guest marker CYBERDECK_BOOT_OK:{expected_build_id}",
+            f"Verified guest marker {marker_prefix}:{expected_build_id}",
             observed_build_id=expected_build_id,
         )
 
     if timed_out:
-        return Classification(STATUS_TIMEOUT, "Timed out before observing CYBERDECK_BOOT_OK marker")
+        return Classification(STATUS_TIMEOUT, f"Timed out before observing {marker_prefix} marker")
 
     exit_note = f" (exit_code={exit_code})" if exit_code is not None else ""
     return Classification(
         STATUS_EARLY_EXIT,
-        f"QEMU exited before emitting CYBERDECK_BOOT_OK marker{exit_note}",
+        f"QEMU exited before emitting {marker_prefix} marker{exit_note}",
     )
 
 
@@ -706,6 +755,139 @@ def _stream_reader(stream: Any, out_queue: "queue.Queue[bytes | None]") -> None:
         out_queue.put(None)
 
 
+def _qmp_read_response(sock_file: Any, deadline: float, conn: socket.socket) -> dict[str, Any]:
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Timed out waiting for QMP response")
+        conn.settimeout(remaining)
+        line = sock_file.readline()
+        if not line:
+            raise RuntimeError("QMP connection closed unexpectedly")
+        msg = json.loads(line.decode("utf-8", errors="strict"))
+        if not isinstance(msg, dict):
+            raise RuntimeError(f"Unexpected non-object QMP message: {msg!r}")
+        if "event" in msg:
+            continue
+        return msg
+
+
+class _LocalQmpSession:
+    """Local-only QMP transport (Unix socket on POSIX, loopback TCP on Windows)."""
+
+    def __init__(self) -> None:
+        self._qmp_dir: str | None = None
+        self._sock_path: Path | None = None
+        self._server_sock: socket.socket | None = None
+        self.qmp_arg: str = ""
+
+    def __enter__(self) -> "_LocalQmpSession":
+        if os.name != "nt" and hasattr(socket, "AF_UNIX"):
+            self._qmp_dir = tempfile.mkdtemp(prefix="cdqmp-")
+            os.chmod(self._qmp_dir, 0o700)
+            self._sock_path = Path(self._qmp_dir) / "qmp.sock"
+            escaped = escape_qemu_drive_path(self._sock_path)
+            self.qmp_arg = f"unix:{escaped},server=on,wait=off"
+        else:
+            server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                server.bind(("127.0.0.1", 0))
+                server.listen(1)
+                port = server.getsockname()[1]
+            except OSError:
+                server.close()
+                raise
+            self._server_sock = server
+            self.qmp_arg = f"tcp:127.0.0.1:{port},server=off"
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._server_sock is not None:
+            try:
+                self._server_sock.close()
+            except OSError:
+                pass
+            self._server_sock = None
+        if self._qmp_dir is not None:
+            shutil.rmtree(self._qmp_dir, ignore_errors=True)
+            self._qmp_dir = None
+
+    def capture_screendump(self, output_path: Path, timeout_seconds: float = 5.0) -> str:
+        deadline = time.monotonic() + timeout_seconds
+        conn: socket.socket | None = None
+        try:
+            if self._sock_path is not None:
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("Timed out connecting to local QMP Unix socket")
+                    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    try:
+                        client.settimeout(min(remaining, 0.5))
+                        client.connect(str(self._sock_path))
+                        conn = client
+                        break
+                    except OSError:
+                        client.close()
+                        time.sleep(0.1)
+            elif self._server_sock is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Timed out waiting for QEMU loopback QMP connection")
+                self._server_sock.settimeout(remaining)
+                conn, _ = self._server_sock.accept()
+            else:
+                raise RuntimeError("QMP session is not initialized")
+
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            resolved_out = output_path.resolve()
+            with conn.makefile("rb") as sock_file:
+                greeting = _qmp_read_response(sock_file, deadline, conn)
+                if "QMP" not in greeting:
+                    raise RuntimeError(f"Unexpected QMP greeting: {greeting!r}")
+
+                cap_cmd = json.dumps({"execute": "qmp_capabilities"}) + "\n"
+                conn.settimeout(max(0.1, deadline - time.monotonic()))
+                conn.sendall(cap_cmd.encode("utf-8"))
+                cap_resp = _qmp_read_response(sock_file, deadline, conn)
+                if "error" in cap_resp:
+                    raise RuntimeError(f"qmp_capabilities failed: {cap_resp['error']!r}")
+
+                dump_cmd = (
+                    json.dumps(
+                        {
+                            "execute": "screendump",
+                            "arguments": {"filename": str(resolved_out)},
+                        }
+                    )
+                    + "\n"
+                )
+                conn.settimeout(max(0.1, deadline - time.monotonic()))
+                conn.sendall(dump_cmd.encode("utf-8"))
+                dump_resp = _qmp_read_response(sock_file, deadline, conn)
+                if "error" in dump_resp:
+                    raise RuntimeError(f"screendump failed: {dump_resp['error']!r}")
+
+            if not resolved_out.is_file() or resolved_out.stat().st_size <= 0:
+                raise RuntimeError(
+                    f"QMP screendump reported success but file is missing or empty: {resolved_out}"
+                )
+            return str(resolved_out)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+
+
+def _validate_screendump_path(path: Path) -> Path:
+    text = str(path)
+    if not text or any(ch in text for ch in "\r\n\x00"):
+        raise ValueError(f"Unsafe capture_screendump path: {text!r}")
+    return path
+
+
 def _write_text_utf8(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
@@ -737,6 +919,10 @@ def _build_base_result(
     source_hashes_after: dict[str, str] | None = None,
     source_integrity_preserved: bool | None = None,
     integrity_errors: list[str] | None = None,
+    marker_prefix: str = DEFAULT_MARKER_PREFIX,
+    graphics_device: str = DEFAULT_GRAPHICS_DEVICE,
+    screendump_path: str | None = None,
+    screendump_error: str | None = None,
 ) -> dict[str, Any]:
     return {
         "schema_version": 1,
@@ -749,6 +935,8 @@ def _build_base_result(
         "target": EXPECTED_TARGET,
         "build_id": build_id,
         "observed_build_id": observed_build_id,
+        "marker_prefix": marker_prefix,
+        "graphics_device": graphics_device,
         "qemu_launched": qemu_launched,
         "simulated": simulated,
         "qemu_command": qemu_command,
@@ -761,6 +949,8 @@ def _build_base_result(
         "log_bytes_total": log_bytes_total,
         "log_truncated": log_truncated,
         "serial_log_path": serial_log_path,
+        "screendump_path": screendump_path,
+        "screendump_error": screendump_error,
         "source_hashes_before": source_hashes_before,
         "source_hashes_after": source_hashes_after,
         "source_integrity_preserved": source_integrity_preserved,
@@ -789,6 +979,11 @@ def run_smoke_test(
     accel: str = DEFAULT_ACCEL,
     disk_mode: str = "auto",
     smoke_arg: str = DEFAULT_SMOKE_ARG,
+    marker_prefix: str = DEFAULT_MARKER_PREFIX,
+    graphics_device: str = DEFAULT_GRAPHICS_DEVICE,
+    capture_screendump_path: Path | None = None,
+    screendump_delay_seconds: float = DEFAULT_SCREENDUMP_DELAY_SECONDS,
+    qmp_session_factory: Callable[[], Any] = _LocalQmpSession,
     max_log_bytes: int = DEFAULT_MAX_LOG_BYTES,
     serial_log_path: Path | None = None,
     json_out_path: Path | None = None,
@@ -807,6 +1002,13 @@ def run_smoke_test(
         raise ValueError("timeout_seconds must be > 0")
     if max_log_bytes < 1024:
         raise ValueError("max_log_bytes must be >= 1024")
+    if screendump_delay_seconds < 0:
+        raise ValueError("screendump_delay_seconds must be >= 0")
+    _compile_marker_patterns(marker_prefix)
+    if graphics_device not in ALLOWED_GRAPHICS_DEVICES:
+        raise ValueError(f"Unsupported graphics_device: {graphics_device!r}")
+    if capture_screendump_path is not None:
+        capture_screendump_path = _validate_screendump_path(capture_screendump_path)
 
     # Step 1: Fail closed before touching QEMU or creating temp copies.
     try:
@@ -823,6 +1025,8 @@ def run_smoke_test(
             simulated=simulated,
             timeout_seconds=timeout_seconds,
             duration_seconds=time.monotonic() - start_mono,
+            marker_prefix=marker_prefix,
+            graphics_device=graphics_device,
         )
         if json_out_path is not None:
             _write_text_utf8(json_out_path, json.dumps(result, indent=2) + "\n")
@@ -844,6 +1048,8 @@ def run_smoke_test(
             source_hashes_before=verified.file_hashes,
             source_hashes_after=verified.file_hashes,
             source_integrity_preserved=True,
+            marker_prefix=marker_prefix,
+            graphics_device=graphics_device,
         )
         if json_out_path is not None:
             _write_text_utf8(json_out_path, json.dumps(result, indent=2) + "\n")
@@ -857,6 +1063,13 @@ def run_smoke_test(
     if dry_run:
         placeholder = resolved_qemu or "qemu-system-x86_64"
         fmt = "qcow2" if (disk_mode == "overlay" or (disk_mode == "auto" and resolved_qemu_img)) else "raw"
+        planned_qmp = None
+        if capture_screendump_path is not None:
+            planned_qmp = (
+                "unix:<temp>/qmp.sock,server=on,wait=off"
+                if os.name != "nt" and hasattr(socket, "AF_UNIX")
+                else "tcp:127.0.0.1:<ephemeral-port>,server=off"
+            )
         sample_cmd = build_qemu_command(
             qemu_bin=placeholder,
             kernel_path=Path("<temp>/kernel"),
@@ -867,6 +1080,8 @@ def run_smoke_test(
             smp=smp,
             accel=accel,
             smoke_arg=smoke_arg,
+            graphics_device=graphics_device,
+            qmp_arg=planned_qmp,
         )
         status = STATUS_PASS if resolved_qemu else STATUS_QEMU_NOT_FOUND
         exit_code = EXIT_PASS if resolved_qemu else EXIT_QEMU_MISSING
@@ -893,6 +1108,8 @@ def run_smoke_test(
             source_hashes_before=verified.file_hashes,
             source_hashes_after=verified.file_hashes,
             source_integrity_preserved=True,
+            marker_prefix=marker_prefix,
+            graphics_device=graphics_device,
         )
         if json_out_path is not None:
             _write_text_utf8(json_out_path, json.dumps(result, indent=2) + "\n")
@@ -912,6 +1129,8 @@ def run_smoke_test(
             timeout_seconds=timeout_seconds,
             duration_seconds=time.monotonic() - start_mono,
             source_hashes_before=verified.file_hashes,
+            marker_prefix=marker_prefix,
+            graphics_device=graphics_device,
         )
         if json_out_path is not None:
             _write_text_utf8(json_out_path, json.dumps(result, indent=2) + "\n")
@@ -927,6 +1146,8 @@ def run_smoke_test(
     qemu_exit_code: int | None = None
     qemu_launched = False
     classification: Classification | None = None
+    screendump_saved_path: str | None = None
+    screendump_error: str | None = None
     deadline = start_mono + timeout_seconds
 
     with tempfile.TemporaryDirectory(
@@ -942,102 +1163,141 @@ def run_smoke_test(
             run_cmd=run_cmd,
         )
         effective_disk_mode = "overlay" if drive_format == "qcow2" else "copy"
-        qemu_command = build_qemu_command(
-            qemu_bin=resolved_qemu,
-            kernel_path=kernel_tmp,
-            initrd_path=initrd_tmp,
-            drive_path=drive_tmp,
-            drive_format=drive_format,
-            memory_mb=memory_mb,
-            smp=smp,
-            accel=accel,
-            smoke_arg=smoke_arg,
-        )
 
-        proc = popen_factory(
-            qemu_command,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            shell=False,
-            bufsize=0,
-        )
-        qemu_launched = True
-        chunk_queue: "queue.Queue[bytes | None]" = queue.Queue()
-        reader = threading.Thread(
-            target=_stream_reader,
-            args=(proc.stdout, chunk_queue),
-            daemon=True,
-        )
-        reader.start()
-
-        eof_seen = False
+        qmp_ctx: Any = qmp_session_factory() if capture_screendump_path is not None else None
+        qmp_active: Any = None
         try:
-            while not eof_seen:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    _terminate_process(proc)
-                    classification = classify_serial_output(
+            qmp_arg: str | None = None
+            if qmp_ctx is not None:
+                try:
+                    qmp_active = qmp_ctx.__enter__()
+                    qmp_arg = qmp_active.qmp_arg
+                except (OSError, ValueError, RuntimeError) as exc:
+                    screendump_error = f"QMP setup failed: {exc}"
+                    qmp_active = None
+
+            qemu_command = build_qemu_command(
+                qemu_bin=resolved_qemu,
+                kernel_path=kernel_tmp,
+                initrd_path=initrd_tmp,
+                drive_path=drive_tmp,
+                drive_format=drive_format,
+                memory_mb=memory_mb,
+                smp=smp,
+                accel=accel,
+                smoke_arg=smoke_arg,
+                graphics_device=graphics_device,
+                qmp_arg=qmp_arg,
+            )
+
+            proc = popen_factory(
+                qemu_command,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                shell=False,
+                bufsize=0,
+            )
+            qemu_launched = True
+            chunk_queue: "queue.Queue[bytes | None]" = queue.Queue()
+            reader = threading.Thread(
+                target=_stream_reader,
+                args=(proc.stdout, chunk_queue),
+                daemon=True,
+            )
+            reader.start()
+
+            eof_seen = False
+            try:
+                while not eof_seen:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        _terminate_process(proc)
+                        classification = classify_serial_output(
+                            tail_buf.decode("utf-8", errors="replace"),
+                            verified.build_id,
+                            timed_out=True,
+                            marker_prefix=marker_prefix,
+                        )
+                        if classification.status == STATUS_EARLY_EXIT:
+                            classification = Classification(
+                                STATUS_TIMEOUT,
+                                f"Timed out before observing {marker_prefix} marker",
+                            )
+                        break
+                    try:
+                        item = chunk_queue.get(timeout=min(remaining, 0.25))
+                    except queue.Empty:
+                        if proc.poll() is not None and not reader.is_alive():
+                            eof_seen = True
+                        continue
+                    if item is None:
+                        eof_seen = True
+                        continue
+
+                    total_bytes_seen += len(item)
+                    if len(captured) < max_log_bytes:
+                        space = max_log_bytes - len(captured)
+                        captured.extend(item[:space])
+                        if len(item) > space:
+                            log_truncated = True
+                    else:
+                        log_truncated = True
+
+                    tail_buf.extend(item)
+                    if len(tail_buf) > TAIL_WINDOW_BYTES:
+                        del tail_buf[: len(tail_buf) - TAIL_WINDOW_BYTES]
+
+                    live_check = classify_serial_output(
                         tail_buf.decode("utf-8", errors="replace"),
                         verified.build_id,
-                        timed_out=True,
+                        stream_eof=False,
+                        marker_prefix=marker_prefix,
                     )
-                    if classification.status == STATUS_EARLY_EXIT:
-                        classification = Classification(
-                            STATUS_TIMEOUT,
-                            "Timed out before observing CYBERDECK_BOOT_OK marker",
-                        )
-                    break
-                try:
-                    item = chunk_queue.get(timeout=min(remaining, 0.25))
-                except queue.Empty:
-                    if proc.poll() is not None and not reader.is_alive():
-                        eof_seen = True
-                    continue
-                if item is None:
-                    eof_seen = True
-                    continue
-
-                total_bytes_seen += len(item)
-                if len(captured) < max_log_bytes:
-                    space = max_log_bytes - len(captured)
-                    captured.extend(item[:space])
-                    if len(item) > space:
-                        log_truncated = True
-                else:
-                    log_truncated = True
-
-                tail_buf.extend(item)
-                if len(tail_buf) > TAIL_WINDOW_BYTES:
-                    del tail_buf[: len(tail_buf) - TAIL_WINDOW_BYTES]
-
-                live_check = classify_serial_output(
-                    tail_buf.decode("utf-8", errors="replace"),
-                    verified.build_id,
-                    stream_eof=False,
-                )
-                if live_check.status in (
-                    STATUS_PASS,
-                    STATUS_KERNEL_PANIC,
-                    STATUS_ROOT_MOUNT_FAIL,
-                    STATUS_EMERGENCY_SHELL,
-                    STATUS_BAD_ARTIFACT,
-                ) or (
-                    live_check.status == STATUS_EARLY_EXIT
-                    and live_check.reason.startswith("Guest smoke check reported failure:")
-                ):
-                    classification = live_check
-                    _terminate_process(proc)
-                    break
+                    if live_check.status in (
+                        STATUS_PASS,
+                        STATUS_KERNEL_PANIC,
+                        STATUS_ROOT_MOUNT_FAIL,
+                        STATUS_EMERGENCY_SHELL,
+                        STATUS_BAD_ARTIFACT,
+                    ) or (
+                        live_check.status == STATUS_EARLY_EXIT
+                        and live_check.reason.startswith("Guest smoke check reported failure")
+                    ):
+                        classification = live_check
+                        if (
+                            live_check.status == STATUS_PASS
+                            and capture_screendump_path is not None
+                            and qmp_active is not None
+                        ):
+                            if screendump_delay_seconds > 0:
+                                time.sleep(screendump_delay_seconds)
+                            try:
+                                screendump_saved_path = qmp_active.capture_screendump(
+                                    capture_screendump_path
+                                )
+                            except (
+                                OSError,
+                                ValueError,
+                                TimeoutError,
+                                RuntimeError,
+                                json.JSONDecodeError,
+                            ) as exc:
+                                screendump_error = f"QMP screendump failed: {exc}"
+                        _terminate_process(proc)
+                        break
+            finally:
+                _terminate_process(proc)
+                if proc.stdout is not None:
+                    try:
+                        proc.stdout.close()
+                    except OSError:
+                        pass
+                reader.join(timeout=2.0)
+                qemu_exit_code = proc.poll()
         finally:
-            _terminate_process(proc)
-            if proc.stdout is not None:
-                try:
-                    proc.stdout.close()
-                except OSError:
-                    pass
-            reader.join(timeout=2.0)
-            qemu_exit_code = proc.poll()
+            if qmp_active is not None:
+                qmp_active.__exit__(None, None, None)
 
     serial_text = captured.decode("utf-8", errors="replace")
     if classification is None:
@@ -1052,6 +1312,7 @@ def run_smoke_test(
             timed_out=False,
             exit_code=qemu_exit_code,
             stream_eof=True,
+            marker_prefix=marker_prefix,
         )
 
     integrity_ok, integrity_errors = verify_original_integrity(verified)
@@ -1106,6 +1367,10 @@ def run_smoke_test(
         source_hashes_after=hashes_after,
         source_integrity_preserved=integrity_ok,
         integrity_errors=integrity_errors,
+        marker_prefix=marker_prefix,
+        graphics_device=graphics_device,
+        screendump_path=screendump_saved_path,
+        screendump_error=screendump_error,
     )
     if json_out_path is not None:
         _write_text_utf8(json_out_path, json.dumps(result, indent=2) + "\n")
@@ -1155,6 +1420,23 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--smoke-arg",
         default=DEFAULT_SMOKE_ARG,
         help=f"Kernel cmdline flag enabling smoke check unit (default: {DEFAULT_SMOKE_ARG}).",
+    )
+    parser.add_argument(
+        "--marker-prefix",
+        choices=tuple(MARKER_PREFIX_TO_FAIL),
+        default=DEFAULT_MARKER_PREFIX,
+        help=f"Expected guest OK marker prefix (default: {DEFAULT_MARKER_PREFIX}).",
+    )
+    parser.add_argument(
+        "--graphics-device",
+        choices=sorted(ALLOWED_GRAPHICS_DEVICES),
+        default=DEFAULT_GRAPHICS_DEVICE,
+        help=f"Virtual display adapter (default: {DEFAULT_GRAPHICS_DEVICE}).",
+    )
+    parser.add_argument(
+        "--capture-screendump",
+        default=None,
+        help="Optional local-only QMP screendump output path (PPM). Disabled unless passed.",
     )
     parser.add_argument(
         "--max-log-bytes",
@@ -1218,6 +1500,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             accel=args.accel,
             disk_mode=args.disk_mode,
             smoke_arg=args.smoke_arg,
+            marker_prefix=args.marker_prefix,
+            graphics_device=args.graphics_device,
+            capture_screendump_path=Path(args.capture_screendump) if args.capture_screendump else None,
             max_log_bytes=args.max_log_bytes,
             serial_log_path=Path(args.serial_log) if args.serial_log else None,
             json_out_path=Path(args.json_out) if args.json_out else None,

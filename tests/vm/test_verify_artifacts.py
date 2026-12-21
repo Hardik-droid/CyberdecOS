@@ -31,6 +31,14 @@ BUILD_SH = REPO_ROOT / "scripts" / "linux" / "build-virtual.sh"
 QEMU_SMOKE_PY = REPO_ROOT / "scripts" / "ci" / "qemu_smoke.py"
 SMOKE_SH = REPO_ROOT / "distro" / "init" / "cyberdeck-smoke-test.sh"
 SMOKE_SERVICE = REPO_ROOT / "distro" / "init" / "cyberdeck-smoke-test.service"
+DEV_LOGIN_SH = REPO_ROOT / "distro" / "init" / "cyberdeck-dev-login.sh"
+DEV_LOGIN_SERVICE = REPO_ROOT / "distro" / "init" / "cyberdeck-dev-login.service"
+PHASE04_SMOKE_SH = REPO_ROOT / "distro" / "init" / "cyberdeck-phase04-smoke.sh"
+PHASE04_SMOKE_SERVICE = REPO_ROOT / "distro" / "init" / "cyberdeck-phase04-smoke.service"
+PHASE05_SMOKE_SH = REPO_ROOT / "distro" / "init" / "cyberdeck-phase05-smoke.sh"
+PHASE05_SMOKE_SERVICE = REPO_ROOT / "distro" / "init" / "cyberdeck-phase05-smoke.service"
+SESSION_PROFILE_SH = REPO_ROOT / "distro" / "overlay" / "etc" / "profile.d" / "cyberdeck-session.sh"
+SESSION_LAUNCHER = REPO_ROOT / "distro" / "overlay" / "usr" / "local" / "bin" / "cyberdeck-session"
 FSTAB = REPO_ROOT / "distro" / "overlay" / "etc" / "fstab"
 DAEMON_SERVICE = REPO_ROOT / "distro" / "packages" / "cyberdeck-daemon.service"
 OVERLAY_DIR = REPO_ROOT / "distro" / "overlay"
@@ -176,6 +184,20 @@ class TestEmbeddedVerifier(unittest.TestCase):
         result = VERIFIER.verify_bundle(self.bundle)
         self.assertIn("vm-serial.log", result["files_verified"])
 
+    def test_valid_bundle_profiles_console_desktop_and_omitted(self) -> None:
+        for profile in ("console", "desktop", None):
+            with self.subTest(profile=profile):
+                with tempfile.TemporaryDirectory() as tmp:
+                    d = Path(tmp)
+                    manifest = _create_synthetic_bundle(d)
+                    if profile is None:
+                        manifest.pop("profile", None)
+                    else:
+                        manifest["profile"] = profile
+                    _rewrite_manifest_and_sums(d, manifest)
+                    result = VERIFIER.verify_bundle(d)
+                    self.assertEqual(result["target"], "virtual-x86_64")
+
     def test_cross_check_with_qemu_smoke_verifier_if_present(self) -> None:
         qemu_smoke_path = REPO_ROOT / "scripts" / "ci" / "qemu_smoke.py"
         if not qemu_smoke_path.is_file():
@@ -262,6 +284,9 @@ class TestEmbeddedVerifier(unittest.TestCase):
             ("source_lock_sha256", "0" * 64),
             ("source_lock_sha256", "not-a-hash"),
             ("kernel_version", "<actual>"),
+            ("profile", "gnome"),
+            ("profile", "tablet"),
+            ("profile", 123),
         ]
         for field, bad_val in bad_cases:
             with self.subTest(field=field, bad_val=bad_val):
@@ -432,7 +457,15 @@ class TestStaticContracts(unittest.TestCase):
             self.assertNotIn(b"\r", raw, f"CR byte found in Linux file: {path}")
 
     def test_shell_scripts_strict_mode_and_no_insecure_apt_flags(self) -> None:
-        for script in (BUILD_SH, VERIFY_SH, SMOKE_SH):
+        for script in (
+            BUILD_SH,
+            VERIFY_SH,
+            SMOKE_SH,
+            DEV_LOGIN_SH,
+            PHASE04_SMOKE_SH,
+            PHASE05_SMOKE_SH,
+            SESSION_LAUNCHER,
+        ):
             text = script.read_text(encoding="utf-8")
             self.assertIn("set -euo pipefail", text, f"Missing strict mode in {script}")
             code_only = "\n".join(
@@ -440,12 +473,22 @@ class TestStaticContracts(unittest.TestCase):
             )
             self.assertNotIn("--no-check-gpg", code_only, f"Insecure flag in {script}")
             self.assertNotIn("--allow-unauthenticated", code_only, f"Insecure flag in {script}")
-            self.assertNotIn("chpasswd", code_only, f"Hardcoded password risk in {script}")
+            if script == DEV_LOGIN_SH:
+                self.assertIn("chpasswd -e", code_only)
+            elif script == BUILD_SH:
+                # build-virtual.sh only checks that guest tool 'chpasswd' exists; never invokes it.
+                for line in code_only.splitlines():
+                    if "chpasswd" in line:
+                        self.assertIn("for acct_cmd in", line, f"Unexpected chpasswd call in {script}: {line}")
+            else:
+                self.assertNotIn("chpasswd", code_only, f"Unexpected chpasswd use in {script}")
 
     def test_build_script_key_invariants(self) -> None:
         text = BUILD_SH.read_text(encoding="utf-8")
         for required in (
             "--profile console",
+            "--telemetry-deb",
+            "--shell-bin",
             "--keyring",
             "--include=ca-certificates",
             "Acquire::Check-Valid-Until=false",
@@ -460,12 +503,18 @@ class TestStaticContracts(unittest.TestCase):
             "linux-image-amd64",
             "initramfs-tools",
             "ca-certificates",
+            "desktop_packages",
             "virtio_pci",
             "virtio_blk",
             "ext4",
             "mke2fs -t ext4",
             "e2fsck -n -f",
             "passwd -l cyber",
+            "chpasswd",
+            "readelf -h",
+            "cyberdeck-dev-login.service",
+            "cyberdeck-phase04-smoke.service",
+            "cyberdeck-phase05-smoke.service",
             '"vm_boot": "NOT_STARTED"',
             "LOCK_NOT_VERIFIED",
             "machine-id",
@@ -476,6 +525,15 @@ class TestStaticContracts(unittest.TestCase):
             "chmod 0755 \"${OUT_DIR}\"",
         ):
             self.assertIn(required, text, f"Missing required build invariant: {required}")
+        self.assertNotIn("--cyberdeck-deb", text)
+        self.assertNotIn("cyberdeck-desktop-smoke", text)
+        # Ensure DESKTOP_SPECS apt-get install appears strictly once between apt-get update and restore_guest_resolv_conf.
+        self.assertEqual(text.count("readarray -t DESKTOP_SPECS"), 1)
+        update_pos = text.index("apt-get update >>")
+        desktop_pos = text.index("readarray -t DESKTOP_SPECS")
+        restore_pos = text.index("\nrestore_guest_resolv_conf\n")
+        self.assertGreater(desktop_pos, update_pos)
+        self.assertLess(desktop_pos, restore_pos)
 
     def test_cleanup_refuses_delete_when_mounts_active_or_unverified(self) -> None:
         text = BUILD_SH.read_text(encoding="utf-8")
@@ -543,6 +601,163 @@ class TestStaticContracts(unittest.TestCase):
         self.assertTrue((OVERLAY_DIR / "etc" / "fstab").is_file())
         self.assertTrue((OVERLAY_DIR / "etc" / "cyberdeck" / "build-metadata.template").is_file())
 
+    def test_dev_login_unit_and_script_contracts(self) -> None:
+        unit = DEV_LOGIN_SERVICE.read_text(encoding="utf-8")
+        self.assertIn("ConditionKernelCommandLine=cyberdeck.dev_login=1", unit)
+        self.assertIn("TimeoutStartSec=30s", unit)
+        self.assertIn(
+            "Before=getty@tty1.service serial-getty@ttyS0.service cyberdeck-firstboot-password.service",
+            unit,
+        )
+        self.assertNotIn("PrivateDevices=yes", unit)
+        self.assertNotIn("ProtectSystem=strict", unit)
+
+        script = DEV_LOGIN_SH.read_text(encoding="utf-8")
+        self.assertIn("bs=4096 count=1", script)
+        self.assertIn("CYBERDECK_DEV_AUTH_V1", script)
+        self.assertIn("device_writable", script)
+        self.assertIn("/dev/disk/by-id/virtio-cddevauth", script)
+        self.assertIn("chpasswd -e", script)
+        self.assertIn("CYBERDECK_DEV_LOGIN_CONFIGURED", script)
+        self.assertNotIn("mount ", _strip_comments(script))
+
+    def test_phase04_smoke_unit_and_script_contracts(self) -> None:
+        sections = _parse_ini_section_kv(PHASE04_SMOKE_SERVICE.read_text(encoding="utf-8"))
+        unit_sec = sections.get("Unit", {})
+        svc_sec = sections.get("Service", {})
+        self.assertEqual(unit_sec.get("ConditionKernelCommandLine"), "cyberdeck.phase04_smoke=1")
+        for dep in ("local-fs.target", "dbus.service", "systemd-udevd.service", "cyberdeck-daemon.service"):
+            self.assertIn(dep, unit_sec.get("After", ""))
+        self.assertNotEqual(svc_sec.get("NoNewPrivileges"), "yes")
+
+        script = PHASE04_SMOKE_SH.read_text(encoding="utf-8")
+        for required in (
+            "750:cyberdeck:cyberdeck",
+            "660:cyberdeck:cyberdeck",
+            "unauthorized_nobody_allowed",
+            "/usr/bin/cyberdeckctl",
+            "memory_total_bytes",
+            "uptime_seconds",
+            "battery_percent",
+            "systemctl restart cyberdeck-daemon.service",
+            "systemd-analyze verify",
+            "/proc/${daemon_pid}/status",
+            'printf \'CYBERDECK_PHASE04_OK:%s \\n\'',
+            'printf \'CYBERDECK_PHASE04_FAIL:%s \\n\'',
+        ):
+            self.assertIn(required, script)
+
+    def test_phase05_smoke_unit_and_script_contracts(self) -> None:
+        sections = _parse_ini_section_kv(PHASE05_SMOKE_SERVICE.read_text(encoding="utf-8"))
+        unit_sec = sections.get("Unit", {})
+        svc_sec = sections.get("Service", {})
+        self.assertEqual(unit_sec.get("ConditionKernelCommandLine"), "cyberdeck.phase05_smoke=1")
+        for dep in (
+            "local-fs.target",
+            "dbus.service",
+            "systemd-udevd.service",
+            "systemd-logind.service",
+            "cyberdeck-daemon.service",
+        ):
+            self.assertIn(dep, unit_sec.get("After", ""))
+        self.assertNotEqual(svc_sec.get("NoNewPrivileges"), "yes")
+
+        script = PHASE05_SMOKE_SH.read_text(encoding="utf-8")
+        for required in (
+            "XDG_RUNTIME_DIR",
+            "/sys/class/drm/*/modes",
+            "/sys/class/graphics/fb0/virtual_size",
+            "1280x800",
+            'ldd "${SHELL_BIN}"',
+            "WLR_RENDERER=pixman",
+            "SLINT_BACKEND=winit-software",
+            "cage -s",
+            "dbus-run-session",
+            "pipewire",
+            "wireplumber",
+            "pw-cli",
+            "pw-play",
+            "foot -- /bin/sleep 2",
+            "systemctl restart cyberdeck-daemon.service",
+            "for _ in $(seq 1 90); do",
+            "/proc/meminfo",
+            "free -b",
+            "VmRSS",
+            "ps -eo pid,user,rss,pcpu,comm",
+            "/proc/uptime",
+            "systemd-analyze",
+            'printf \'CYBERDECK_PHASE05_OK:%s \\n\'',
+            'printf \'CYBERDECK_PHASE05_FAIL:%s \\n\'',
+        ):
+            self.assertIn(required, script)
+        # Screendump timing: OK marker must be emitted BEFORE sleep 5 and stop_cage_session.
+        ok_pos = script.index('printf \'CYBERDECK_PHASE05_OK:%s \\n\'')
+        hold_pos = script.index("sleep 5\nstop_cage_session", ok_pos)
+        self.assertGreater(hold_pos, ok_pos)
+
+    def test_desktop_session_safety_and_console_isolation(self) -> None:
+        prof = SESSION_PROFILE_SH.read_text(encoding="utf-8")
+        for required in (
+            "# shellcheck shell=sh",
+            "[ ! -t 0 ] || [ ! -t 1 ]",
+            "id -u",
+            "/dev/tty1",
+            "WAYLAND_DISPLAY",
+            ".cyberdeck-no-gui",
+            "PROFILE=desktop",
+            "console=1",
+            "/usr/local/bin/cyberdeck-session",
+        ):
+            self.assertIn(required, prof)
+        self.assertNotIn("exec /usr/local/bin/cyberdeck-session", prof)
+
+        launcher = SESSION_LAUNCHER.read_text(encoding="utf-8")
+        for required in (
+            "XDG_RUNTIME_DIR",
+            "WLR_RENDERER",
+            "pixman",
+            "SLINT_BACKEND",
+            "winit-software",
+            "cage -s -- /usr/bin/cyberdeck-shell",
+            "session.log",
+            "MAX_RESTARTS=2",
+            "RETRY_DELAY_SECS=2",
+            "pipewire.service",
+            "wireplumber.service",
+            "~/.cyberdeck-no-gui",
+            "cyberdeck.console=1",
+            "tty2",
+        ):
+            self.assertIn(required, launcher)
+
+        # Ensure console profile in build-virtual.sh never installs desktop session/shell/phase05-smoke.
+        build_text = BUILD_SH.read_text(encoding="utf-8")
+        desktop_block = build_text[build_text.index("# Desktop profile ONLY:"):]
+        for only_desktop in (
+            "cyberdeck-shell",
+            "cyberdeck-session",
+            "cyberdeck-session.sh",
+            "cyberdeck-phase05-smoke.service",
+        ):
+            self.assertIn(only_desktop, desktop_block)
+            pre_desktop = build_text[: build_text.index("# Desktop profile ONLY:")]
+            self.assertNotIn(f"cp -- \"${{REPO_ROOT}}/distro/init/{only_desktop}", pre_desktop)
+            self.assertNotIn(f"cp -- \"${{REPO_ROOT}}/distro/overlay/usr/local/bin/{only_desktop}", pre_desktop)
+            self.assertNotIn(f"cp -- \"${{REPO_ROOT}}/distro/overlay/etc/profile.d/{only_desktop}", pre_desktop)
+
+    def test_no_sc2155_local_command_sub_in_new_scripts(self) -> None:
+        import re
+
+        pat = re.compile(r"^\s*local\s+[A-Za-z_][A-Za-z0-9_]*=.*\$\(")
+        for script in (
+            DEV_LOGIN_SH,
+            PHASE04_SMOKE_SH,
+            PHASE05_SMOKE_SH,
+            SESSION_LAUNCHER,
+        ):
+            for lineno, line in enumerate(script.read_text(encoding="utf-8").splitlines(), start=1):
+                self.assertIsNone(pat.match(line), f"SC2155 risk in {script.name}:{lineno}: {line}")
+
 
 @unittest.skipIf(NON_WSL_BASH is None, "Non-WSL bash not available on this host")
 class TestShellCliViaBash(unittest.TestCase):
@@ -561,10 +776,94 @@ class TestShellCliViaBash(unittest.TestCase):
         )
 
     def test_bash_n_syntax_all_scripts(self) -> None:
-        for script in (BUILD_SH, VERIFY_SH, SMOKE_SH):
+        for script in (
+            BUILD_SH,
+            VERIFY_SH,
+            SMOKE_SH,
+            DEV_LOGIN_SH,
+            PHASE04_SMOKE_SH,
+            PHASE05_SMOKE_SH,
+            SESSION_PROFILE_SH,
+            SESSION_LAUNCHER,
+        ):
             with self.subTest(script=script.name):
                 res = self._run_bash("-n", str(script))
                 self.assertEqual(res.returncode, 0, f"bash -n failed: {res.stderr}")
+
+    def test_dev_login_behavioral_validation(self) -> None:
+        valid_sha512 = "cyber:$6$saltsalt12345678$" + "a" * 86
+        valid_yescrypt = "cyber:$y$j9T$saltsalt12345678$" + "b" * 43
+
+        def run_case(payload: bytes) -> tuple[subprocess.CompletedProcess[str], str]:
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp_path = Path(tmp)
+                dev = tmp_path / "dev-auth.raw"
+                dev.write_bytes(payload)
+                bin_dir = tmp_path / "bin"
+                bin_dir.mkdir()
+                captured = tmp_path / "chpasswd_in.txt"
+                state_dir = tmp_path / "state"
+                # Mock id (returns 1000 for cyber) and chpasswd (records stdin when -e is passed).
+                (bin_dir / "id").write_text("#!/bin/sh\necho 1000\n", encoding="utf-8")
+                (bin_dir / "chpasswd").write_text(
+                    f"#!/bin/sh\n[ \"$1\" = \"-e\" ] || exit 2\ncat > '{captured.as_posix()}'\n",
+                    encoding="utf-8",
+                )
+                env = self._env.copy()
+                env["CYBERDECK_DEV_AUTH_DEVICE"] = dev.as_posix()
+                env["CYBERDECK_STATE_DIR"] = state_dir.as_posix()
+                res = subprocess.run(
+                    [
+                        NON_WSL_BASH,
+                        "-c",
+                        'export PATH="$(cygpath -u "$1"):$PATH"; exec bash "$2"',
+                        "_",
+                        str(bin_dir),
+                        str(DEV_LOGIN_SH),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                    timeout=15,
+                    check=False,
+                )
+                got = captured.read_text(encoding="utf-8") if captured.exists() else ""
+                return res, got
+
+        padded_ok = (f"CYBERDECK_DEV_AUTH_V1\n{valid_sha512}\n").encode("ascii").ljust(4096, b"\x00")
+        res, got = run_case(padded_ok)
+        self.assertEqual(res.returncode, 0, f"stderr={res.stderr}")
+        self.assertIn("CYBERDECK_DEV_LOGIN_CONFIGURED", res.stdout)
+        self.assertEqual(got, f"{valid_sha512}\n")
+        self.assertNotIn(valid_sha512, res.stdout + res.stderr)
+
+        padded_y = (f"CYBERDECK_DEV_AUTH_V1\n{valid_yescrypt}\n").encode("ascii").ljust(4096, b"\x00")
+        res, got = run_case(padded_y)
+        self.assertEqual(res.returncode, 0, f"stderr={res.stderr}")
+        self.assertEqual(got, f"{valid_yescrypt}\n")
+
+        padded_crlf = (f"CYBERDECK_DEV_AUTH_V1\r\n{valid_sha512}\r\n").encode("ascii").ljust(4096, b"\x00")
+        res, got = run_case(padded_crlf)
+        self.assertEqual(res.returncode, 0, f"stderr={res.stderr}")
+        self.assertEqual(got, f"{valid_sha512}\n")
+
+        bad_cases = {
+            "root_rejected": f"CYBERDECK_DEV_AUTH_V1\n{valid_sha512.replace('cyber:', 'root:')}\n".encode("ascii"),
+            "bad_magic": f"WRONG_MAGIC\n{valid_sha512}\n".encode("ascii"),
+            "extra_line": f"CYBERDECK_DEV_AUTH_V1\n{valid_sha512}\nextra\n".encode("ascii"),
+            "trailing_blank_no_nul": f"CYBERDECK_DEV_AUTH_V1\n{valid_sha512}\n\n".encode("ascii"),
+            "trailing_blank_padded": f"CYBERDECK_DEV_AUTH_V1\n{valid_sha512}\n\n".encode("ascii").ljust(4096, b"\x00"),
+            "embedded_nul": b"CYBERDECK_DEV_AUTH_V1\ncyber:\x00$6$saltsalt12345678$abcdefghijABCDEFGHIJ0123456789\n",
+            "extra_colon": f"CYBERDECK_DEV_AUTH_V1\n{valid_sha512}:extra\n".encode("ascii"),
+            "shell_meta": f"CYBERDECK_DEV_AUTH_V1\n{valid_sha512};id\n".encode("ascii"),
+            "all_nul": b"\x00" * 4096,
+        }
+        for label, payload in bad_cases.items():
+            with self.subTest(case=label):
+                res, got = run_case(payload)
+                self.assertNotEqual(res.returncode, 0, f"{label} unexpectedly passed")
+                self.assertEqual(got, "", f"{label} invoked chpasswd!")
+                self.assertNotIn("$6$", res.stdout + res.stderr)
 
     def test_verify_artifacts_sh_valid_and_negative(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -841,7 +1140,12 @@ class TestCrossRepoPipelineContracts(unittest.TestCase):
             code_only = _strip_comments(path.read_text(encoding="utf-8"))
             for pat in forbidden_code_patterns:
                 with self.subTest(file=path.name, pattern=pat):
-                    self.assertNotIn(pat, code_only)
+                    if path == BUILD_SH and pat == "chpasswd":
+                        for line in code_only.splitlines():
+                            if "chpasswd" in line:
+                                self.assertIn("for acct_cmd in", line)
+                    else:
+                        self.assertNotIn(pat, code_only)
 
         fstab_text = FSTAB.read_text(encoding="utf-8").lower()
         self.assertIn("tablet-tbx304l", fstab_text)

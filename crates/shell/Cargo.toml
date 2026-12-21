@@ -1,7 +1,4 @@
-# Standalone package workspace so crates/shell does not inherit or mutate the root Cargo.toml
-# during Phase 05 parallel development. Once Phase 04 + 05 integrate after VM checks, remove
-# this [workspace] table, add "crates/shell" to the root workspace members, and replace the
-# local DTO mirror in src/protocol.rs with `cyberdeck-protocol = { path = "../protocol" }`.
+# Keep the graphical dependencies outside console builds.
 [workspace]
 
 [package]
@@ -26,14 +23,8 @@ name = "cyberdeck-shell"
 path = "src/main.rs"
 
 [dependencies]
-# Pinned exact verified crates.io versions (checked 2026-12-21):
-# - slint 1.19.0 (MSRV 1.95.0, GPL-3.0-only OR Royalty-free/Commercial)
-# - serde 1.0.230
-# - serde_json 1.0.157
-# Software renderer is enabled explicitly to avoid GPU driver requirements
-# on both QEMU virtual-x86_64 and early tablet bring-up.
-serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.157"
+cyberdeck-core = { path = "../core" }
+cyberdeck-protocol = { path = "../protocol" }
 slint = { version = "=1.19.0", default-features = false, features = [
     "std",
     "compat-1-2",
@@ -59,6 +50,9 @@ slint = { version = "=1.19.0", default-features = false, features = [
     "backend-winit",
     "renderer-software",
 ] }
+
+[dev-dependencies]
+serde_json = "=1.0.157"
 
 [build-dependencies]
 slint-build = "=1.19.0"

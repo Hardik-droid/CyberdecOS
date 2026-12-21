@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # CyberDeck OS user-session launcher for Cage + Slint shell + PipeWire.
-# Runs strictly as the logged-in non-root user on tty1.
-# Display-safe fallback: caps unexpected restarts (3 in 60s) and returns cleanly
-# to the local terminal session. Recovery console stays available on tty2
-# (Ctrl+Alt+F2) or via kernel cmdline cyberdeck.mode=console.
+# Runs strictly as the logged-in non-root user on /dev/tty1 (desktop profile only).
+# Clean exit (rc=0) drops to the tty1 shell. Unexpected crashes retry up to
+# 2 times (2s delay), then print recovery instructions and drop to tty1 shell.
 set -euo pipefail
 
 if (( EUID == 0 )); then
@@ -19,8 +18,8 @@ fi
 if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
     export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 fi
-if [[ ! -d "${XDG_RUNTIME_DIR}" ]]; then
-    printf 'cyberdeck-session: XDG_RUNTIME_DIR (%s) missing; check libpam-systemd / logind.\n' "${XDG_RUNTIME_DIR}" >&2
+if [[ ! -d "${XDG_RUNTIME_DIR}" || ! -w "${XDG_RUNTIME_DIR}" ]]; then
+    printf 'cyberdeck-session: XDG_RUNTIME_DIR (%s) missing or not writable; check libpam-systemd / logind.\n' "${XDG_RUNTIME_DIR}" >&2
     exit 1
 fi
 
@@ -37,9 +36,15 @@ if [[ -f "${LOG_FILE}" ]]; then
     fi
 fi
 
-# Best-effort user media services (PipeWire + WirePlumber) when user systemd exists.
+# Best-effort user media services (PipeWire + WirePlumber); non-fatal if absent.
 if command -v systemctl >/dev/null 2>&1 && systemctl --user status >/dev/null 2>&1; then
-    systemctl --user start pipewire.socket pipewire.service wireplumber.service >> "${LOG_FILE}" 2>&1 || true
+    if ! systemctl --user start pipewire.socket pipewire.service wireplumber.service >> "${LOG_FILE}" 2>&1; then
+        printf '[%s] WARN: PipeWire/WirePlumber user units unavailable or failed to start; continuing.\n' \
+            "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "${LOG_FILE}"
+    fi
+else
+    printf '[%s] INFO: systemd --user manager not active; skipping PipeWire unit start.\n' \
+        "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "${LOG_FILE}"
 fi
 
 export WLR_RENDERER="${WLR_RENDERER:-pixman}"
@@ -48,13 +53,12 @@ export SLINT_BACKEND="${SLINT_BACKEND:-winit-software}"
 export XDG_SESSION_TYPE="wayland"
 export XDG_CURRENT_DESKTOP="CyberDeck"
 
-MAX_RESTARTS=3
-RESET_WINDOW=60
+MAX_RESTARTS=2
+RETRY_DELAY_SECS=2
 FAIL_COUNT=0
-LAST_FAIL_TS=0
 
 while true; do
-    printf '[%s] Launching Cage + cyberdeck-shell (WLR_RENDERER=%s SLINT_BACKEND=%s)\n' \
+    printf '[%s] Launching cage -s -- /usr/bin/cyberdeck-shell (WLR_RENDERER=%s SLINT_BACKEND=%s)\n' \
         "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "${WLR_RENDERER}" "${SLINT_BACKEND}" >> "${LOG_FILE}"
 
     set +e
@@ -65,28 +69,23 @@ while true; do
     printf '[%s] cyberdeck-shell session exited (rc=%d)\n' \
         "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "${rc}" >> "${LOG_FILE}"
 
-    # Clean exit (e.g., Exit Shell button) returns immediately to local terminal.
     if (( rc == 0 )); then
-        printf 'CyberDeck shell exited cleanly. Returning to terminal (run cyberdeck-session to relaunch).\n'
+        printf 'CyberDeck shell exited cleanly. Returning to terminal (run /usr/local/bin/cyberdeck-session to relaunch).\n'
         exit 0
     fi
 
-    NOW_TS="$(date +%s)"
-    if (( LAST_FAIL_TS > 0 && NOW_TS - LAST_FAIL_TS >= RESET_WINDOW )); then
-        FAIL_COUNT=0
-    fi
-    LAST_FAIL_TS="${NOW_TS}"
     FAIL_COUNT=$((FAIL_COUNT + 1))
-
     if (( FAIL_COUNT > MAX_RESTARTS )); then
-        printf 'CyberDeck shell exited abnormally %d times in %ds. Falling back to console.\n' \
-            "${FAIL_COUNT}" "${RESET_WINDOW}" >&2
-        printf 'Inspect %s for details.\n' "${LOG_FILE}" >&2
+        printf 'CyberDeck shell crashed %d times (max %d retries reached). Falling back to tty1 shell.\n' \
+            "${FAIL_COUNT}" "${MAX_RESTARTS}" >&2
+        printf 'Recovery:\n' >&2
+        printf '  - Inspect log: %s\n' "${LOG_FILE}" >&2
+        printf '  - Disable auto-launch for this user: touch ~/.cyberdeck-no-gui\n' >&2
+        printf '  - Or switch to tty2 (Ctrl+Alt+F2) or boot with cyberdeck.console=1\n' >&2
         exit "${rc}"
     fi
 
-    BACKOFF=$((FAIL_COUNT * 2))
-    printf 'CyberDeck shell exited (rc=%d); retrying in %ds (%d/%d)...\n' \
-        "${rc}" "${BACKOFF}" "${FAIL_COUNT}" "${MAX_RESTARTS}" >&2
-    sleep "${BACKOFF}"
+    printf 'CyberDeck shell exited abnormally (rc=%d); retry %d/%d in %ds...\n' \
+        "${rc}" "${FAIL_COUNT}" "${MAX_RESTARTS}" "${RETRY_DELAY_SECS}" >&2
+    sleep "${RETRY_DELAY_SECS}"
 done

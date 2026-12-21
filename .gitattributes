@@ -3,6 +3,9 @@
 
 # Bash / POSIX scripts and Linux metadata must always use LF
 *.sh text eol=lf
+distro/overlay/usr/local/bin/cyberdeck-session text eol=lf
+distro/packages/debian/post* text eol=lf
+distro/packages/debian/prerm text eol=lf
 *.service text eol=lf
 *.socket text eol=lf
 *.dts text eol=lf

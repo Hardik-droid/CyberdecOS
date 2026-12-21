@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "project": "cyberdeck-os",
-  "active_phase": "03",
+  "active_phase": "05",
   "phases": {
     "00": {
       "title": "Repository, host doctor, guardrails",
@@ -357,17 +357,140 @@
     },
     "04": {
       "title": "Rust core and real telemetry",
-      "status": "BLOCKED",
-      "updated_at": "2026-12-21T01:52:28Z",
+      "status": "PASS",
+      "updated_at": "2026-12-21T05:29:03Z",
       "report_path": "docs/phase-reports/phase-04.md",
-      "blocker_summary": "Windows host compile, lint, and 22 unit tests approved; Linux socket tests, ELF/glibc inspection, .deb packaging, systemd-analyze verify, and live VM telemetry gate are blocked pending a Linux builder and Phase 03 VM."
+      "tests": [
+        {
+          "name": "socket-suite-restart-and-idle",
+          "command": "python work/local04/next.py",
+          "environment": "Windows, QEMU TCG, Debian 13 amd64, 2 vCPUs, 2048 MiB, networking disabled",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:22:53Z",
+          "log_path": "work/local04/next.log",
+          "result": "PASS"
+        },
+        {
+          "name": "development-package-staging",
+          "command": "python work/local04/dev04.py",
+          "environment": "Windows, QEMU TCG, Debian 13 amd64, 2 vCPUs, 2048 MiB, networking disabled",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:25:00Z",
+          "log_path": "work/local04/dev04.log",
+          "result": "PASS"
+        },
+        {
+          "name": "console-auth-and-phase04-gate",
+          "command": "python work/local04/verify.py",
+          "environment": "Windows, QEMU TCG, Debian 13 amd64, 2 vCPUs, 2048 MiB, networking disabled",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:27:04Z",
+          "log_path": "work/local04/auth.log",
+          "result": "PASS"
+        },
+        {
+          "name": "launcher-regressions",
+          "command": "python tests/vm/test_qemu_smoke.py",
+          "environment": "Windows",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:26:31Z",
+          "log_path": "work/local04/launcher.log",
+          "result": "PASS"
+        }
+      ]
     },
     "05": {
       "title": "Virtual desktop and real native GUI",
       "status": "BLOCKED",
-      "updated_at": "2026-12-21T01:52:28Z",
+      "updated_at": "2026-12-21T05:57:34Z",
       "report_path": "docs/phase-reports/phase-05.md",
-      "blocker_summary": "Standalone Slint shell host build, 7 unit tests, and WCAG AA contrast checks approved; Linux Wayland/Cage/PipeWire/QEMU GUI runtime, focus return, screenshot inspection, and RSS measurement are blocked pending Phase 04 Linux VM."
+      "blocker_summary": "Live Linux IPC worker recovery passed in QEMU. Updated Slint GUI needs Linux dependencies and a full desktop build. Local DNS unavailable. Visual inspection and desktop measurements pending.",
+      "tests": [
+        {
+          "name": "session-pipeline",
+          "command": "python tests/vm/test_pipeline_integration.py TestWave3Phase04Phase05AndSessionParity",
+          "environment": "Windows",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:26:33Z",
+          "log_path": "work/local04/session.log",
+          "result": "PASS"
+        },
+        {
+          "name": "shell-test.log",
+          "command": "cargo test --locked --offline --manifest-path crates/shell/Cargo.toml",
+          "environment": "Windows",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:29:07Z",
+          "log_path": "work/local04/shell-test.log",
+          "result": "PASS"
+        },
+        {
+          "name": "shell-linux.log",
+          "command": "cargo check --locked --offline --manifest-path crates/shell/Cargo.toml --target x86_64-unknown-linux-gnu",
+          "environment": "Windows",
+          "exit_code": 101,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:29:08Z",
+          "log_path": "work/local04/shell-linux.log",
+          "result": "BLOCKED"
+        },
+        {
+          "name": "shell-shared-protocol",
+          "command": "cargo test --offline --manifest-path crates/shell/Cargo.toml",
+          "environment": "Windows",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:53:43Z",
+          "log_path": "work/local05/tests.log",
+          "result": "PASS"
+        },
+        {
+          "name": "shell-client-recovery",
+          "command": "python work/local05/qemu.py",
+          "environment": "QEMU Debian 13 amd64, isolated console-dev04 snapshot",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:55:26Z",
+          "log_path": "work/local05/boot.log",
+          "result": "PASS"
+        },
+        {
+          "name": "desktop-regressions",
+          "command": "python tests/vm/test_pipeline_integration.py TestWave3Phase04Phase05AndSessionParity TestWave3SourceLockDesktopPackages",
+          "environment": "Windows",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:56:32Z",
+          "log_path": "work/local05/pipeline.log",
+          "result": "PASS"
+        },
+        {
+          "name": "shell-win-build",
+          "command": "cargo build --locked --offline --manifest-path crates/shell/Cargo.toml",
+          "environment": "Windows",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:57:04Z",
+          "log_path": "work/local05/build.log",
+          "result": "PASS"
+        },
+        {
+          "name": "shell-clippy",
+          "command": "cargo clippy --manifest-path crates/shell/Cargo.toml --all-targets --locked --offline -- -D warnings",
+          "environment": "Windows",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T05:55:30Z",
+          "log_path": "work/local05/clippy.log",
+          "result": "PASS"
+        }
+      ]
     },
     "06": {
       "title": "Application manager, settings, terminal and files",

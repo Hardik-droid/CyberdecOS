@@ -67,6 +67,7 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
         sync_ui(&ui, &guard);
     }
 
+    let trace_ipc = std::env::var("CYBERDECK_SMOKE_IPC").as_deref() == Ok("1");
     let ipc_worker = IpcWorker::start({
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
@@ -90,6 +91,9 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
                 if let Some(ui) = ui_weak.upgrade() {
                     let guard = state.lock().unwrap_or_else(|e| e.into_inner());
                     sync_ui(&ui, &guard);
+                    if trace_ipc {
+                        eprintln!("CYBERDECK_UI_IPC:{}", guard.connection.label());
+                    }
                 }
             });
         }

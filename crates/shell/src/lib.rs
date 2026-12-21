@@ -284,8 +284,8 @@ mod tests {
         let decoded_err = decode_response_line(err_resp.as_bytes()).expect("error must decode");
         assert!(!decoded_err.ok);
         assert_eq!(
-            decoded_err.error.unwrap().code.to_string(),
-            "snapshot_unavailable"
+            decoded_err.error.unwrap().code,
+            crate::protocol::ProtocolErrorCode::SnapshotUnavailable
         );
 
         let oversized = vec![b'a'; MAX_MESSAGE_BYTES + 1];

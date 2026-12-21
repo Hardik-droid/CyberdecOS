@@ -1,5 +1,17 @@
 # Phase 04 Report — Rust Core and Real Telemetry
 
+## Local QEMU verification — PASS
+
+The development artifact at `artifacts/virtual-x86_64/console-dev04` derives from the original Phase 03 bundle. Rust debug binaries were cross-linked using rust-lld, the guest libraries and a temporary startup object. The Debian guest packaged them with dpkg-deb and installed the service. This verifies the development runtime. The release packaging workflow still needs a clean Linux build.
+
+All three Linux socket tests passed. The smoke unit verified service UID, socket permissions, denial to nobody, CLI commands, RAM and uptime against procfs, null battery, daemon restart and systemd unit verification. A normal boot of the derived artifact emitted `CYBERDECK_PHASE04_OK:console-dev04`. A random password delivered via a read-only virtio disk authenticated cyber through the serial login prompt. The CLI returned pong and fb0 reported 1280,800.
+
+In a separate idle run on the same 2-vCPU TCG configuration, aggregate busy ticks increased by 22 and idle ticks by 2836 over 15 seconds. Guest CPU averaged 0.77%. MemTotal minus MemAvailable was 180092 KiB (175.9 MiB). Daemon RSS was 3120 KiB. These are console measurements. Logs and commands are indexed in STATE.json. An earlier staging attempt hit a busy remount and was isolated under work/local04/failed-stage. The delivered image was staged afresh and powered off normally.
+
+Next step is Phase 05 Linux compilation.
+
+## Earlier host-only report (superseded)
+
 - **Date (UTC):** `2026-12-21T01:32:56Z`
 - **Overall Phase Status:** `BLOCKED`
   - **Windows host compile, lint, and unit/fixture tests:** `PASS`

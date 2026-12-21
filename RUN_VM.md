@@ -5,7 +5,17 @@ This guide covers Windows-native QEMU direct-kernel boot and automated serial sm
 > **Important: Not a standalone ISO.**
 > The `virtual-x86_64` bundle (`kernel`, `initramfs`, `rootfs.ext4`, plus metadata files) uses **QEMU direct Linux boot** (`boot_method: "qemu-direct-linux"`, `standalone_iso: false`). It is **not** a standalone bootable ISO or partitioned BIOS/UEFI disk image, and it must **never** be flashed or booted on the Lenovo TB-X304L tablet.
 
-> **Current status:** Real QEMU boot execution is **BLOCKED**. No Phase 02 artifact bundle exists yet, and `qemu-system-x86_64.exe` is not installed on the current Windows host.
+## Local recovery build
+
+Run from the repository root on Windows with QEMU, Git for Windows OpenSSL and Python 3 installed.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\Start-Virtual.ps1 -ArtifactDir .\artifacts\virtual-x86_64\console-dev04 -Mode gui -Display sdl -ConfigureDevLogin -ConsoleRecovery -SerialMode file
+```
+
+Enter a unique development password twice in PowerShell, then sign in as `cyber` in QEMU. The VM receives the password hash on a temporary read-only disk. The default disposable overlay discards account changes after shutdown. Omit `-ConfigureDevLogin` for the guest tty1 password setup. Keep retained overlays private because they contain the password hash.
+
+This local development build opens a framebuffer console. Add `-VerboseConsole` for verbose diagnostics or inspect `journalctl -k -b` from a privileged recovery session. The desktop profile requires a separately built desktop bundle. On that profile omit `-ConsoleRecovery` to start the Wayland shell after tty1 login. Tty2 and serial remain consoles.
 
 ---
 

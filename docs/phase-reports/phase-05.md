@@ -1,5 +1,17 @@
 # Phase 05 Report: Virtual Desktop and Native Rust + Slint Shell
 
+## Desktop integration — BLOCKED
+
+Phase 04 passed locally. The standalone Windows Slint build and 11 tests passed. The desktop profile starts Cage and the software-rendered Slint client for cyber after interactive tty1 login. Serial and other TTYs remain recovery paths. The smoke gate now requires DRM, a PipeWire stream and a 1280×800 QEMU capture in CI. It samples guest CPU over ten seconds and records guest memory and shell RSS. Headless fallback can provide diagnostics only.
+
+The GUI now shares the daemon's Rust models and bounded line reader while keeping Slint out of the console workspace. A Linux probe compiled the shell's actual IPC worker and ran as cyber in an isolated console-dev04 snapshot. The same worker transitioned from live at 43.94 seconds to disconnected at 45.53 seconds and recovered at 51.65 seconds. See work/local05/boot.log. The desktop smoke script now checks LIVE, RETRY and LIVE again after the Slint event loop applies each state. That graphical test is still pending.
+
+[Earlier GitHub Actions run](https://github.com/Hardik-droid/CyberdecOS/actions/runs/50731762400) compiled the previous Linux shell, then exited 100 at desktop package installation. Its dbus-user-session pin required a different dbus-daemon version. The current working tree already aligned those versions. All 22 package entries matched the cached indexes. Six pipeline tests passed. Only a fresh image build can verify installation.
+
+The local cache lacks Linux crates including ab_glyph. DNS failed for static.crates.io, deb.debian.org and github.com. No Linux desktop binary, live seat, screenshot, input, audio or desktop resource measurement was verified. The 1280×800 result belongs to the console framebuffer. Run `cargo build --locked --release --manifest-path crates/shell/Cargo.toml --target x86_64-unknown-linux-gnu` on the Linux builder, then run the gated build-virtual workflow and inspect the guest frame and login.
+
+## Earlier host-only report (superseded)
+
 - **Phase:** `05` (Virtual desktop and real native GUI)
 - **Overall Status:** `BLOCKED`
   - Standalone Windows host package (`crates/shell/`), `.slint` compilation, `cargo fmt`, `cargo clippy -D warnings`, unit tests, and WCAG contrast checks: **PASS**

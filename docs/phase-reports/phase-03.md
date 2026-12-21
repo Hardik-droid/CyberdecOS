@@ -128,6 +128,27 @@ All commands executed on `2026-12-21T02:34:22Z` (UTC) in `D:\tab\CyberDeckOS` un
 - Note: `cyberdeck-smoke-test.sh` and `qemu_smoke.py` fixes are verified locally; commit/push a new tag (`virtual-build-004`) if a green GitHub Actions `build-virtual.yml` badge is desired.
 - This is a console-only Debian 13 `amd64` VM (`virtual-x86_64.gui` stays `NOT_STARTED` until Phase 05 Rust + Slint shell under Cage/Wayland). Does NOT claim TB-X304L hardware compatibility.
 
+## Wave 3 Harness Upgrade (Dev Login, Quiet Boot, 1280x800 `virtio-vga`, Multi-Phase Markers, QMP Screendump)
+Status: **Offline/option-parse verified** (new Wave 3 Phase 04/05 guest boots remain pending CI `build-virtual.yml` run; earlier Phase 03 real Debian 13.8 boot evidence above remains intact).
+
+### Changes
+- `scripts/windows/Start-Virtual.ps1` (PS 5.1 StrictMode, CRLF, pure ASCII, spaces+commas safe):
+  - Added `-ConfigureDevLogin`: prompts twice via `Read-Host -AsSecureString` (never prompts in `-DryRun`), verifies match & min 8 chars, rejects NUL/CR/LF, copies via BSTR directly into mutable `char[]` -> UTF-8 `byte[]` with `Marshal::ZeroFreeBSTR` and `[Array]::Clear` in `finally`, pipes plaintext ONLY via `ProcessStartInfo` stdin (never argv/env/disk) into `C:\Program Files\Git\usr\bin\openssl.exe passwd -6 -stdin`, validates `^\$6\$[A-Za-z0-9./$+=_-]{20,256}$`, creates empty `dev-auth.raw` inside `$runDir`, restricts ACL via `icacls.exe /inheritance:r /grant:r "*<SID>:(R,W,D)"` BEFORE writing the 1 MiB zero-padded `CYBERDECK_DEV_AUTH_V1\ncyber:<hash>\n` payload, attaches via `-drive file=<comma-escaped>,format=raw,if=none,id=cddevauth0,readonly=on -device virtio-blk-pci,drive=cddevauth0,serial=cddevauth`, appends `cyberdeck.dev_login=1`, and unconditionally zeroes the first 4096 bytes and deletes `dev-auth.raw` in `finally` (even when `-KeepOverlay` is set).
+  - Replaced `-VerboseBoot` / `-RecoveryConsole` with `-VerboseConsole` and `-ConsoleRecovery` (appends `cyberdeck.console=1`).
+  - Interactive `-Mode gui` launches with `console=ttyS0 console=tty0 loglevel=3 quiet systemd.show_status=auto`. This filters both the screen and serial output. Inspect the kernel ring buffer with `dmesg` or the current boot with `journalctl -k -b` as an authorized user before shutdown. For detailed serial capture use `-VerboseConsole`. Smoke boots and serial recovery mode omit the quiet options.
+  - Added `-GraphicsDevice <auto|virtio-vga|std>` (`auto` -> `virtio-vga` in `gui` mode, `none` when `-Display none`; `virtio-vga` emits `-device virtio-vga,edid=on,xres=1280,yres=800`, `std` emits `-vga std`).
+- `scripts/ci/qemu_smoke.py` (stdlib-only, LF, exact `build_id` equality + Linux `printk`-timestamp boundary fix preserved):
+  - Added `--marker-prefix` with strict allowlist (`CYBERDECK_BOOT_OK` -> `CYBERDECK_BOOT_FAIL`, `CYBERDECK_PHASE04_OK` -> `CYBERDECK_PHASE04_FAIL`, `CYBERDECK_PHASE05_OK` -> `CYBERDECK_PHASE05_FAIL`).
+  - Added `--graphics-device <none|std|virtio-vga>` (default `none`; `virtio-vga` emits `-device virtio-vga,edid=on,xres=1280,yres=800`).
+  - Added optional `--capture-screendump <path>` using local-only QMP (private `0700` Unix socket on Linux, `127.0.0.1:0` loopback TCP with Python listener/`server=off` on Windows because Python 3.13 Windows lacks `AF_UNIX`; zero default exposed port). Records `screendump_path` and `screendump_error` honestly without crashing.
+  - Updated `verify_artifact_bundle` to allow optional manifest `profile` values `"console"` and `"desktop"` only (rejecting any other value).
+- `tests/vm/test_qemu_smoke.py`: added unit/mock/loopback-QMP/PS 5.1 AST/`-DryRun` tests covering `--marker-prefix`, `virtio-vga` 1280x800, `desktop`/`console` profile validation, `--capture-screendump` success/error/dry-run/wire protocol, and `Start-Virtual.ps1` Wave 3 flags (38 tests total).
+
+### Real-Host Bugs Caught & Fixed During Wave 3 Probes
+1. `icacls /inheritance:r /grant:r "*<SID>:(R,W)"` lacks NTFS `DELETE` permission, causing `Remove-Item` in `finally` to fail with `PermissionDenied`; changed to `*<SID>:(R,W,D)` (verified `deleted=True`) and added a stderr warning if the file still exists after removal.
+2. QEMU 11.2.0 rejects `serial=cddevauth` on `-drive` (`Block format 'raw' does not support the option 'serial'`); switched to `-drive file=<comma-escaped>,format=raw,if=none,id=cddevauth0,readonly=on -device virtio-blk-pci,drive=cddevauth0,serial=cddevauth` (verified accepted alongside `-device virtio-vga,edid=on,xres=1280,yres=800` and `-qmp tcp:127.0.0.1:<port>,server=off` on fast-fail missing-kernel probe; no guest boot).
+3. Python 3.13.7 on Windows reports `hasattr(socket, 'AF_UNIX') == False`, confirming loopback `127.0.0.1:0` (`server=off`) is required for Windows QMP while POSIX uses `0700` `AF_UNIX`.
+
 ## Next exact action
 1. Once coordinator/user pushes to GitHub and `build-virtual.yml` produces a verified Phase 02 `virtual-x86_64` bundle (with CI `vm-serial.log` and `smoke-result.json`), download and verify it into `artifacts/virtual-x86_64/<build-id>/`.
 2. Run two consecutive fresh local Windows QEMU 11.2.0 smoke boots + one tampered-copy negative test:

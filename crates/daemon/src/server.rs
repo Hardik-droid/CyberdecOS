@@ -67,6 +67,17 @@ pub fn run_server<C: Clock + 'static>(
                     config.socket_path.display()
                 )));
             }
+            // Only a refused connection demonstrates that the socket is stale.
+            // A second instance must never disconnect an active daemon.
+            match UnixStream::connect(&config.socket_path) {
+                Err(err) if err.kind() == std::io::ErrorKind::ConnectionRefused => {}
+                _ => {
+                    return Err(DaemonError::Io(format!(
+                        "refusing to replace active or inaccessible socket '{}'",
+                        config.socket_path.display()
+                    )));
+                }
+            }
             fs::remove_file(&config.socket_path).map_err(|err| {
                 DaemonError::Io(format!(
                     "failed to remove stale socket '{}': {err}",
@@ -106,7 +117,11 @@ pub fn run_server<C: Clock + 'static>(
         .set_nonblocking(true)
         .map_err(|err| DaemonError::Io(format!("failed to set socket nonblocking: {err}")))?;
 
-    let mono_origin = Instant::now();
+    // Align cache reads with the sampler's earlier clock origin. Otherwise
+    // startup work can make a fresh sample appear to come from the future.
+    let mono_origin = Instant::now()
+        .checked_sub(sampler.clock().monotonic_elapsed())
+        .ok_or_else(|| DaemonError::Io("invalid sampler clock origin".to_string()))?;
     let cache = Arc::new(SharedSnapshotCache::new(config.max_sample_age));
     // Initial sample before accepting connections (failures leave cache empty -> SnapshotUnavailable).
     if let Err(err) = cache.refresh(&mut sampler) {
@@ -175,8 +190,11 @@ pub fn run_server<C: Clock + 'static>(
         max_requests: usize,
         shutdown: Arc<AtomicBool>,
     ) {
-        let _ = stream.set_read_timeout(Some(io_timeout));
-        let _ = stream.set_write_timeout(Some(io_timeout));
+        if stream.set_read_timeout(Some(io_timeout)).is_err()
+            || stream.set_write_timeout(Some(io_timeout)).is_err()
+        {
+            return;
+        }
         let Ok(read_stream) = stream.try_clone() else {
             return;
         };

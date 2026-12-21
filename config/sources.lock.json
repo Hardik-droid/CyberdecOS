@@ -306,44 +306,179 @@
         },
         "desktop_packages": {
           "cage": {
+            "repo": "trixie-base",
             "version": "0.2.0-2",
-            "repository": "trixie-base",
+            "architecture": "amd64",
             "filename": "pool/main/c/cage/cage_0.2.0-2_amd64.deb",
             "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/c/cage/cage_0.2.0-2_amd64.deb",
             "size_bytes": 21180,
             "sha256": "d897fb520077a9fb8466cc884fe9a9b3a304ef7684243f6503279d75cc6680d4",
             "verification_status": "VERIFIED"
           },
+          "dbus-user-session": {
+            "repo": "trixie-security",
+            "version": "1.16.6-0+deb13u1",
+            "architecture": "amd64",
+            "filename": "pool/updates/main/d/dbus/dbus-user-session_1.16.6-0+deb13u1_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian-security/20261220T231429Z/pool/updates/main/d/dbus/dbus-user-session_1.16.6-0+deb13u1_amd64.deb",
+            "size_bytes": 54988,
+            "sha256": "20f02aca0c92708aeba5def0976d02e5c70c50d7fb1feb34ce208e62efc57ff5",
+            "verification_status": "VERIFIED"
+          },
+          "fontconfig": {
+            "repo": "trixie-base",
+            "version": "2.15.0-2.3",
+            "architecture": "amd64",
+            "filename": "pool/main/f/fontconfig/fontconfig_2.15.0-2.3_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/f/fontconfig/fontconfig_2.15.0-2.3_amd64.deb",
+            "size_bytes": 463312,
+            "sha256": "09794b188e042c90b4a89fcb5afeb276bc231b74ddf8a3efbbc7dfb6f0eac4cb",
+            "verification_status": "VERIFIED"
+          },
+          "fonts-dejavu-core": {
+            "repo": "trixie-base",
+            "version": "2.37-8",
+            "architecture": "all",
+            "filename": "pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb",
+            "size_bytes": 840460,
+            "sha256": "86635b3d25b3655fc11cb3ecc3af59f0bf19643b02b94f2de48bd10253cdba12",
+            "verification_status": "VERIFIED"
+          },
           "foot": {
+            "repo": "trixie-base",
             "version": "1.21.0-2",
-            "repository": "trixie-base",
+            "architecture": "amd64",
             "filename": "pool/main/f/foot/foot_1.21.0-2_amd64.deb",
             "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/f/foot/foot_1.21.0-2_amd64.deb",
             "size_bytes": 289720,
             "sha256": "8170fbd28c85e02a72af32393c2b2d420a2ff91264b12218f6d2c819419d44e2",
             "verification_status": "VERIFIED"
           },
-          "dbus-user-session": {
-            "version": "1.16.2-2",
-            "repository": "trixie-base",
-            "filename": "pool/main/d/dbus/dbus-user-session_1.16.2-2_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/dbus/dbus-user-session_1.16.2-2_amd64.deb",
-            "size_bytes": 52128,
-            "sha256": "0f9aa775a708b28b1a3ad784e9d1f0c96227521bc29e99ddbfe05ff008b5d246",
+          "grim": {
+            "repo": "trixie-base",
+            "version": "1.4.0+ds-2+b1",
+            "architecture": "amd64",
+            "filename": "pool/main/g/grim/grim_1.4.0+ds-2+b1_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/g/grim/grim_1.4.0+ds-2+b1_amd64.deb",
+            "size_bytes": 15716,
+            "sha256": "6002843dfcc83ec73109032a16e9b463c36c7c24528bdd2706f47312fb81f6b5",
+            "verification_status": "VERIFIED"
+          },
+          "kbd": {
+            "repo": "trixie-base",
+            "version": "2.7.1-2",
+            "architecture": "amd64",
+            "filename": "pool/main/k/kbd/kbd_2.7.1-2_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/k/kbd/kbd_2.7.1-2_amd64.deb",
+            "size_bytes": 345572,
+            "sha256": "e168cf48723c5a65570494d95016561c512d1b5fa6a95939f8567899d34512bb",
+            "verification_status": "VERIFIED"
+          },
+          "libegl1": {
+            "repo": "trixie-base",
+            "version": "1.7.0-1+b2",
+            "architecture": "amd64",
+            "filename": "pool/main/libg/libglvnd/libegl1_1.7.0-1+b2_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/libg/libglvnd/libegl1_1.7.0-1+b2_amd64.deb",
+            "size_bytes": 34588,
+            "sha256": "62e7bc8ccd47a60e55aad17f83d8d474310d782eb8589bbce2ab714c31712406",
+            "verification_status": "VERIFIED"
+          },
+          "libgl1-mesa-dri": {
+            "repo": "trixie-base",
+            "version": "25.0.7-2+deb13u1",
+            "architecture": "amd64",
+            "filename": "pool/main/m/mesa/libgl1-mesa-dri_25.0.7-2+deb13u1_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/m/mesa/libgl1-mesa-dri_25.0.7-2+deb13u1_amd64.deb",
+            "size_bytes": 46240,
+            "sha256": "722fad9944bdfd29eb6421576331a2697f83bc4b3551d693edb7aefdde6bb198",
+            "verification_status": "VERIFIED"
+          },
+          "libgles2": {
+            "repo": "trixie-base",
+            "version": "1.7.0-1+b2",
+            "architecture": "amd64",
+            "filename": "pool/main/libg/libglvnd/libgles2_1.7.0-1+b2_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/libg/libglvnd/libgles2_1.7.0-1+b2_amd64.deb",
+            "size_bytes": 17256,
+            "sha256": "e12c18aa77939d122ee1dea520ba0440b97dc19200b7396e03dff03a3ece74c1",
             "verification_status": "VERIFIED"
           },
           "libpam-systemd": {
+            "repo": "trixie-base",
             "version": "257.13-1~deb13u1",
-            "repository": "trixie-base",
+            "architecture": "amd64",
             "filename": "pool/main/s/systemd/libpam-systemd_257.13-1~deb13u1_amd64.deb",
             "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/s/systemd/libpam-systemd_257.13-1~deb13u1_amd64.deb",
             "size_bytes": 297256,
             "sha256": "fcf4ee7d09e14ac9e52d8a9adb8f609ba06cc6a3ecbccc205e2c9a1ba1c39d16",
             "verification_status": "VERIFIED"
           },
-          "pipewire": {
+          "libspa-0.2-modules": {
+            "repo": "trixie-base",
             "version": "1.4.2-1",
-            "repository": "trixie-base",
+            "architecture": "amd64",
+            "filename": "pool/main/p/pipewire/libspa-0.2-modules_1.4.2-1_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/p/pipewire/libspa-0.2-modules_1.4.2-1_amd64.deb",
+            "size_bytes": 1032404,
+            "sha256": "f559422557a6e98700278d572211a9715638556ac4171aa28076981cfed580d8",
+            "verification_status": "VERIFIED"
+          },
+          "libwayland-client0": {
+            "repo": "trixie-base",
+            "version": "1.23.1-3",
+            "architecture": "amd64",
+            "filename": "pool/main/w/wayland/libwayland-client0_1.23.1-3_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/w/wayland/libwayland-client0_1.23.1-3_amd64.deb",
+            "size_bytes": 26816,
+            "sha256": "d1607e1db1a7c5378a2e5c6ae7b20f64dc6acf134f953d84a7f5204b74339f33",
+            "verification_status": "VERIFIED"
+          },
+          "libwayland-cursor0": {
+            "repo": "trixie-base",
+            "version": "1.23.1-3",
+            "architecture": "amd64",
+            "filename": "pool/main/w/wayland/libwayland-cursor0_1.23.1-3_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/w/wayland/libwayland-cursor0_1.23.1-3_amd64.deb",
+            "size_bytes": 11880,
+            "sha256": "26fccae2b1228744de0cad6c688550b8d13cd4e8d4ccf0cfdae015634ece673f",
+            "verification_status": "VERIFIED"
+          },
+          "libwayland-egl1": {
+            "repo": "trixie-base",
+            "version": "1.23.1-3",
+            "architecture": "amd64",
+            "filename": "pool/main/w/wayland/libwayland-egl1_1.23.1-3_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/w/wayland/libwayland-egl1_1.23.1-3_amd64.deb",
+            "size_bytes": 5860,
+            "sha256": "7c5c3429028b39b9432792db08cb218c43891df439ebc648b83ebee676a80ec5",
+            "verification_status": "VERIFIED"
+          },
+          "libxkbcommon0": {
+            "repo": "trixie-base",
+            "version": "1.7.0-2",
+            "architecture": "amd64",
+            "filename": "pool/main/libx/libxkbcommon/libxkbcommon0_1.7.0-2_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/libx/libxkbcommon/libxkbcommon0_1.7.0-2_amd64.deb",
+            "size_bytes": 112700,
+            "sha256": "f75ee544f55acc6a271debfab3ea4ae0458afc89d81cfe1a71137e07d4895b86",
+            "verification_status": "VERIFIED"
+          },
+          "mesa-libgallium": {
+            "repo": "trixie-base",
+            "version": "25.0.7-2+deb13u1",
+            "architecture": "amd64",
+            "filename": "pool/main/m/mesa/mesa-libgallium_25.0.7-2+deb13u1_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/m/mesa/mesa-libgallium_25.0.7-2+deb13u1_amd64.deb",
+            "size_bytes": 9630224,
+            "sha256": "3e610f29321cdcc61337c86e6b4031ff60f0c9915fe19e6a862ac06480620ff4",
+            "verification_status": "VERIFIED"
+          },
+          "pipewire": {
+            "repo": "trixie-base",
+            "version": "1.4.2-1",
+            "architecture": "amd64",
             "filename": "pool/main/p/pipewire/pipewire_1.4.2-1_amd64.deb",
             "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/p/pipewire/pipewire_1.4.2-1_amd64.deb",
             "size_bytes": 117876,
@@ -351,129 +486,43 @@
             "verification_status": "VERIFIED"
           },
           "pipewire-bin": {
+            "repo": "trixie-base",
             "version": "1.4.2-1",
-            "repository": "trixie-base",
+            "architecture": "amd64",
             "filename": "pool/main/p/pipewire/pipewire-bin_1.4.2-1_amd64.deb",
             "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/p/pipewire/pipewire-bin_1.4.2-1_amd64.deb",
             "size_bytes": 600352,
             "sha256": "ac30a24f7efc42afff5269b02c5a65068eb7ebba65f1d7749bd7737986de0d17",
             "verification_status": "VERIFIED"
           },
+          "procps": {
+            "repo": "trixie-base",
+            "version": "2:4.0.4-9",
+            "architecture": "amd64",
+            "filename": "pool/main/p/procps/procps_4.0.4-9_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/p/procps/procps_4.0.4-9_amd64.deb",
+            "size_bytes": 882088,
+            "sha256": "4db90bb6776772fc52585d6b1fbfc52ec2a85480e1b4363b743fbb2ffa2a5375",
+            "verification_status": "VERIFIED"
+          },
           "wireplumber": {
+            "repo": "trixie-base",
             "version": "0.5.8-2",
-            "repository": "trixie-base",
+            "architecture": "amd64",
             "filename": "pool/main/w/wireplumber/wireplumber_0.5.8-2_amd64.deb",
             "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/w/wireplumber/wireplumber_0.5.8-2_amd64.deb",
             "size_bytes": 106952,
             "sha256": "51ccbcec6479c292b10295136ede4f4514de019271c463fd89f66ab9ee428106",
             "verification_status": "VERIFIED"
           },
-          "libspa-0.2-modules": {
-            "version": "1.4.2-1",
-            "repository": "trixie-base",
-            "filename": "pool/main/p/pipewire/libspa-0.2-modules_1.4.2-1_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/p/pipewire/libspa-0.2-modules_1.4.2-1_amd64.deb",
-            "size_bytes": 1032404,
-            "sha256": "f559422557a6e98700278d572211a9715638556ac4171aa28076981cfed580d8",
-            "verification_status": "VERIFIED"
-          },
-          "fonts-dejavu-core": {
-            "version": "2.37-8",
-            "repository": "trixie-base",
-            "filename": "pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb",
-            "size_bytes": 840460,
-            "sha256": "86635b3d25b3655fc11cb3ecc3af59f0bf19643b02b94f2de48bd10253cdba12",
-            "verification_status": "VERIFIED"
-          },
-          "fontconfig": {
-            "version": "2.15.0-2.3",
-            "repository": "trixie-base",
-            "filename": "pool/main/f/fontconfig/fontconfig_2.15.0-2.3_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/f/fontconfig/fontconfig_2.15.0-2.3_amd64.deb",
-            "size_bytes": 463312,
-            "sha256": "09794b188e042c90b4a89fcb5afeb276bc231b74ddf8a3efbbc7dfb6f0eac4cb",
-            "verification_status": "VERIFIED"
-          },
-          "libwayland-client0": {
-            "version": "1.23.1-3",
-            "repository": "trixie-base",
-            "filename": "pool/main/w/wayland/libwayland-client0_1.23.1-3_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/w/wayland/libwayland-client0_1.23.1-3_amd64.deb",
-            "size_bytes": 26816,
-            "sha256": "d1607e1db1a7c5378a2e5c6ae7b20f64dc6acf134f953d84a7f5204b74339f33",
-            "verification_status": "VERIFIED"
-          },
-          "libxkbcommon0": {
-            "version": "1.7.0-2",
-            "repository": "trixie-base",
-            "filename": "pool/main/libx/libxkbcommon/libxkbcommon0_1.7.0-2_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/libx/libxkbcommon/libxkbcommon0_1.7.0-2_amd64.deb",
-            "size_bytes": 112700,
-            "sha256": "f75ee544f55acc6a271debfab3ea4ae0458afc89d81cfe1a71137e07d4895b86",
-            "verification_status": "VERIFIED"
-          },
-          "libegl1": {
-            "version": "1.7.0-1+b2",
-            "repository": "trixie-base",
-            "filename": "pool/main/libg/libglvnd/libegl1_1.7.0-1+b2_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/libg/libglvnd/libegl1_1.7.0-1+b2_amd64.deb",
-            "size_bytes": 34588,
-            "sha256": "62e7bc8ccd47a60e55aad17f83d8d474310d782eb8589bbce2ab714c31712406",
-            "verification_status": "VERIFIED"
-          },
-          "libgles2": {
-            "version": "1.7.0-1+b2",
-            "repository": "trixie-base",
-            "filename": "pool/main/libg/libglvnd/libgles2_1.7.0-1+b2_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/libg/libglvnd/libgles2_1.7.0-1+b2_amd64.deb",
-            "size_bytes": 17256,
-            "sha256": "e12c18aa77939d122ee1dea520ba0440b97dc19200b7396e03dff03a3ece74c1",
-            "verification_status": "VERIFIED"
-          },
-          "libgl1-mesa-dri": {
-            "version": "25.0.7-2+deb13u1",
-            "repository": "trixie-base",
-            "filename": "pool/main/m/mesa/libgl1-mesa-dri_25.0.7-2+deb13u1_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/m/mesa/libgl1-mesa-dri_25.0.7-2+deb13u1_amd64.deb",
-            "size_bytes": 46240,
-            "sha256": "722fad9944bdfd29eb6421576331a2697f83bc4b3551d693edb7aefdde6bb198",
-            "verification_status": "VERIFIED"
-          },
-          "mesa-libgallium": {
-            "version": "25.0.7-2+deb13u1",
-            "repository": "trixie-base",
-            "filename": "pool/main/m/mesa/mesa-libgallium_25.0.7-2+deb13u1_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/m/mesa/mesa-libgallium_25.0.7-2+deb13u1_amd64.deb",
-            "size_bytes": 9630224,
-            "sha256": "3e610f29321cdcc61337c86e6b4031ff60f0c9915fe19e6a862ac06480620ff4",
-            "verification_status": "VERIFIED"
-          },
-          "grim": {
-            "version": "1.4.0+ds-2+b1",
-            "repository": "trixie-base",
-            "filename": "pool/main/g/grim/grim_1.4.0+ds-2+b1_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/g/grim/grim_1.4.0+ds-2+b1_amd64.deb",
-            "size_bytes": 15716,
-            "sha256": "6002843dfcc83ec73109032a16e9b463c36c7c24528bdd2706f47312fb81f6b5",
-            "verification_status": "VERIFIED"
-          },
           "wlr-randr": {
+            "repo": "trixie-base",
             "version": "0.4.1-1",
-            "repository": "trixie-base",
+            "architecture": "amd64",
             "filename": "pool/main/w/wlr-randr/wlr-randr_0.4.1-1_amd64.deb",
             "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/w/wlr-randr/wlr-randr_0.4.1-1_amd64.deb",
             "size_bytes": 12328,
             "sha256": "fd6a462fca32c9555f11b40eaeba61c7c31ed7b56d0cbd5bb3db06f92d0ec4fb",
-            "verification_status": "VERIFIED"
-          },
-          "procps": {
-            "version": "2:4.0.4-9",
-            "repository": "trixie-base",
-            "filename": "pool/main/p/procps/procps_4.0.4-9_amd64.deb",
-            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/p/procps/procps_4.0.4-9_amd64.deb",
-            "size_bytes": 882088,
-            "sha256": "4db90bb6776772fc52585d6b1fbfc52ec2a85480e1b4363b743fbb2ffa2a5375",
             "verification_status": "VERIFIED"
           }
         }

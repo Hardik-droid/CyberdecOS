@@ -14,12 +14,9 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 #[cfg(target_os = "linux")]
-use crate::protocol::{
-    decode_response_line, encode_request_line, Action, FramingError, Request, ResponseData,
-    MAX_MESSAGE_BYTES, SNAPSHOT_SCHEMA_VERSION,
-};
+use crate::protocol::{encode_request_line, read_bounded_line, Action, Request, MAX_MESSAGE_BYTES};
 #[cfg(target_os = "linux")]
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufReader, Write};
 #[cfg(target_os = "linux")]
 use std::os::unix::net::UnixStream;
 #[cfg(target_os = "linux")]
@@ -224,27 +221,22 @@ fn fetch_snapshot(socket_path: &Path, request_id: &str) -> Result<SystemSnapshot
         .flush()
         .map_err(|e| format!("Failed flushing request: {e}"))?;
 
-    // Cap bytes read to MAX_MESSAGE_BYTES + 1 so a misbehaving peer cannot exhaust memory.
-    let mut limited = BufReader::new(stream).take((MAX_MESSAGE_BYTES + 1) as u64);
-    let mut line = Vec::new();
-    limited
-        .read_until(b'\n', &mut line)
-        .map_err(|e| format!("Failed reading response: {e}"))?;
-    if line.len() > MAX_MESSAGE_BYTES {
-        return Err(FramingError::MessageTooLarge { bytes: line.len() }.to_string());
-    }
+    let line = read_bounded_line(&mut BufReader::new(stream), MAX_MESSAGE_BYTES)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "Daemon closed the connection without a response".to_owned())?;
+    decode_snapshot(&line, request_id)
+}
 
-    let response = decode_response_line(&line).map_err(|e| e.to_string())?;
+#[cfg(any(target_os = "linux", test))]
+fn decode_snapshot(line: &[u8], request_id: &str) -> Result<SystemSnapshot, String> {
+    use crate::protocol::{decode_response_line, ResponseData, SNAPSHOT_SCHEMA_VERSION};
+    let response = decode_response_line(line).map_err(|e| e.to_string())?;
     if response.request_id != request_id {
-        return Err(FramingError::RequestIdMismatch {
-            expected: request_id.to_owned(),
-            got: response.request_id,
-        }
-        .to_string());
+        return Err("Daemon response request ID mismatch".to_owned());
     }
     if !response.ok {
         let msg = match response.error {
-            Some(err) => format!("Daemon error ({}): {}", err.code, err.message),
+            Some(err) => format!("Daemon error ({:?}): {}", err.code, err.message),
             None => "Daemon returned ok=false without error payload".to_owned(),
         };
         return Err(msg);
@@ -253,11 +245,10 @@ fn fetch_snapshot(socket_path: &Path, request_id: &str) -> Result<SystemSnapshot
     match response.data {
         Some(ResponseData::Snapshot { snapshot }) => {
             if snapshot.schema_version != SNAPSHOT_SCHEMA_VERSION {
-                return Err(FramingError::VersionMismatch {
-                    expected: SNAPSHOT_SCHEMA_VERSION,
-                    got: snapshot.schema_version,
-                }
-                .to_string());
+                return Err(format!(
+                    "Unsupported snapshot schema {}",
+                    snapshot.schema_version
+                ));
             }
             Ok(snapshot)
         }
@@ -296,5 +287,20 @@ fn wait_for_command(cmd_rx: &Receiver<IpcCommand>, duration: Duration) -> bool {
         Ok(IpcCommand::RefreshNow) => false,
         Err(RecvTimeoutError::Timeout) => false,
         Err(RecvTimeoutError::Disconnected) => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_snapshot;
+
+    #[test]
+    fn reject_mismatched_or_incomplete_daemon_responses() {
+        let wrong = br#"{"request_id":"wrong","ok":true,"data":{"type":"pong","status":"ok"}}"#;
+        assert!(decode_snapshot(wrong, "shell-1")
+            .unwrap_err()
+            .contains("ID mismatch"));
+        assert!(decode_snapshot(wrong, "wrong").is_err());
+        assert!(decode_snapshot(br#"{"request_id":"shell-1","ok":true}"#, "shell-1").is_err());
     }
 }

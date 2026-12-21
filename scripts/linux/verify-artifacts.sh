@@ -271,6 +271,13 @@ def verify_bundle(artifact_dir: str | os.PathLike[str]) -> dict[str, Any]:
                 f"manifest.json {field} must be {expected!r}, got {actual!r}"
             )
 
+    if "profile" in manifest:
+        profile_val = manifest.get("profile")
+        if profile_val not in ("console", "desktop"):
+            raise VerificationError(
+                f"manifest.json profile must be 'console' or 'desktop', got {profile_val!r}"
+            )
+
     if "standalone_iso" in manifest:
         if type(manifest["standalone_iso"]) is not bool or manifest["standalone_iso"] is not False:
             raise VerificationError("manifest.json standalone_iso must be boolean false")

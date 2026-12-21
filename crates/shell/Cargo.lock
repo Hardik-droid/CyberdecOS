@@ -737,10 +737,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
-name = "cyberdeck-shell"
+name = "cyberdeck-core"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "cyberdeck-protocol"
+version = "0.1.0"
+dependencies = [
+ "cyberdeck-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cyberdeck-shell"
+version = "0.1.0"
+dependencies = [
+ "cyberdeck-core",
+ "cyberdeck-protocol",
  "serde_json",
  "slint",
  "slint-build",
