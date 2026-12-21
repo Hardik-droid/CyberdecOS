@@ -6,6 +6,7 @@ use cyberdeck_protocol::{
     PROTOCOL_VERSION,
 };
 
+use crate::apps::{default_apps_dirs, discover_applications};
 use crate::cache::SharedSnapshotCache;
 use crate::{SERVICE_NAME, SERVICE_VERSION};
 
@@ -37,11 +38,10 @@ pub fn handle_request_line(
                     snapshot_schema_version: SNAPSHOT_SCHEMA_VERSION,
                 },
             ),
-            // Phase 04 provides telemetry only; real app descriptors are integrated in Phase 06.
             Action::ListApplications => Response::ok(
                 req.request_id,
                 ResponseData::Applications {
-                    applications: Vec::new(),
+                    applications: discover_applications(&default_apps_dirs()),
                 },
             ),
         },

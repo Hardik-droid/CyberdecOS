@@ -5,6 +5,7 @@
 //! Non-Linux hosts compile cleanly and return an explicit unsupported error
 //! instead of pretending to run a Linux Unix socket service.
 
+pub mod apps;
 pub mod cache;
 pub mod config;
 pub mod handler;

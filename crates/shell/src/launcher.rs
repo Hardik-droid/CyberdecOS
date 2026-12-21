@@ -27,6 +27,13 @@ pub struct AppSpec {
     pub unavailable_note: &'static str,
 }
 
+impl AppSpec {
+    /// Built-in Phase 06 shell views (`files`, `network`, `settings`) open inline.
+    pub fn is_builtin_view(&self) -> bool {
+        matches!(self.id, "files" | "network" | "settings")
+    }
+}
+
 /// Resolution result after validating candidate executables on the local host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedApp {
@@ -146,7 +153,8 @@ const APP_SPECS: &[AppSpec] = &[
         is_optional: false,
         candidates: TERMINAL_CANDIDATES,
         policy_summary: "Candidates: foot, alacritty, weston-terminal (no shell wrap)",
-        unavailable_note: "No supported Wayland terminal found in PATH (foot, alacritty, weston-terminal).",
+        unavailable_note:
+            "No supported Wayland terminal found in PATH (foot, alacritty, weston-terminal).",
     },
     AppSpec {
         id: "development",
@@ -168,7 +176,8 @@ const APP_SPECS: &[AppSpec] = &[
         is_optional: true,
         candidates: HOMELAB_CANDIDATES,
         policy_summary: "Module: optional Phase 08C (known_hosts enforced, no passwords)",
-        unavailable_note: "Home Lab module pending Phase 08C. Configure authorized SSH hosts first.",
+        unavailable_note:
+            "Home Lab module pending Phase 08C. Configure authorized SSH hosts first.",
     },
     AppSpec {
         id: "files",
@@ -178,8 +187,9 @@ const APP_SPECS: &[AppSpec] = &[
         icon_kind: "files",
         is_optional: false,
         candidates: FILES_CANDIDATES,
-        policy_summary: "Candidates: thunar, pcmanfm (non-root session launch)",
-        unavailable_note: "No supported file manager found in PATH. File browser wiring finishes in Phase 06.",
+        policy_summary:
+            "Built-in Phase 06 user folder browser (ordinary nav + safe managed shortcuts)",
+        unavailable_note: "Built-in folder browser.",
     },
     AppSpec {
         id: "network",
@@ -189,8 +199,8 @@ const APP_SPECS: &[AppSpec] = &[
         icon_kind: "network",
         is_optional: false,
         candidates: NETWORK_CANDIDATES,
-        policy_summary: "Candidate: nm-connection-editor (daemon counters shown at right)",
-        unavailable_note: "No managed network GUI found. Live counters appear in the right pane when cyberdeckd runs.",
+        policy_summary: "Built-in Phase 06 network status & D-Bus provider view",
+        unavailable_note: "Built-in network status view.",
     },
     AppSpec {
         id: "settings",
@@ -200,8 +210,8 @@ const APP_SPECS: &[AppSpec] = &[
         icon_kind: "settings",
         is_optional: false,
         candidates: SETTINGS_CANDIDATES,
-        policy_summary: "Module: Phase 06 versioned TOML settings (not yet wired)",
-        unavailable_note: "Settings UI backend is planned for Phase 06 (atomic TOML config and logind power).",
+        policy_summary: "Built-in Phase 06 versioned TOML settings & logind power view",
+        unavailable_note: "Built-in settings view.",
     },
 ];
 

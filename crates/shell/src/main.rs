@@ -5,11 +5,20 @@
 //! marshaled safely through `slint::invoke_from_event_loop`.
 
 use cyberdeck_shell::cli::{parse_args, usage_text, CliAction, ShellView};
+use cyberdeck_shell::files::{
+    list_directory, resolve_user_home, validate_managed_subpath, DirEntryInfo,
+};
 use cyberdeck_shell::ipc::{configured_endpoint_label, IpcEvent, IpcWorker};
-use cyberdeck_shell::launcher::{default_app_specs, spawn_app};
-use cyberdeck_shell::state::{AppEntry, ShellState};
+use cyberdeck_shell::launcher::{default_app_specs, resolve_app, spawn_app, ResolvedApp};
+use cyberdeck_shell::network::probe_network_provider;
+use cyberdeck_shell::power::{query_power_capabilities, request_power_action, PowerAction};
+use cyberdeck_shell::settings::{
+    atomic_write_settings, load_settings, resolve_settings_path, ShellSettings,
+    MAX_HIDDEN_POLL_INTERVAL_MS, MAX_POLL_INTERVAL_MS, MIN_POLL_INTERVAL_MS,
+};
+use cyberdeck_shell::state::{format_bytes, AppEntry, ShellState};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -62,10 +71,37 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
     }
     let state = Arc::new(Mutex::new(initial_state));
 
+    // Phase 06 view states (files browser, network provider, settings & power).
+    let current_dir = Arc::new(Mutex::new(resolve_user_home()));
+    let current_entries: Arc<Mutex<Vec<DirEntryInfo>>> = Arc::new(Mutex::new(Vec::new()));
+    let settings_path = resolve_settings_path();
+    let initial_settings = settings_path
+        .as_deref()
+        .and_then(|p| load_settings(p).ok())
+        .unwrap_or_default();
+    let cfg_state = Arc::new(Mutex::new(initial_settings));
+
     {
         let guard = state.lock().unwrap_or_else(|e| e.into_inner());
         sync_ui(&ui, &guard);
     }
+    {
+        let dir = current_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        refresh_files_ui(&ui, &dir, &current_entries);
+        refresh_network_ui(&ui);
+        let cfg = cfg_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        refresh_settings_ui(&ui, &cfg, settings_path.as_deref());
+    }
+    let start_view = match view {
+        ShellView::Overview => "overview",
+        ShellView::Files => "files",
+        ShellView::Network => "network",
+        ShellView::Settings => "settings",
+    };
+    ui.set_active_view(SharedString::from(start_view));
 
     let trace_ipc = std::env::var("CYBERDECK_SMOKE_IPC").as_deref() == Ok("1");
     let ipc_worker = IpcWorker::start({
@@ -119,6 +155,10 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
     {
         let ui_weak = ui.as_weak();
         let state = Arc::clone(&state);
+        let current_dir = Arc::clone(&current_dir);
+        let current_entries = Arc::clone(&current_entries);
+        let cfg_state = Arc::clone(&cfg_state);
+        let settings_path_act = settings_path.clone();
         ui.on_app_activated(move |index| {
             let Some(ui) = ui_weak.upgrade() else {
                 return;
@@ -129,6 +169,36 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
             let Some(spec) = default_app_specs().get(idx) else {
                 return;
             };
+
+            if spec.is_builtin_view() {
+                {
+                    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.select_index(idx);
+                    guard.record_activity(format!("Opened built-in {} view.", spec.name));
+                    sync_ui(&ui, &guard);
+                }
+                match spec.id {
+                    "files" => {
+                        let dir = current_dir
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone();
+                        refresh_files_ui(&ui, &dir, &current_entries);
+                        ui.set_active_view(SharedString::from("files"));
+                    }
+                    "network" => {
+                        refresh_network_ui(&ui);
+                        ui.set_active_view(SharedString::from("network"));
+                    }
+                    "settings" => {
+                        let cfg = cfg_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        refresh_settings_ui(&ui, &cfg, settings_path_act.as_deref());
+                        ui.set_active_view(SharedString::from("settings"));
+                    }
+                    _ => {}
+                }
+                return;
+            }
 
             let spawn_result = {
                 let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -183,6 +253,336 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
                     guard.notice = msg.clone();
                     guard.record_activity(format!("Launch skipped for {msg}"));
                     sync_ui(&ui, &guard);
+                }
+            }
+        });
+    }
+
+    // Phase 06 view callbacks (Overview, Files, Network, Settings/Power).
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_back_to_overview(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_active_view(SharedString::from("overview"));
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let current_dir = Arc::clone(&current_dir);
+        let current_entries = Arc::clone(&current_entries);
+        ui.on_files_navigate_up(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let next = {
+                    let mut d = current_dir.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(parent) = d.parent() {
+                        *d = parent.to_path_buf();
+                    }
+                    d.clone()
+                };
+                ui.set_files_current_path(SharedString::from(next.display().to_string()));
+                if let Ok(list) = list_directory(&next) {
+                    let rows: Vec<FileRowData> = list
+                        .iter()
+                        .map(|e| FileRowData {
+                            name: SharedString::from(e.name.as_str()),
+                            kind_label: SharedString::from(if e.is_dir { "DIR" } else { "FILE" }),
+                            size_text: SharedString::from(if e.is_dir {
+                                "-".to_owned()
+                            } else {
+                                format_bytes(Some(e.size_bytes))
+                            }),
+                            is_dir: e.is_dir,
+                        })
+                        .collect();
+                    *current_entries.lock().unwrap_or_else(|e| e.into_inner()) = list;
+                    ui.set_file_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+                    ui.set_files_status_text(SharedString::from(""));
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let current_dir = Arc::clone(&current_dir);
+        let current_entries = Arc::clone(&current_entries);
+        ui.on_files_open_home(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let home = resolve_user_home();
+                *current_dir.lock().unwrap_or_else(|e| e.into_inner()) = home.clone();
+                ui.set_files_current_path(SharedString::from(home.display().to_string()));
+                if let Ok(list) = list_directory(&home) {
+                    let rows: Vec<FileRowData> = list
+                        .iter()
+                        .map(|e| FileRowData {
+                            name: SharedString::from(e.name.as_str()),
+                            kind_label: SharedString::from(if e.is_dir { "DIR" } else { "FILE" }),
+                            size_text: SharedString::from(if e.is_dir {
+                                "-".to_owned()
+                            } else {
+                                format_bytes(Some(e.size_bytes))
+                            }),
+                            is_dir: e.is_dir,
+                        })
+                        .collect();
+                    *current_entries.lock().unwrap_or_else(|e| e.into_inner()) = list;
+                    ui.set_file_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+                    ui.set_files_status_text(SharedString::from(""));
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let current_dir = Arc::clone(&current_dir);
+        let current_entries = Arc::clone(&current_entries);
+        let cfg_state = Arc::clone(&cfg_state);
+        ui.on_files_open_managed(move |kind| {
+            if let Some(ui) = ui_weak.upgrade() {
+                let home = resolve_user_home();
+                let sub = {
+                    let cfg = cfg_state.lock().unwrap_or_else(|e| e.into_inner());
+                    match kind.as_str() {
+                        "projects" => cfg.projects_dir.clone(),
+                        "games" => cfg.games_dir.clone(),
+                        "captures" => cfg.captures_dir.clone(),
+                        _ => return,
+                    }
+                };
+                match validate_managed_subpath(&home, &sub) {
+                    Ok(target) => {
+                        if let Err(err) = std::fs::create_dir_all(&target) {
+                            ui.set_files_status_text(SharedString::from(err.to_string()));
+                            return;
+                        }
+                        *current_dir.lock().unwrap_or_else(|e| e.into_inner()) = target.clone();
+                        ui.set_files_current_path(SharedString::from(target.display().to_string()));
+                        if let Ok(list) = list_directory(&target) {
+                            let rows: Vec<FileRowData> = list
+                                .iter()
+                                .map(|e| FileRowData {
+                                    name: SharedString::from(e.name.as_str()),
+                                    kind_label: SharedString::from(if e.is_dir {
+                                        "DIR"
+                                    } else {
+                                        "FILE"
+                                    }),
+                                    size_text: SharedString::from(if e.is_dir {
+                                        "-".to_owned()
+                                    } else {
+                                        format_bytes(Some(e.size_bytes))
+                                    }),
+                                    is_dir: e.is_dir,
+                                })
+                                .collect();
+                            *current_entries.lock().unwrap_or_else(|e| e.into_inner()) = list;
+                            ui.set_file_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+                            ui.set_files_status_text(SharedString::from(""));
+                        }
+                    }
+                    Err(err) => ui.set_files_status_text(SharedString::from(err.to_string())),
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let current_dir = Arc::clone(&current_dir);
+        let current_entries = Arc::clone(&current_entries);
+        ui.on_files_entry_clicked(move |idx| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let Ok(i) = usize::try_from(idx) else { return };
+            let target = {
+                let entries = current_entries.lock().unwrap_or_else(|e| e.into_inner());
+                entries.get(i).filter(|e| e.is_dir).map(|e| e.path.clone())
+            };
+            if let Some(dir) = target {
+                *current_dir.lock().unwrap_or_else(|e| e.into_inner()) = dir.clone();
+                ui.set_files_current_path(SharedString::from(dir.display().to_string()));
+                match list_directory(&dir) {
+                    Ok(list) => {
+                        let rows: Vec<FileRowData> = list
+                            .iter()
+                            .map(|e| FileRowData {
+                                name: SharedString::from(e.name.as_str()),
+                                kind_label: SharedString::from(if e.is_dir {
+                                    "DIR"
+                                } else {
+                                    "FILE"
+                                }),
+                                size_text: SharedString::from(if e.is_dir {
+                                    "-".to_owned()
+                                } else {
+                                    format_bytes(Some(e.size_bytes))
+                                }),
+                                is_dir: e.is_dir,
+                            })
+                            .collect();
+                        *current_entries.lock().unwrap_or_else(|e| e.into_inner()) = list;
+                        ui.set_file_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+                        ui.set_files_status_text(SharedString::from(""));
+                    }
+                    Err(err) => ui.set_files_status_text(SharedString::from(err.to_string())),
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let current_dir = Arc::clone(&current_dir);
+        ui.on_files_open_terminal_here(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let dir = current_dir
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let Some(term_spec) = default_app_specs().iter().find(|s| s.id == "terminal") else {
+                return;
+            };
+            match resolve_app(term_spec) {
+                ResolvedApp::Found { path, args } => {
+                    match Command::new(&path)
+                        .args(args)
+                        .current_dir(&dir)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn()
+                    {
+                        Ok(mut child) => {
+                            let _ = thread::spawn(move || {
+                                let _ = child.wait();
+                            });
+                            ui.set_files_status_text(SharedString::from(format!(
+                                "Opened terminal in {}",
+                                dir.display()
+                            )));
+                        }
+                        Err(err) => ui.set_files_status_text(SharedString::from(err.to_string())),
+                    }
+                }
+                ResolvedApp::NotFound { reason } => {
+                    ui.set_files_status_text(SharedString::from(reason));
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_net_refresh(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let net = probe_network_provider();
+                ui.set_net_provider_name(SharedString::from(net.provider));
+                ui.set_net_provider_detail(SharedString::from(net.detail));
+                ui.set_net_wifi_available(net.wifi_available);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let cfg_state = Arc::clone(&cfg_state);
+        ui.on_cfg_adjust_poll(move |delta| {
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut cfg = cfg_state.lock().unwrap_or_else(|e| e.into_inner());
+                let next = (cfg.poll_interval_ms as i64 + delta as i64)
+                    .clamp(MIN_POLL_INTERVAL_MS as i64, MAX_POLL_INTERVAL_MS as i64)
+                    as u64;
+                cfg.poll_interval_ms = next;
+                if cfg.hidden_poll_interval_ms < next {
+                    cfg.hidden_poll_interval_ms = next;
+                }
+                ui.set_cfg_poll_interval_ms(cfg.poll_interval_ms as i32);
+                ui.set_cfg_hidden_poll_interval_ms(cfg.hidden_poll_interval_ms as i32);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let cfg_state = Arc::clone(&cfg_state);
+        ui.on_cfg_adjust_hidden_poll(move |delta| {
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut cfg = cfg_state.lock().unwrap_or_else(|e| e.into_inner());
+                let next = (cfg.hidden_poll_interval_ms as i64 + delta as i64).clamp(
+                    cfg.poll_interval_ms as i64,
+                    MAX_HIDDEN_POLL_INTERVAL_MS as i64,
+                ) as u64;
+                cfg.hidden_poll_interval_ms = next;
+                ui.set_cfg_hidden_poll_interval_ms(cfg.hidden_poll_interval_ms as i32);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let cfg_state = Arc::clone(&cfg_state);
+        ui.on_cfg_toggle_compact(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut cfg = cfg_state.lock().unwrap_or_else(|e| e.into_inner());
+                cfg.compact_mode = !cfg.compact_mode;
+                ui.set_cfg_compact_mode(cfg.compact_mode);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let cfg_state = Arc::clone(&cfg_state);
+        let settings_path_save = settings_path.clone();
+        ui.on_cfg_save(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let cfg = cfg_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                match settings_path_save.as_deref() {
+                    Some(path) => match atomic_write_settings(path, &cfg) {
+                        Ok(()) => ui.set_cfg_settings_status(SharedString::from(format!(
+                            "Saved atomically to {}",
+                            path.display()
+                        ))),
+                        Err(err) => ui.set_cfg_settings_status(SharedString::from(err.to_string())),
+                    },
+                    None => ui.set_cfg_settings_status(SharedString::from(
+                        "Cannot determine XDG_CONFIG_HOME/HOME path".to_owned(),
+                    )),
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let cfg_state = Arc::clone(&cfg_state);
+        let settings_path_reload = settings_path.clone();
+        ui.on_cfg_reload(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(path) = settings_path_reload.as_deref() {
+                    match load_settings(path) {
+                        Ok(loaded) => {
+                            *cfg_state.lock().unwrap_or_else(|e| e.into_inner()) = loaded.clone();
+                            ui.set_cfg_poll_interval_ms(loaded.poll_interval_ms as i32);
+                            ui.set_cfg_hidden_poll_interval_ms(
+                                loaded.hidden_poll_interval_ms as i32,
+                            );
+                            ui.set_cfg_compact_mode(loaded.compact_mode);
+                            ui.set_cfg_settings_status(SharedString::from(
+                                "Reloaded validated TOML settings.".to_owned(),
+                            ));
+                        }
+                        Err(err) => ui.set_cfg_settings_status(SharedString::from(err.to_string())),
+                    }
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_cfg_confirm_power(move |action| {
+            if let Some(ui) = ui_weak.upgrade() {
+                let act = match action.as_str() {
+                    "reboot" => PowerAction::Reboot,
+                    "poweroff" => PowerAction::PowerOff,
+                    _ => return,
+                };
+                match request_power_action(act, true) {
+                    Ok(()) => ui.set_cfg_settings_status(SharedString::from(format!(
+                        "Requested {action} via systemd-logind."
+                    ))),
+                    Err(err) => ui.set_cfg_settings_status(SharedString::from(err.to_string())),
                 }
             }
         });
@@ -249,6 +649,64 @@ fn to_app_entry_data(entry: &AppEntry) -> AppEntryData {
         category: SharedString::from(entry.category),
         icon_kind: SharedString::from(entry.icon_kind),
     }
+}
+
+fn refresh_files_ui(
+    ui: &CyberDeckShell,
+    dir: &std::path::Path,
+    current_entries: &Arc<Mutex<Vec<DirEntryInfo>>>,
+) {
+    ui.set_files_current_path(SharedString::from(dir.display().to_string()));
+    match list_directory(dir) {
+        Ok(list) => {
+            let rows: Vec<FileRowData> = list
+                .iter()
+                .map(|e| FileRowData {
+                    name: SharedString::from(e.name.as_str()),
+                    kind_label: SharedString::from(if e.is_dir { "DIR" } else { "FILE" }),
+                    size_text: SharedString::from(if e.is_dir {
+                        "-".to_owned()
+                    } else {
+                        format_bytes(Some(e.size_bytes))
+                    }),
+                    is_dir: e.is_dir,
+                })
+                .collect();
+            *current_entries.lock().unwrap_or_else(|e| e.into_inner()) = list;
+            ui.set_file_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+            ui.set_files_status_text(SharedString::from(""));
+        }
+        Err(err) => {
+            ui.set_file_entries(ModelRc::from(Rc::new(VecModel::from(Vec::new()))));
+            ui.set_files_status_text(SharedString::from(err.to_string()));
+        }
+    }
+}
+
+fn refresh_network_ui(ui: &CyberDeckShell) {
+    let net = probe_network_provider();
+    ui.set_net_provider_name(SharedString::from(net.provider));
+    ui.set_net_provider_detail(SharedString::from(net.detail));
+    ui.set_net_wifi_available(net.wifi_available);
+}
+
+fn refresh_settings_ui(
+    ui: &CyberDeckShell,
+    cfg: &ShellSettings,
+    settings_path: Option<&std::path::Path>,
+) {
+    ui.set_cfg_poll_interval_ms(cfg.poll_interval_ms as i32);
+    ui.set_cfg_hidden_poll_interval_ms(cfg.hidden_poll_interval_ms as i32);
+    ui.set_cfg_compact_mode(cfg.compact_mode);
+    ui.set_cfg_settings_path(SharedString::from(
+        settings_path
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "Unavailable".to_owned()),
+    ));
+    let pwr = query_power_capabilities();
+    ui.set_cfg_can_reboot(pwr.can_reboot && cfg.allow_reboot);
+    ui.set_cfg_can_poweroff(pwr.can_poweroff && cfg.allow_poweroff);
+    ui.set_cfg_power_detail(SharedString::from(pwr.detail));
 }
 
 fn sync_ui(ui: &CyberDeckShell, state: &ShellState) {

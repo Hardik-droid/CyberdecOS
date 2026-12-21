@@ -947,6 +947,15 @@ if [[ "${PROFILE}" == "desktop" ]]; then
           "${ROOTFS_STAGE}/etc/profile.d/cyberdeck-session.sh"
     chmod 0644 "${ROOTFS_STAGE}/etc/profile.d/cyberdeck-session.sh"
 
+    # Install root-owned Phase 06 application descriptors for cyberdeckd discovery.
+    mkdir -p -- "${ROOTFS_STAGE}/usr/share/cyberdeck/apps"
+    chmod 0755 "${ROOTFS_STAGE}/usr/share/cyberdeck" "${ROOTFS_STAGE}/usr/share/cyberdeck/apps"
+    for app_toml in "${REPO_ROOT}"/config/apps/*.toml; do
+        [[ -f "${app_toml}" ]] || continue
+        cp -- "${app_toml}" "${ROOTFS_STAGE}/usr/share/cyberdeck/apps/"
+        chmod 0644 "${ROOTFS_STAGE}/usr/share/cyberdeck/apps/$(basename "${app_toml}")"
+    done
+
     # Verify runtime shared libraries resolve inside the Debian 13 guest rootfs.
     ldd_out="$(cd_chroot ldd /usr/bin/cyberdeck-shell 2>&1)" || cd_die "ldd failed for /usr/bin/cyberdeck-shell: ${ldd_out}"
     if [[ "${ldd_out}" == *"not found"* ]]; then

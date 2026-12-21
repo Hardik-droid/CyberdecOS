@@ -1,0 +1,187 @@
+import { Theme } from "theme.slint";
+
+export component SettingsPanel inherits Rectangle {
+    in property <int> poll-interval-ms: 2000;
+    in property <int> hidden-poll-interval-ms: 10000;
+    in property <bool> compact-mode: false;
+    in property <string> settings-path: "";
+    in property <string> settings-status: "";
+    in property <bool> can-reboot: false;
+    in property <bool> can-poweroff: false;
+    in property <string> power-detail: "";
+    in-out property <string> pending-power-action: "";
+
+    callback adjust-poll(int);
+    callback adjust-hidden-poll(int);
+    callback toggle-compact();
+    callback save-settings();
+    callback reload-settings();
+    callback confirm-power(string);
+    callback back-overview();
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 4px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Settings & Power";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 96px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Reload"; color: Theme.text; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.reload-settings(); } }
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 110px;
+                background: Theme.accent;
+                border-radius: 3px;
+                Text { text: "Save TOML"; color: Theme.text-on-accent; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.save-settings(); } }
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 110px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Overview"; color: Theme.text; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.pending-power-action = ""; root.back-overview(); } }
+            }
+        }
+
+        Rectangle {
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 3px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                Text { text: "Config file: " + root.settings-path; color: Theme.text-muted; font-size: 11px; overflow: elide; }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Telemetry Poll Interval (ms):"; color: Theme.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Rectangle {
+                        height: 44px; width: 48px; background: Theme.surface-raised; border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                        Text { text: "-500"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.adjust-poll(-500); } }
+                    }
+                    Text { text: root.poll-interval-ms + " ms"; color: Theme.accent; font-size: 13px; font-weight: 700; width: 84px; horizontal-alignment: center; vertical-alignment: center; }
+                    Rectangle {
+                        height: 44px; width: 48px; background: Theme.surface-raised; border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                        Text { text: "+500"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.adjust-poll(500); } }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Hidden Poll Interval (ms):"; color: Theme.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Rectangle {
+                        height: 44px; width: 48px; background: Theme.surface-raised; border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                        Text { text: "-1s"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.adjust-hidden-poll(-1000); } }
+                    }
+                    Text { text: root.hidden-poll-interval-ms + " ms"; color: Theme.accent; font-size: 13px; font-weight: 700; width: 84px; horizontal-alignment: center; vertical-alignment: center; }
+                    Rectangle {
+                        height: 44px; width: 48px; background: Theme.surface-raised; border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                        Text { text: "+1s"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.adjust-hidden-poll(1000); } }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Compact Layout Mode:"; color: Theme.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Rectangle {
+                        height: 44px; min-width: 120px; background: root.compact-mode ? Theme.accent : Theme.surface-raised; border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                        Text { text: root.compact-mode ? "ENABLED" : "DISABLED"; color: root.compact-mode ? Theme.text-on-accent : Theme.text; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.toggle-compact(); } }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 3px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+                Text { text: "System Power (systemd-logind D-Bus)"; color: Theme.text; font-size: 13px; font-weight: 700; }
+                Text { text: root.power-detail; color: Theme.text-muted; font-size: 12px; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        height: 44px; min-width: 130px;
+                        background: Theme.surface-raised;
+                        border-width: 1px;
+                        border-color: root.can-reboot ? Theme.border-control : Theme.border;
+                        border-radius: 3px;
+                        Text { text: root.can-reboot ? "Reboot" : "Reboot (N/A)"; color: root.can-reboot ? Theme.warning : Theme.text-muted; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { if (root.can-reboot) { root.pending-power-action = "reboot"; } } }
+                    }
+                    Rectangle {
+                        height: 44px; min-width: 130px;
+                        background: Theme.surface-raised;
+                        border-width: 1px;
+                        border-color: root.can-poweroff ? Theme.border-control : Theme.border;
+                        border-radius: 3px;
+                        Text { text: root.can-poweroff ? "Power Off" : "Power Off (N/A)"; color: root.can-poweroff ? Theme.warning : Theme.text-muted; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { if (root.can-poweroff) { root.pending-power-action = "poweroff"; } } }
+                    }
+                    if root.pending-power-action != "" : Rectangle {
+                        height: 44px; min-width: 170px;
+                        background: Theme.warning;
+                        border-radius: 3px;
+                        Text { text: "Confirm " + root.pending-power-action; color: Theme.text-on-accent; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            clicked => {
+                                root.confirm-power(root.pending-power-action);
+                                root.pending-power-action = "";
+                            }
+                        }
+                    }
+                    if root.pending-power-action != "" : Rectangle {
+                        height: 44px; min-width: 90px;
+                        background: Theme.surface-raised;
+                        border-width: 1px;
+                        border-color: Theme.border-control;
+                        border-radius: 3px;
+                        Text { text: "Cancel"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.pending-power-action = ""; } }
+                    }
+                }
+            }
+        }
+
+        if root.settings-status != "" : Text {
+            text: root.settings-status;
+            color: Theme.accent;
+            font-size: 12px;
+        }
+    }
+}

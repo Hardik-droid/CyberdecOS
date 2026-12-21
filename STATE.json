@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "project": "cyberdeck-os",
-  "active_phase": "05",
+  "active_phase": "06",
   "phases": {
     "00": {
       "title": "Repository, host doctor, guardrails",
@@ -554,9 +554,31 @@
     "06": {
       "title": "Application manager, settings, terminal and files",
       "status": "BLOCKED",
-      "updated_at": "2026-12-21T01:52:28Z",
+      "updated_at": "2026-12-21T12:04:10Z",
       "report_path": "docs/phase-reports/phase-06.md",
-      "blocker_summary": "Offline schemas, validator, fixtures, and 27 unit tests approved; live VM app launch, file manager, systemd-logind power, and D-Bus network checks are blocked pending Phase 05 VM."
+      "blocker_summary": "Phase 06 Rust daemon app discovery, Slint Files/Network/Settings+Power views, atomic TOML settings, and 37 Rust + 138 Python host tests PASS; live Linux CI build and QEMU VM D-Bus/logind/app-launch checks are pending next CI tag push.",
+      "tests": [
+        {
+          "name": "phase06-rust-fmt-clippy-test",
+          "command": "cargo fmt --all -- --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo test --workspace --locked; cargo test --manifest-path crates/shell/Cargo.toml --locked",
+          "environment": "Windows 11 Home, rustc 1.97.1",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T12:01:30Z",
+          "log_path": "docs/phase-reports/phase-06.md",
+          "result": "PASS"
+        },
+        {
+          "name": "phase06-python-contracts-and-app-configs",
+          "command": "py -3 -m unittest tests/fixtures/apps/test_app_configs.py tests/vm/test_verify_artifacts.py tests/vm/test_qemu_smoke.py tests/vm/test_pipeline_integration.py",
+          "environment": "Windows 11 Home, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T12:04:10Z",
+          "log_path": "docs/phase-reports/phase-06.md",
+          "result": "PASS"
+        }
+      ]
     },
     "07": {
       "title": "Gaming module",

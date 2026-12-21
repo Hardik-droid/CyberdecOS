@@ -6,18 +6,17 @@
 schema_version = 1
 id = "files"
 name = "Files"
-description = "Candidate lightweight graphical file manager for ordinary user navigation."
-exec_path = "/usr/bin/pcmanfm"
-args = []
+description = "CyberDeck OS native Wayland folder browser with ordinary user navigation and traversal-safe managed shortcuts."
+exec_path = "/usr/bin/cyberdeck-shell"
+args = ["--view", "files"]
 categories = ["files", "utility"]
 architectures = ["x86_64", "aarch64"]
 icon = "system-file-manager"
 working_dir_policy = "user_home"
-desktop_entry_hint = "pcmanfm.desktop"
 
 [availability]
 status = "candidate_unverified"
-verification_required = "Verify Debian 13 trixie package availability, /usr/bin/pcmanfm path, and Wayland/Cage compatibility (or select a verified native Wayland/TUI alternative) in Phases 02 and 05."
-candidate_package = "pcmanfm"
+verification_required = "Verify Debian 13 package path /usr/bin/cyberdeck-shell, --view files folder browser, and managed directory safety inside the live VM."
+candidate_package = "cyberdeck-shell"
 requires_session = true
 run_as_root = false

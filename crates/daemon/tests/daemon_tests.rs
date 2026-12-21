@@ -188,3 +188,67 @@ fn run_server_returns_unsupported_platform_on_non_linux() {
         cyberdeck_daemon::DaemonError::UnsupportedPlatform(_)
     ));
 }
+
+#[test]
+fn app_descriptor_discovery_validates_and_rejects_unsafe_entries() {
+    use cyberdeck_daemon::apps::{discover_applications, parse_descriptor_str};
+
+    let valid = r#"
+schema_version = 1
+id = "terminal"
+name = "Terminal"
+exec_path = "/usr/bin/foot"
+args = []
+architectures = ["x86_64", "aarch64"]
+
+[availability]
+run_as_root = false
+"#;
+    let parsed = parse_descriptor_str(valid, "x86_64").unwrap();
+    assert_eq!(parsed.id, "terminal");
+    assert_eq!(parsed.name, "Terminal");
+
+    let shell_bad = r#"
+schema_version = 1
+id = "evil"
+name = "Evil"
+exec_path = "/bin/sh"
+args = ["-c", "id"]
+architectures = ["x86_64"]
+"#;
+    assert!(parse_descriptor_str(shell_bad, "x86_64").is_err());
+
+    let cmd_key_bad = r#"
+schema_version = 1
+id = "evil2"
+name = "Evil2"
+command = "foot"
+exec_path = "/usr/bin/foot"
+architectures = ["x86_64"]
+"#;
+    assert!(parse_descriptor_str(cmd_key_bad, "x86_64").is_err());
+
+    let root_bad = r#"
+schema_version = 1
+id = "rootapp"
+name = "RootApp"
+exec_path = "/usr/bin/foot"
+architectures = ["x86_64"]
+
+[availability]
+run_as_root = true
+"#;
+    assert!(parse_descriptor_str(root_bad, "x86_64").is_err());
+
+    let tmp = std::env::temp_dir().join(format!("cd_apps_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::write(tmp.join("01-term.toml"), valid).unwrap();
+    std::fs::write(tmp.join("02-dup.toml"), valid).unwrap();
+    std::fs::write(tmp.join("03-bad.toml"), shell_bad).unwrap();
+
+    let found = discover_applications(std::slice::from_ref(&tmp));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, "terminal");
+    let _ = std::fs::remove_dir_all(&tmp);
+}

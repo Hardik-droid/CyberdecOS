@@ -1,0 +1,195 @@
+import { Theme } from "theme.slint";
+
+export struct FileRowData {
+    name: string,
+    kind-label: string,
+    size-text: string,
+    is-dir: bool,
+}
+
+export component FilesPanel inherits Rectangle {
+    in property <string> current-path: "";
+    in property <string> status-text: "";
+    in property <[FileRowData]> entries;
+
+    callback navigate-up();
+    callback open-home();
+    callback open-managed(string);
+    callback entry-clicked(int);
+    callback open-terminal-here();
+    callback back-overview();
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 4px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Files";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 110px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text {
+                    text: "Overview";
+                    color: Theme.text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    clicked => { root.back-overview(); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                height: 44px;
+                min-width: 72px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Up (..)"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.navigate-up(); } }
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 72px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Home"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.open-home(); } }
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 84px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Projects"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.open-managed("projects"); } }
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 76px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Games"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.open-managed("games"); } }
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 88px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Captures"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.open-managed("captures"); } }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                height: 44px;
+                min-width: 150px;
+                background: Theme.accent;
+                border-radius: 3px;
+                Text { text: "Open in Terminal"; color: Theme.text-on-accent; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.open-terminal-here(); } }
+            }
+        }
+
+        Rectangle {
+            height: 36px;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 3px;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Text {
+                    text: root.current-path;
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: entries.length * 46px;
+            VerticalLayout {
+                spacing: 2px;
+                for entry[idx] in root.entries : Rectangle {
+                    height: 44px;
+                    background: Theme.surface-raised;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: 3px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        Text {
+                            text: entry.kind-label;
+                            color: entry.is-dir ? Theme.accent : Theme.text-muted;
+                            font-size: 11px;
+                            font-weight: 700;
+                            width: 44px;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: entry.name;
+                            color: Theme.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: entry.size-text;
+                            color: Theme.text-muted;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    TouchArea {
+                        clicked => { root.entry-clicked(idx); }
+                    }
+                }
+            }
+        }
+
+        if root.status-text != "" : Text {
+            text: root.status-text;
+            color: Theme.warning;
+            font-size: 12px;
+        }
+    }
+}

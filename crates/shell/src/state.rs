@@ -123,23 +123,40 @@ impl AppEntry {
                     status_detail: format!("Verified executable on host: {}.", path.display()),
                 }
             }
-            ResolvedApp::NotFound { reason } => Self {
-                id: spec.id,
-                slot_label,
-                name: spec.name,
-                subtitle: spec.subtitle,
-                category: spec.category,
-                icon_kind: spec.icon_kind,
-                is_optional: spec.is_optional,
-                is_available: false,
-                availability_label: if spec.is_optional {
-                    "OPTIONAL".to_owned()
-                } else {
-                    "UNAVAILABLE".to_owned()
-                },
-                command_summary: spec.policy_summary.to_owned(),
-                status_detail: reason.clone(),
-            },
+            ResolvedApp::NotFound { reason } => {
+                if spec.is_builtin_view() {
+                    return Self {
+                        id: spec.id,
+                        slot_label,
+                        name: spec.name,
+                        subtitle: spec.subtitle,
+                        category: spec.category,
+                        icon_kind: spec.icon_kind,
+                        is_optional: spec.is_optional,
+                        is_available: true,
+                        availability_label: "READY".to_owned(),
+                        command_summary: spec.policy_summary.to_owned(),
+                        status_detail: format!("Integrated {} view ready.", spec.name),
+                    };
+                }
+                Self {
+                    id: spec.id,
+                    slot_label,
+                    name: spec.name,
+                    subtitle: spec.subtitle,
+                    category: spec.category,
+                    icon_kind: spec.icon_kind,
+                    is_optional: spec.is_optional,
+                    is_available: false,
+                    availability_label: if spec.is_optional {
+                        "OPTIONAL".to_owned()
+                    } else {
+                        "UNAVAILABLE".to_owned()
+                    },
+                    command_summary: spec.policy_summary.to_owned(),
+                    status_detail: reason.clone(),
+                }
+            }
         }
     }
 }

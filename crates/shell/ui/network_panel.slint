@@ -1,0 +1,107 @@
+import { Theme, NetworkEntryData } from "theme.slint";
+
+export component NetworkPanel inherits Rectangle {
+    in property <string> provider-name: "Unavailable";
+    in property <string> provider-detail: "";
+    in property <bool> wifi-available: false;
+    in property <[NetworkEntryData]> networks;
+
+    callback refresh-network();
+    callback back-overview();
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 4px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Network";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 96px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Refresh"; color: Theme.text; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.refresh-network(); } }
+            }
+            Rectangle {
+                height: 44px;
+                min-width: 110px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Overview"; color: Theme.text; font-size: 13px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.back-overview(); } }
+            }
+        }
+
+        Rectangle {
+            height: 76px;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 3px;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "D-Bus Provider:"; color: Theme.text-muted; font-size: 12px; }
+                    Text { text: root.provider-name; color: root.wifi-available ? Theme.accent : Theme.warning; font-size: 12px; font-weight: 700; }
+                    Text { text: root.wifi-available ? "Wi-Fi: READY" : "Wi-Fi: UNAVAILABLE"; color: root.wifi-available ? Theme.accent : Theme.text-muted; font-size: 12px; }
+                }
+                Text {
+                    text: root.provider-detail;
+                    color: Theme.text-muted;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Text {
+            text: "Kernel Interfaces & Traffic Counters (via cyberdeckd)";
+            color: Theme.text-muted;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 6px;
+            if root.networks.length == 0 : Text {
+                text: "No interfaces reported by cyberdeckd.";
+                color: Theme.text-muted;
+                font-size: 13px;
+            }
+            for iface in root.networks : Rectangle {
+                height: 44px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: 3px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text { text: iface.name + " (" + iface.state-label + ")"; color: Theme.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: iface.traffic-summary; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+}

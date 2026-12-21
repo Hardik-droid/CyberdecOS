@@ -1,7 +1,24 @@
 # Phase 06 — Application manager, settings, terminal and files
 
-Status: BLOCKED (config schemas, validator, fixtures, and host unit tests PASS; live VM app launch, file manager, `systemd-logind` power, and D-Bus network runtime checks BLOCKED pending Phase 05 VM)
-Target: `virtual-x86_64` (descriptor/settings schemas also support canonical `aarch64` tag for future independent `tablet-tbx304l` verification; zero tablet activity)
+Status: BLOCKED (Rust daemon app discovery, native Slint Files/Network/Settings+Power views, atomic TOML settings, and host test suites PASS; live Linux CI build & QEMU VM D-Bus/logind/app-launch checks pending tag push)
+Target: `virtual-x86_64` (`phase06-apps-settings` branch, built on `rollback-phase05-v1` `3405a60cfdde`; zero tablet activity)
+
+## Phase 06 Runtime Integration (`2026-12-21T12:04:10Z`)
+- **Daemon App Discovery (`crates/daemon/src/apps.rs`, `handler.rs`):** Replaced empty `list_applications` stub with `.toml` descriptor discovery from `/usr/share/cyberdeck/apps` (or `CYBERDECK_APPS_DIR`), validating `schema_version = 1`, rejecting forbidden shell keys, shell interpreters, traversal paths, `run_as_root = true`, duplicate IDs, and incompatible architectures, and checking executable presence on disk.
+- **Rootfs Installation (`scripts/linux/build-virtual.sh`):** Desktop profile now installs `config/apps/*.toml` (`0644`) into `/usr/share/cyberdeck/apps/` inside the Debian 13 rootfs.
+- **Native Shell Views (`crates/shell/src/` & `crates/shell/ui/`):**
+  - `cli.rs` & `config/apps/files.toml` & `validate_app_configs.py`: Added `files` view (`--view overview|settings|network|files`) backed by the native Slint folder browser (zero GTK/KDE/Electron bloat).
+  - `files.rs` & `ui/files_panel.slint`: Ordinary local user folder navigation starting at `$HOME`, `Up (..)`, `Home`, traversal/symlink-safe `Projects`/`Games`/`Captures` shortcuts, and `Open in Terminal` (`foot` in `current_dir` with fixed args).
+  - `settings.rs` & `ui/settings_panel.slint`: Versioned TOML (`schema_version = 1`) load/validation and atomic save (`tmp` + `sync_all` + `0o600` + `rename` preserving prior valid file on error).
+  - `power.rs`: `systemd-logind` D-Bus `CanReboot`/`CanPowerOff` capability checks and confirmation-gated `Reboot`/`PowerOff` via fixed `busctl` arguments (fail-closed on non-Linux).
+  - `network.rs` & `ui/network_panel.slint`: Live `cyberdeckd` kernel interface counters paired with honest D-Bus provider detection (`NetworkManager`, `systemd-networkd`, `iwd`, or `Unavailable`).
+- **Host Verification:**
+  - `cargo fmt --all -- --check` & `cargo clippy --workspace --all-targets --locked -- -D warnings` + `crates/shell` clippy: `PASS` (0 warnings).
+  - `cargo test --workspace --locked`: `23/23 PASS` (`cyberdeck-core`: 9, `cyberdeck-ctl`: 5, `cyberdeck-daemon`: 5, `cyberdeck-protocol`: 4).
+  - `cargo test --manifest-path crates/shell/Cargo.toml --locked`: `14/14 PASS`.
+  - `py -3 -m unittest tests/fixtures/apps/test_app_configs.py tests/vm/test_verify_artifacts.py tests/vm/test_qemu_smoke.py tests/vm/test_pipeline_integration.py`: `138/138 PASS` (`skipped=3` Windows symlinks).
+
+## Earlier schema & validator baseline (preserved)
 Source commit: none (no Git commits exist yet; uncommitted working tree)
 Environment: Windows 11 Home, PowerShell 5.1, Python 3.13.7 (`py -3`); NO WSL, NO Docker Desktop, NO Linux VM, NO tablet access
 

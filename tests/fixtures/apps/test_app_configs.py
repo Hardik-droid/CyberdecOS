@@ -283,7 +283,7 @@ class TestSettingsValidationAndAtomicWrite(unittest.TestCase):
         cli_rs = REPO_ROOT / "crates" / "shell" / "src" / "cli.rs"
         self.assertTrue(cli_rs.is_file(), "Expected crates/shell/src/cli.rs for cross-check")
         cli_text = cli_rs.read_text(encoding="utf-8")
-        parsed_views = set(re.findall(r'"(overview|settings|network)"\s*=>\s*Ok\(', cli_text))
+        parsed_views = set(re.findall(r'"(overview|settings|network|files)"\s*=>\s*Ok\(', cli_text))
         self.assertEqual(parsed_views, set(VAC.VALID_SHELL_VIEWS))
 
         errors, apps = VAC.validate_descriptors_dir(APPS_DIR)
@@ -293,6 +293,8 @@ class TestSettingsValidationAndAtomicWrite(unittest.TestCase):
         self.assertEqual(by_id["settings"]["args"], ["--view", "settings"])
         self.assertEqual(by_id["network"]["exec_path"], "/usr/bin/cyberdeck-shell")
         self.assertEqual(by_id["network"]["args"], ["--view", "network"])
+        self.assertEqual(by_id["files"]["exec_path"], "/usr/bin/cyberdeck-shell")
+        self.assertEqual(by_id["files"]["args"], ["--view", "files"])
 
         for valid_args in (
             [],

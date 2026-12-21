@@ -8,8 +8,11 @@ import { Theme, AppEntryData, NetworkEntryData } from "theme.slint";
 import { StatusBar } from "status_bar.slint";
 import { AppTile } from "app_tile.slint";
 import { DetailPanel } from "detail_panel.slint";
+import { FilesPanel, FileRowData } from "files_panel.slint";
+import { NetworkPanel } from "network_panel.slint";
+import { SettingsPanel } from "settings_panel.slint";
 
-export { AppEntryData, NetworkEntryData }
+export { AppEntryData, NetworkEntryData, FileRowData }
 
 export component CyberDeckShell inherits Window {
     title: "CyberDeck OS Shell";
@@ -50,10 +53,39 @@ export component CyberDeckShell inherits Window {
     in property <[NetworkEntryData]> networks;
     in property <string> notice-text: "";
 
+    in-out property <string> active-view: "overview";
+    in property <string> files-current-path: "";
+    in property <string> files-status-text: "";
+    in property <[FileRowData]> file-entries;
+    in property <string> net-provider-name: "Unavailable";
+    in property <string> net-provider-detail: "";
+    in property <bool> net-wifi-available: false;
+    in property <int> cfg-poll-interval-ms: 2000;
+    in property <int> cfg-hidden-poll-interval-ms: 10000;
+    in property <bool> cfg-compact-mode: false;
+    in property <string> cfg-settings-path: "";
+    in property <string> cfg-settings-status: "";
+    in property <bool> cfg-can-reboot: false;
+    in property <bool> cfg-can-poweroff: false;
+    in property <string> cfg-power-detail: "";
+
     callback app-selected(int);
     callback app-activated(int);
     callback retry-requested();
     callback exit-requested();
+    callback files-navigate-up();
+    callback files-open-home();
+    callback files-open-managed(string);
+    callback files-entry-clicked(int);
+    callback files-open-terminal-here();
+    callback net-refresh();
+    callback cfg-adjust-poll(int);
+    callback cfg-adjust-hidden-poll(int);
+    callback cfg-toggle-compact();
+    callback cfg-save();
+    callback cfg-reload();
+    callback cfg-confirm-power(string);
+    callback back-to-overview();
 
     property <bool> is-compact: root.width < 1140px;
 
@@ -129,7 +161,11 @@ export component CyberDeckShell inherits Window {
                 return accept;
             }
             if (event.text == Key.Escape) {
-                root.focus-zone = 0;
+                if (root.active-view != "overview") {
+                    root.back-to-overview();
+                } else {
+                    root.focus-zone = 0;
+                }
                 return accept;
             }
             return reject;
@@ -164,7 +200,61 @@ export component CyberDeckShell inherits Window {
             }
 
             // Main launcher workspace (primary focal region).
-            VerticalLayout {
+            if root.active-view == "files" : VerticalLayout {
+                vertical-stretch: 1;
+                padding: Theme.space-lg;
+                FilesPanel {
+                    vertical-stretch: 1;
+                    current-path: root.files-current-path;
+                    status-text: root.files-status-text;
+                    entries: root.file-entries;
+                    navigate-up => { root.files-navigate-up(); }
+                    open-home => { root.files-open-home(); }
+                    open-managed(kind) => { root.files-open-managed(kind); }
+                    entry-clicked(idx) => { root.files-entry-clicked(idx); }
+                    open-terminal-here => { root.files-open-terminal-here(); }
+                    back-overview => { root.back-to-overview(); }
+                }
+            }
+
+            if root.active-view == "network" : VerticalLayout {
+                vertical-stretch: 1;
+                padding: Theme.space-lg;
+                NetworkPanel {
+                    vertical-stretch: 1;
+                    provider-name: root.net-provider-name;
+                    provider-detail: root.net-provider-detail;
+                    wifi-available: root.net-wifi-available;
+                    networks: root.networks;
+                    refresh-network => { root.net-refresh(); }
+                    back-overview => { root.back-to-overview(); }
+                }
+            }
+
+            if root.active-view == "settings" : VerticalLayout {
+                vertical-stretch: 1;
+                padding: Theme.space-lg;
+                SettingsPanel {
+                    vertical-stretch: 1;
+                    poll-interval-ms: root.cfg-poll-interval-ms;
+                    hidden-poll-interval-ms: root.cfg-hidden-poll-interval-ms;
+                    compact-mode: root.cfg-compact-mode;
+                    settings-path: root.cfg-settings-path;
+                    settings-status: root.cfg-settings-status;
+                    can-reboot: root.cfg-can-reboot;
+                    can-poweroff: root.cfg-can-poweroff;
+                    power-detail: root.cfg-power-detail;
+                    adjust-poll(d) => { root.cfg-adjust-poll(d); }
+                    adjust-hidden-poll(d) => { root.cfg-adjust-hidden-poll(d); }
+                    toggle-compact => { root.cfg-toggle-compact(); }
+                    save-settings => { root.cfg-save(); }
+                    reload-settings => { root.cfg-reload(); }
+                    confirm-power(act) => { root.cfg-confirm-power(act); }
+                    back-overview => { root.back-to-overview(); }
+                }
+            }
+
+            if root.active-view == "overview" : VerticalLayout {
                 vertical-stretch: 1;
                 padding-left: root.is-compact ? Theme.space-md : Theme.space-xl;
                 padding-right: root.is-compact ? Theme.space-md : Theme.space-xl;
@@ -287,7 +377,7 @@ export component CyberDeckShell inherits Window {
                 }
             }
 
-            DetailPanel {
+            if root.active-view == "overview" : DetailPanel {
                 selected-app: root.selected-app;
                 activity-line-0: root.activity-line-0;
                 activity-line-1: root.activity-line-1;

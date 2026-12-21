@@ -5,9 +5,13 @@
 //! launcher safety, and restart-cap backoff can be unit-tested on any host.
 
 pub mod cli;
+pub mod files;
 pub mod ipc;
 pub mod launcher;
+pub mod network;
+pub mod power;
 pub mod protocol;
+pub mod settings;
 pub mod state;
 
 #[cfg(test)]
@@ -368,5 +372,89 @@ mod tests {
         assert_eq!(st.selected_index, 1);
         assert!(!st.select_app_id("missing"));
         assert_eq!(st.selected_index, 1);
+        assert_eq!(
+            parse_args(["--view", "files"]),
+            Ok(CliAction::Run {
+                view: ShellView::Files
+            })
+        );
+        assert_eq!(ShellView::Files.initial_app_id(), Some("files"));
+    }
+
+    #[test]
+    fn phase06_settings_validation_and_atomic_write_preserve_prior_on_error() {
+        use crate::settings::{
+            atomic_write_settings, load_settings, parse_and_validate_settings, ShellSettings,
+        };
+
+        let tmp = std::env::temp_dir().join(format!("cd_shell_cfg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let cfg_path = tmp.join("settings.toml");
+
+        let cfg = ShellSettings {
+            poll_interval_ms: 1500,
+            compact_mode: true,
+            ..Default::default()
+        };
+        atomic_write_settings(&cfg_path, &cfg).unwrap();
+
+        let reloaded = load_settings(&cfg_path).unwrap();
+        assert_eq!(reloaded.poll_interval_ms, 1500);
+        assert!(reloaded.compact_mode);
+
+        // Invalid settings must fail and preserve the prior valid file untouched.
+        let mut bad = cfg.clone();
+        bad.poll_interval_ms = 50;
+        assert!(atomic_write_settings(&cfg_path, &bad).is_err());
+        let still_valid = load_settings(&cfg_path).unwrap();
+        assert_eq!(still_valid.poll_interval_ms, 1500);
+
+        // Reject forbidden keys and missing confirmation.
+        assert!(parse_and_validate_settings("schema_version = 1\npassword = \"x\"\n").is_err());
+        assert!(parse_and_validate_settings(
+            "schema_version = 1\n[power]\nallow_reboot = true\nrequire_confirmation = false\n"
+        )
+        .is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn phase06_files_managed_subpath_blocks_traversal_and_lists_dirs() {
+        use crate::files::{list_directory, validate_managed_subpath};
+
+        let tmp = std::env::temp_dir().join(format!("cd_shell_files_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("Projects")).unwrap();
+        std::fs::write(tmp.join("notes.txt"), b"hello").unwrap();
+
+        let ok = validate_managed_subpath(&tmp, "Projects").unwrap();
+        assert!(ok.ends_with("Projects"));
+        assert!(validate_managed_subpath(&tmp, "../secret").is_err());
+        assert!(validate_managed_subpath(&tmp, "/etc/passwd").is_err());
+        assert!(validate_managed_subpath(&tmp, "a\\b").is_err());
+
+        let entries = list_directory(&tmp).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert!(entries[0].is_dir);
+        assert_eq!(entries[0].name, "Projects");
+        assert!(!entries[1].is_dir);
+        assert_eq!(entries[1].name, "notes.txt");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn phase06_power_and_network_fail_closed_when_unconfirmed_or_unsupported() {
+        use crate::network::probe_network_provider;
+        use crate::power::{request_power_action, PowerAction, PowerError};
+
+        assert_eq!(
+            request_power_action(PowerAction::Reboot, false),
+            Err(PowerError::ConfirmationRequired)
+        );
+        let net = probe_network_provider();
+        assert!(!net.provider.is_empty());
     }
 }

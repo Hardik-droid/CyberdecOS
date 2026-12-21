@@ -85,7 +85,7 @@ FORBIDDEN_SETTINGS_KEYS = frozenset(
 )
 
 SHELL_INTERPRETERS = frozenset({"sh", "bash", "dash", "zsh", "ash", "ksh", "fish"})
-VALID_SHELL_VIEWS = frozenset({"overview", "settings", "network"})
+VALID_SHELL_VIEWS = frozenset({"overview", "settings", "network", "files"})
 
 ALLOWED_APP_KEYS = frozenset(
     {
