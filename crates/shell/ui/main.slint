@@ -1,0 +1,316 @@
+// CyberDeck OS native shell root window.
+// Target layout: 1280x800 landscape (reflowing cleanly at 1024x768).
+// Keyboard/controller focus: Arrows navigate 4x2 app grid, Tab cycles controls,
+// Enter/Space activates focused target, R triggers IPC retry/refresh.
+// Zero endless animations or CPU-saturating effects.
+
+import { Theme, AppEntryData, NetworkEntryData } from "theme.slint";
+import { StatusBar } from "status_bar.slint";
+import { AppTile } from "app_tile.slint";
+import { DetailPanel } from "detail_panel.slint";
+
+export { AppEntryData, NetworkEntryData }
+
+export component CyberDeckShell inherits Window {
+    title: "CyberDeck OS Shell";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 1024px;
+    min-height: 768px;
+    background: Theme.bg;
+
+    in property <[AppEntryData]> apps;
+    in property <AppEntryData> selected-app;
+    in-out property <int> selected-index: 0;
+    // Focus zone: 0 = app grid, 1 = Launch/Inspect button, 2 = Exit Shell button, 3 = Topbar Retry.
+    in-out property <int> focus-zone: 0;
+
+    in property <string> conn-label: "LOADING";
+    in property <bool> conn-live: false;
+    in property <bool> conn-warning: false;
+    in property <string> conn-detail: "Waiting for first daemon telemetry poll.";
+    in property <string> ipc-endpoint: "Unavailable";
+    in property <string> sample-info: "Sample: none received";
+    in property <string> warning-info: "";
+
+    in property <string> cpu-text: "Unknown";
+    in property <bool> cpu-known: false;
+    in property <string> mem-text: "Unknown";
+    in property <bool> mem-known: false;
+    in property <string> bat-text: "Unknown";
+    in property <bool> bat-known: false;
+    in property <string> temp-text: "Unknown";
+    in property <bool> temp-known: false;
+    in property <string> uptime-text: "Unknown";
+    in property <bool> uptime-known: false;
+
+    in property <string> activity-line-0: "No session events recorded yet.";
+    in property <string> activity-line-1: "";
+    in property <string> activity-line-2: "";
+    in property <[NetworkEntryData]> networks;
+    in property <string> notice-text: "";
+
+    callback app-selected(int);
+    callback app-activated(int);
+    callback retry-requested();
+    callback exit-requested();
+
+    property <bool> is-compact: root.width < 1140px;
+
+    forward-focus: key-scope;
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow) {
+                if (root.focus-zone == 0 && root.selected-index < 7) {
+                    root.selected-index += 1;
+                    root.app-selected(root.selected-index);
+                } else if (root.focus-zone == 1) {
+                    root.focus-zone = 2;
+                }
+                return accept;
+            }
+            if (event.text == Key.LeftArrow) {
+                if (root.focus-zone == 0 && root.selected-index > 0) {
+                    root.selected-index -= 1;
+                    root.app-selected(root.selected-index);
+                } else if (root.focus-zone == 2) {
+                    root.focus-zone = 1;
+                }
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                if (root.focus-zone == 0 && root.selected-index < 4) {
+                    root.selected-index += 4;
+                    root.app-selected(root.selected-index);
+                } else if (root.focus-zone == 3) {
+                    root.focus-zone = 0;
+                } else if (root.focus-zone == 0) {
+                    root.focus-zone = 1;
+                }
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                if (root.focus-zone == 0 && root.selected-index >= 4) {
+                    root.selected-index -= 4;
+                    root.app-selected(root.selected-index);
+                } else if (root.focus-zone == 0) {
+                    root.focus-zone = 3;
+                } else if (root.focus-zone == 1 || root.focus-zone == 2) {
+                    root.focus-zone = 0;
+                }
+                return accept;
+            }
+            if (event.text == Key.Tab) {
+                if (event.modifiers.shift) {
+                    root.focus-zone = root.focus-zone == 0 ? 3 : root.focus-zone - 1;
+                } else {
+                    root.focus-zone = root.focus-zone == 3 ? 0 : root.focus-zone + 1;
+                }
+                return accept;
+            }
+            if (event.text == Key.Return || event.text == " ") {
+                if (root.focus-zone == 0) {
+                    root.app-activated(root.selected-index);
+                } else if (root.focus-zone == 1) {
+                    root.app-activated(root.selected-index);
+                } else if (root.focus-zone == 2) {
+                    root.exit-requested();
+                } else if (root.focus-zone == 3) {
+                    root.retry-requested();
+                }
+                return accept;
+            }
+            if (event.text == "r" || event.text == "R") {
+                root.retry-requested();
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                root.focus-zone = 0;
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            spacing: 0px;
+
+            StatusBar {
+                conn-label: root.conn-label;
+                conn-live: root.conn-live;
+                conn-warning: root.conn-warning;
+                cpu-text: root.cpu-text;
+                cpu-known: root.cpu-known;
+                mem-text: root.mem-text;
+                mem-known: root.mem-known;
+                bat-text: root.bat-text;
+                bat-known: root.bat-known;
+                temp-text: root.temp-text;
+                temp-known: root.temp-known;
+                uptime-text: root.uptime-text;
+                uptime-known: root.uptime-known;
+                compact: root.is-compact;
+                retry-focused: root.focus-zone == 3;
+                retry-requested => {
+                    root.retry-requested();
+                }
+            }
+
+            // Main launcher workspace (primary focal region).
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding-left: root.is-compact ? Theme.space-md : Theme.space-xl;
+                padding-right: root.is-compact ? Theme.space-md : Theme.space-xl;
+                padding-top: root.is-compact ? Theme.space-md : Theme.space-lg;
+                padding-bottom: root.is-compact ? Theme.space-md : Theme.space-lg;
+                spacing: root.is-compact ? Theme.space-sm : Theme.space-md;
+
+                HorizontalLayout {
+                    alignment: space-between;
+
+                    Text {
+                        text: "Applications";
+                        color: Theme.text;
+                        font-size: Theme.font-title;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.notice-text != ""
+                            ? root.notice-text
+                            : "Arrows navigate  |  Tab controls  |  Enter launch  |  R retry";
+                        color: root.notice-text != "" ? Theme.warning : Theme.text-muted;
+                        font-size: Theme.font-xs;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                // Explicit 4x2 grid ensures clean zero-overflow layout at both 1280x800 and 1024x768.
+                GridLayout {
+                    vertical-stretch: 1;
+                    spacing: root.is-compact ? Theme.space-sm : Theme.space-md;
+
+                    Row {
+                        if root.apps.length > 0: AppTile {
+                            entry: root.apps[0];
+                            is-selected: root.focus-zone == 0 && root.selected-index == 0;
+                            compact: root.is-compact;
+                            activated => {
+                                root.focus-zone = 0;
+                                root.selected-index = 0;
+                                root.app-activated(0);
+                            }
+                        }
+                        if root.apps.length > 1: AppTile {
+                            entry: root.apps[1];
+                            is-selected: root.focus-zone == 0 && root.selected-index == 1;
+                            compact: root.is-compact;
+                            activated => {
+                                root.focus-zone = 0;
+                                root.selected-index = 1;
+                                root.app-activated(1);
+                            }
+                        }
+                        if root.apps.length > 2: AppTile {
+                            entry: root.apps[2];
+                            is-selected: root.focus-zone == 0 && root.selected-index == 2;
+                            compact: root.is-compact;
+                            activated => {
+                                root.focus-zone = 0;
+                                root.selected-index = 2;
+                                root.app-activated(2);
+                            }
+                        }
+                        if root.apps.length > 3: AppTile {
+                            entry: root.apps[3];
+                            is-selected: root.focus-zone == 0 && root.selected-index == 3;
+                            compact: root.is-compact;
+                            activated => {
+                                root.focus-zone = 0;
+                                root.selected-index = 3;
+                                root.app-activated(3);
+                            }
+                        }
+                    }
+
+                    Row {
+                        if root.apps.length > 4: AppTile {
+                            entry: root.apps[4];
+                            is-selected: root.focus-zone == 0 && root.selected-index == 4;
+                            compact: root.is-compact;
+                            activated => {
+                                root.focus-zone = 0;
+                                root.selected-index = 4;
+                                root.app-activated(4);
+                            }
+                        }
+                        if root.apps.length > 5: AppTile {
+                            entry: root.apps[5];
+                            is-selected: root.focus-zone == 0 && root.selected-index == 5;
+                            compact: root.is-compact;
+                            activated => {
+                                root.focus-zone = 0;
+                                root.selected-index = 5;
+                                root.app-activated(5);
+                            }
+                        }
+                        if root.apps.length > 6: AppTile {
+                            entry: root.apps[6];
+                            is-selected: root.focus-zone == 0 && root.selected-index == 6;
+                            compact: root.is-compact;
+                            activated => {
+                                root.focus-zone = 0;
+                                root.selected-index = 6;
+                                root.app-activated(6);
+                            }
+                        }
+                        if root.apps.length > 7: AppTile {
+                            entry: root.apps[7];
+                            is-selected: root.focus-zone == 0 && root.selected-index == 7;
+                            compact: root.is-compact;
+                            activated => {
+                                root.focus-zone = 0;
+                                root.selected-index = 7;
+                                root.app-activated(7);
+                            }
+                        }
+                    }
+                }
+            }
+
+            DetailPanel {
+                selected-app: root.selected-app;
+                activity-line-0: root.activity-line-0;
+                activity-line-1: root.activity-line-1;
+                activity-line-2: root.activity-line-2;
+                conn-label: root.conn-label;
+                conn-live: root.conn-live;
+                conn-warning: root.conn-warning;
+                conn-detail: root.conn-detail;
+                ipc-endpoint: root.ipc-endpoint;
+                sample-info: root.sample-info;
+                warning-info: root.warning-info;
+                temp-compact-info: root.temp-text;
+                networks: root.networks;
+                compact: root.is-compact;
+                launch-focused: root.focus-zone == 1;
+                exit-focused: root.focus-zone == 2;
+                launch-selected => {
+                    root.app-activated(root.selected-index);
+                }
+                exit-requested => {
+                    root.exit-requested();
+                }
+            }
+        }
+    }
+}

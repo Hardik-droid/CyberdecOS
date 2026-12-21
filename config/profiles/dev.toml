@@ -1,0 +1,203 @@
+# CyberDeck OS — Optional Developer Workstation Profile (Phase 08B)
+# Excluded from console and desktop base profiles to protect footprint.
+# Heavy builds should be offloaded to an explicitly configured authorized remote SSH builder.
+
+schema_version = 1
+profile_id = "dev"
+display_name = "CyberDeck Developer Workstation (Optional)"
+description = "Optional Rust, Go, C/C++, Python, Git, Neovim, Make/CMake, and ABI inspection tool groups with safe project directory handling and optional remote SSH build offload."
+layer = "optional-module"
+module_group = "dev"
+extends = ["desktop"]
+optional = true
+includes_optional_modules = false
+
+distribution = "debian"
+release = "13"
+suite = "trixie"
+supported_targets = ["virtual-x86_64", "tablet-tbx304l"]
+supported_debian_arches = ["amd64", "arm64"]
+
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+size_measurement_status = "NOT_MEASURED"
+verification_status = "NOT_STARTED"
+
+[safety]
+allow_flash = false
+requires_authorization = true
+require_user_configured_project_dirs = true
+allow_arbitrary_shell_strings = false
+remote_offload_requires_explicit_ssh_host = true
+require_strict_host_key_checking = true
+allow_raw_passwords = false
+verify_glibc_abi_before_deploy = true
+
+[[packages]]
+name = "rustc"
+group = "rust"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Debian-packaged Rust compiler; check compatibility against rust-toolchain.toml requirements."
+
+[[packages]]
+name = "cargo"
+group = "rust"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Debian-packaged Cargo build tool."
+
+[[packages]]
+name = "golang-go"
+group = "go"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Go toolchain candidate."
+
+[[packages]]
+name = "gcc"
+group = "c-cpp"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "GNU C compiler candidate."
+
+[[packages]]
+name = "g++"
+group = "c-cpp"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "GNU C++ compiler candidate."
+
+[[packages]]
+name = "gdb"
+group = "c-cpp"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional native debugger candidate."
+
+[[packages]]
+name = "pkgconf"
+group = "build"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "pkg-config implementation candidate; verify Debian 13 trixie package name."
+
+[[packages]]
+name = "make"
+group = "build"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "GNU Make build tool."
+
+[[packages]]
+name = "cmake"
+group = "build"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional CMake build system candidate."
+
+[[packages]]
+name = "python3"
+group = "python"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Python 3 runtime."
+
+[[packages]]
+name = "python3-venv"
+group = "python"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Isolated Python virtual environment support."
+
+[[packages]]
+name = "python3-pip"
+group = "python"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional Python package installer; respect PEP 668 externally managed environment."
+
+[[packages]]
+name = "git"
+group = "vcs"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Distributed version control."
+
+[[packages]]
+name = "neovim"
+group = "editor"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Terminal-native editor candidate; launched cleanly in Wayland terminal."
+
+[[packages]]
+name = "openssh-client"
+group = "remote-build"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Remote SSH build offload using BatchMode, strict known_hosts, and timeouts."
+
+[[packages]]
+name = "binutils"
+group = "abi-check"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Provides readelf/objdump for ELF architecture and glibc ABI verification."
+
+[[packages]]
+name = "file"
+group = "abi-check"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "File/ELF format identification helper."

@@ -1,0 +1,280 @@
+name: build-virtual
+
+# Pure-Git trigger (push tags matching virtual-build-*) plus manual workflow_dispatch.
+# Minimal read-only permissions. Uses the EXACT same Linux scripts as local/remote builds.
+# NEVER performs tablet operations, flashing, or automatic publication.
+on:
+  push:
+    tags:
+      - "virtual-build-*"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Build target (virtual-x86_64 only)"
+        type: choice
+        required: true
+        default: virtual-x86_64
+        options:
+          - virtual-x86_64
+      profile:
+        description: "Build profile"
+        type: choice
+        required: true
+        default: console
+        options:
+          - console
+      stage:
+        description: "Execution stage"
+        type: choice
+        required: true
+        default: build-and-smoke
+        options:
+          - doctor
+          - build
+          - build-and-smoke
+      build_id:
+        description: "Optional explicit build ID ([A-Za-z0-9][A-Za-z0-9._-]{0,127})"
+        type: string
+        required: false
+        default: ""
+      timeout_seconds:
+        description: "QEMU smoke timeout in seconds (30-600)"
+        type: string
+        required: false
+        default: "180"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-virtual-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-virtual:
+    name: Build and Verify virtual-x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate sanitized inputs
+        shell: bash
+        env:
+          INPUT_TARGET: ${{ inputs.target || 'virtual-x86_64' }}
+          INPUT_PROFILE: ${{ inputs.profile || 'console' }}
+          INPUT_STAGE: ${{ inputs.stage || 'build-and-smoke' }}
+          INPUT_BUILD_ID: ${{ inputs.build_id || '' }}
+          INPUT_TIMEOUT: ${{ inputs.timeout_seconds || '180' }}
+          BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
+        run: |
+          set -euo pipefail
+          source scripts/linux/common.sh
+          [[ "${INPUT_TARGET}" == "virtual-x86_64" ]] || cb_die "Unsupported target: ${INPUT_TARGET}"
+          [[ "${INPUT_PROFILE}" == "console" ]] || cb_die "Unsupported profile: ${INPUT_PROFILE}"
+          case "${INPUT_STAGE}" in
+            doctor|build|build-and-smoke) ;;
+            *) cb_die "Unsupported stage: ${INPUT_STAGE}" ;;
+          esac
+          if [[ -n "${INPUT_BUILD_ID}" ]]; then
+            cb_require_id "build_id" "${INPUT_BUILD_ID}"
+          fi
+          cb_require_positive_int "timeout_seconds" "${INPUT_TIMEOUT}" 30 600
+          mkdir -p "${BUILD_ROOT}/work" "${BUILD_ROOT}/out" "${BUILD_ROOT}/keyring"
+          cb_log "Inputs validated: target=${INPUT_TARGET} profile=${INPUT_PROFILE} stage=${INPUT_STAGE} timeout=${INPUT_TIMEOUT}s"
+
+      - name: Install Linux builder dependencies on ubuntu-24.04
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            mmdebstrap \
+            e2fsprogs \
+            file \
+            qemu-system-x86 \
+            qemu-utils \
+            shellcheck \
+            gpgv \
+            curl \
+            ca-certificates \
+            python3 \
+            util-linux \
+            dpkg \
+            git
+
+      - name: Fetch and cryptographically verify pinned Debian 13 keyring and snapshots
+        shell: bash
+        env:
+          BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
+        run: |
+          set -euo pipefail
+          python3 - "${BUILD_ROOT}/keyring" "config/sources.lock.json" <<'PY'
+          import hashlib
+          import json
+          import shutil
+          import subprocess
+          import sys
+          import urllib.request
+          from pathlib import Path
+
+          keyring_dir = Path(sys.argv[1])
+          lock = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+          if lock.get("verification_status") != "VERIFIED" or lock.get("lock_ready_for_build") is not True:
+              raise SystemExit("config/sources.lock.json is not VERIFIED")
+
+          debian = lock["debian"]
+          deb_url = debian["keyring_deb_url"]
+          deb_sha = debian["keyring_deb_sha256"]
+          gpg_sha = debian["keyring_sha256"]
+          deb_size = debian["keyring"]["deb_size_bytes"]
+
+          deb_path = keyring_dir / "debian-archive-keyring.deb"
+          req = urllib.request.Request(deb_url, headers={"User-Agent": "cyberdeck-os-ci/1.0"})
+          with urllib.request.urlopen(req, timeout=60) as resp:
+              data = resp.read()
+          if len(data) != deb_size or hashlib.sha256(data).hexdigest() != deb_sha:
+              raise SystemExit("debian-archive-keyring.deb size or SHA-256 mismatch")
+          deb_path.write_bytes(data)
+
+          extract_dir = keyring_dir / "extracted"
+          if extract_dir.exists():
+              shutil.rmtree(extract_dir)
+          extract_dir.mkdir(parents=True)
+          subprocess.run(["dpkg-deb", "-x", str(deb_path), str(extract_dir)], check=True)
+
+          extracted_gpg = extract_dir / "usr/share/keyrings/debian-archive-keyring.gpg"
+          if not extracted_gpg.is_file():
+              raise SystemExit("Extracted debian-archive-keyring.gpg missing")
+          gpg_bytes = extracted_gpg.read_bytes()
+          if hashlib.sha256(gpg_bytes).hexdigest() != gpg_sha:
+              raise SystemExit("Extracted debian-archive-keyring.gpg SHA-256 mismatch")
+          target_gpg = keyring_dir / "debian-archive-keyring.gpg"
+          target_gpg.write_bytes(gpg_bytes)
+          print(f"KEYRING_VERIFIED: {target_gpg} sha256={gpg_sha}")
+
+          repos = debian["architectures"]["amd64"]["repositories"]
+          for repo in repos:
+              inrel_url = repo["url"].rstrip("/") + f"/dists/{repo['suite']}/InRelease"
+              inrel_path = keyring_dir / f"{repo['name']}.InRelease"
+              req = urllib.request.Request(inrel_url, headers={"User-Agent": "cyberdeck-os-ci/1.0"})
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  inrel_bytes = resp.read()
+              act_sha = hashlib.sha256(inrel_bytes).hexdigest()
+              if act_sha != repo["inrelease_sha256"]:
+                  raise SystemExit(f"InRelease SHA-256 mismatch for {repo['name']}: {act_sha}")
+              inrel_path.write_bytes(inrel_bytes)
+              subprocess.run(
+                  ["gpgv", "--keyring", str(target_gpg), str(inrel_path)],
+                  check=True,
+              )
+              print(f"INRELEASE_GPGV_OK: {repo['name']} sha256={act_sha}")
+          PY
+
+      - name: Run ShellCheck on Linux scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for script in scripts/linux/*.sh distro/init/*.sh; do
+            bash -n "${script}"
+            shellcheck -S warning -x "${script}"
+          done
+
+      - name: Check Linux builder doctor
+        shell: bash
+        env:
+          INPUT_STAGE: ${{ github.event_name == 'push' && 'build-and-smoke' || inputs.stage }}
+          BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
+        run: |
+          set -euo pipefail
+          KEYRING_FILE="${BUILD_ROOT}/keyring/debian-archive-keyring.gpg"
+          if [[ "${INPUT_STAGE}" == "doctor" ]]; then
+            bash scripts/linux/doctor.sh --workspace "${BUILD_ROOT}/work" --keyring "${KEYRING_FILE}"
+          else
+            bash scripts/linux/doctor.sh --workspace "${BUILD_ROOT}/work" --keyring "${KEYRING_FILE}" --require-lock
+          fi
+
+      - name: Build virtual-x86_64 bundle
+        if: ${{ github.event_name == 'push' || inputs.stage == 'build' || inputs.stage == 'build-and-smoke' }}
+        shell: bash
+        env:
+          INPUT_PROFILE: ${{ inputs.profile || 'console' }}
+          INPUT_BUILD_ID: ${{ inputs.build_id || '' }}
+          BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
+        run: |
+          set -euo pipefail
+          KEYRING_FILE="${BUILD_ROOT}/keyring/debian-archive-keyring.gpg"
+          args=(--profile "${INPUT_PROFILE}" --out "${BUILD_ROOT}/out" --workspace "${BUILD_ROOT}/work" --keyring "${KEYRING_FILE}")
+          if [[ -n "${INPUT_BUILD_ID}" ]]; then
+            args+=(--build-id "${INPUT_BUILD_ID}")
+          fi
+          sudo bash scripts/linux/build-virtual.sh "${args[@]}"
+          sudo chown -R "$(id -u):$(id -g)" "${BUILD_ROOT}/out"
+          chmod -R u+rwX,go+rX "${BUILD_ROOT}/out"
+
+      - name: Verify artifact bundle
+        if: ${{ github.event_name == 'push' || inputs.stage == 'build' || inputs.stage == 'build-and-smoke' }}
+        shell: bash
+        env:
+          BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
+        run: |
+          set -euo pipefail
+          bash scripts/linux/verify-artifacts.sh "${BUILD_ROOT}/out"
+
+      - name: Run QEMU direct-boot serial smoke test
+        if: ${{ github.event_name == 'push' || inputs.stage == 'build-and-smoke' }}
+        shell: bash
+        env:
+          INPUT_TIMEOUT: ${{ inputs.timeout_seconds || '180' }}
+          BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/qemu_smoke.py \
+            --artifact-dir "${BUILD_ROOT}/out" \
+            --timeout "${INPUT_TIMEOUT}" \
+            --serial-log "${BUILD_ROOT}/out/vm-serial.log" \
+            --json-out "${BUILD_ROOT}/smoke-result.json"
+
+      - name: Ensure output ownership for artifact upload
+        if: ${{ always() }}
+        shell: bash
+        env:
+          BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
+        run: |
+          set -euo pipefail
+          if [[ -d "${BUILD_ROOT}/out" ]]; then
+            sudo chown -R "$(id -u):$(id -g)" "${BUILD_ROOT}/out" || true
+            chmod -R u+rwX,go+rX "${BUILD_ROOT}/out" || true
+          fi
+
+      - name: Upload verified build bundle
+        if: ${{ always() && (github.event_name == 'push' || inputs.stage != 'doctor') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-${{ inputs.target || 'virtual-x86_64' }}-${{ inputs.profile || 'console' }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/cyberdeck-build/out/kernel
+            ${{ runner.temp }}/cyberdeck-build/out/initramfs
+            ${{ runner.temp }}/cyberdeck-build/out/rootfs.ext4
+            ${{ runner.temp }}/cyberdeck-build/out/manifest.json
+            ${{ runner.temp }}/cyberdeck-build/out/SHA256SUMS
+            ${{ runner.temp }}/cyberdeck-build/out/boot-instructions.md
+            ${{ runner.temp }}/cyberdeck-build/out/build.log
+            ${{ runner.temp }}/cyberdeck-build/out/package-manifest.txt
+            ${{ runner.temp }}/cyberdeck-build/out/vm-serial.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload smoke result report
+        if: ${{ always() && (github.event_name == 'push' || inputs.stage == 'build-and-smoke') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-smoke-${{ github.run_id }}
+          path: ${{ runner.temp }}/cyberdeck-build/smoke-result.json
+          if-no-files-found: warn
+          retention-days: 14

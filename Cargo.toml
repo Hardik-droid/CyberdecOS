@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/protocol",
+    "crates/daemon",
+    "crates/ctl",
+]
+# crates/shell is developed as a standalone package in Phase 05.
+exclude = ["crates/shell"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["CyberDeck OS Contributors"]
+publish = false
+
+[workspace.dependencies]
+cyberdeck-core = { path = "crates/core" }
+cyberdeck-protocol = { path = "crates/protocol" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = "warn"

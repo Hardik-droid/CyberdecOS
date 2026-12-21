@@ -1,0 +1,152 @@
+# CyberDeck OS — Optional Gaming Module Profile (Phase 07)
+# Excluded from console and desktop base profiles to protect footprint.
+# Does NOT include or distribute ROMs, BIOS files, or copyrighted game assets.
+# Modern PC games are NOT promised locally on tablet-tbx304l (Snapdragon 425 / 2 GB RAM).
+
+schema_version = 1
+profile_id = "gaming"
+display_name = "CyberDeck Gaming Module (Optional)"
+description = "Optional RetroArch frontend, representative libretro core candidates, input diagnostics, and optional Moonlight streaming client candidate for legal user-supplied media and authorized remote PC streaming."
+layer = "optional-module"
+module_group = "gaming"
+extends = ["desktop"]
+optional = true
+includes_optional_modules = false
+
+distribution = "debian"
+release = "13"
+suite = "trixie"
+supported_targets = ["virtual-x86_64", "tablet-tbx304l"]
+supported_debian_arches = ["amd64", "arm64"]
+
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+size_measurement_status = "NOT_MEASURED"
+verification_status = "NOT_STARTED"
+
+[safety]
+allow_flash = false
+requires_authorization = true
+distribute_roms = false
+distribute_bios = false
+direct_game_file_execution = false
+default_streaming_credentials = false
+copy_steamos_ui = false
+local_modern_pc_games_supported = false
+require_user_supplied_legal_media = true
+
+[library_contract]
+schema_version = 1
+require_explicit_library_root = true
+allow_path_traversal = false
+allow_direct_file_execution = false
+allow_shell_command_strings = false
+store_saves_in_user_data_dir = true
+
+[streaming_profiles]
+# Preset definitions only — NONE are validated by a live client or hardware decode test yet.
+sunshine_host_required = true
+default_tablet_profile = "low_480p"
+
+[streaming_profiles.low_480p]
+width = 854
+height = 480
+target_fps = 30
+validated = false
+status = "UNVALIDATED_PRESET"
+notes = "Conservative starting preset for tablet-tbx304l; measure decode latency before raising."
+
+[streaming_profiles.med_720p]
+width = 1280
+height = 720
+target_fps = 30
+validated = false
+status = "UNVALIDATED_PRESET"
+notes = "Enable only after 480p decode quality and latency are measured on the target."
+
+[streaming_profiles.high_1080p]
+width = 1920
+height = 1080
+target_fps = 60
+validated = false
+status = "UNVALIDATED_PRESET"
+notes = "Intended only for validated desktop/VM clients over reliable local networks."
+
+[[packages]]
+name = "retroarch"
+group = "emulator-frontend"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Candidate frontend; verify Debian 13 trixie availability and audio/Wayland backends per arch."
+
+[[packages]]
+name = "libretro-core-info"
+group = "emulator-metadata"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Candidate core metadata package."
+
+[[packages]]
+name = "libretro-gambatte"
+group = "emulator-cores"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Candidate GB/GBC core for legal user-supplied ROMs or homebrew test demos."
+
+[[packages]]
+name = "libretro-nestopia"
+group = "emulator-cores"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Candidate NES core for legal user-supplied ROMs or homebrew test demos."
+
+[[packages]]
+name = "libretro-snes9x"
+group = "emulator-cores"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Candidate SNES core; verify license/availability in trixie main or non-free if applicable."
+
+[[packages]]
+name = "libretro-mgba"
+group = "emulator-cores"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Candidate GBA core; verify trixie packaging status per architecture."
+
+[[packages]]
+name = "moonlight-qt"
+group = "remote-streaming"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional remote streaming client candidate; availability in Debian 13 trixie is unverified and may require an audited source build or remain blocked."
+
+[[packages]]
+name = "evtest"
+group = "input-diagnostics"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional input event inspection tool for physical controller verification."

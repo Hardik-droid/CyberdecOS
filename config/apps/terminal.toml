@@ -1,0 +1,23 @@
+# Candidate application descriptor for Phase 06 (schema_version = 1).
+# WARNING: Path and package availability are UNVERIFIED candidate Debian 13 (trixie)
+# entries requiring Phase 02 rootfs lock and Phase 05 live VM Wayland verification.
+# Execution uses fixed exec_path + args array (no shell).
+
+schema_version = 1
+id = "terminal"
+name = "Terminal"
+description = "Candidate lightweight Wayland terminal emulator for the logged-in user session."
+exec_path = "/usr/bin/foot"
+args = []
+categories = ["terminal", "system"]
+architectures = ["x86_64", "aarch64"]
+icon = "utilities-terminal"
+working_dir_policy = "authorized_dir"
+desktop_entry_hint = "foot.desktop"
+
+[availability]
+status = "candidate_unverified"
+verification_required = "Verify Debian 13 trixie package availability, /usr/bin/foot path, Wayland input/focus, and return-to-Cage behavior in Phases 02 and 05."
+candidate_package = "foot"
+requires_session = true
+run_as_root = false

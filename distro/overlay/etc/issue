@@ -1,0 +1,4 @@
+CyberDeck OS — Virtual Edition (minimal Debian 13 trixie, amd64, console profile)
+Target: virtual-x86_64 (QEMU direct-kernel-boot; NOT a tablet image)
+\n \l
+

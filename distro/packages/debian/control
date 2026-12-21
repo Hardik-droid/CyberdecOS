@@ -1,0 +1,22 @@
+Source: cyberdeck-telemetry
+Section: admin
+Priority: optional
+# DRAFT ONLY - UNTESTED_ON_LINUX.
+# Set Maintainer (no personal email committed to Git) and verify Standards-Version
+# against Debian 13 (trixie) debian-policy on the Linux builder before packaging.
+Maintainer: CyberDeck OS Packaging (set before dpkg-buildpackage)
+Build-Depends: debhelper-compat (= 13), cargo, rustc
+# Standards-Version: verify on Debian 13 trixie before release build
+
+Package: cyberdeck-telemetry
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, passwd
+Recommends: systemd
+Description: CyberDeck OS unprivileged telemetry daemon and CLI
+ Minimal native Rust telemetry service (cyberdeckd) and client (cyberdeckctl)
+ compiled from cyberdeck-core and cyberdeck-protocol.
+ .
+ cyberdeckd samples real Linux /proc and /sys metrics on a single shared
+ interval and serves protocol v1 newline-delimited JSON over the restricted
+ Unix socket /run/cyberdeck/control.sock. Built separately for amd64 and arm64;
+ never install an amd64 package on ARM64 hardware.

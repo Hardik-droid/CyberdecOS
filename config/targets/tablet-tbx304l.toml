@@ -1,0 +1,56 @@
+schema_version = 1
+target_id = "tablet-tbx304l"
+display_name = "CyberDeck OS Tablet Edition (Lenovo TB-X304L / MSM8917)"
+architecture = "aarch64"
+debian_arch = "arm64"
+gnu_triple = "aarch64-linux-gnu"
+device_vendor = "lenovo"
+device_model = "TB-X304L"
+soc = "MSM8917"
+
+[os]
+distribution = "debian"
+release = "13"
+suite = "trixie"
+profile = "minimal"
+libc = "glibc"
+package_manager = "apt"
+userspace = "gnu"
+init_system = "systemd"
+ipc = ["dbus", "unix-json-socket"]
+device_manager = "udev"
+
+[kernel]
+strategy = "custom"
+# Custom MSM8917 kernel version, commit, config fragment, and board DTB remain unset until Phases 11-12.
+
+[boot]
+method = "unverified"
+# Boot header format, page size, offsets, cmdline, partition layout, and recovery image details
+# remain unset until Phase 10 (read-only discovery) and Phase 11 (upstream port research).
+
+[planned_stack]
+services = ["telemetry", "launcher", "power", "network"]
+services_language = "rust"
+shell = "rust-slint"
+compositor = "cage"
+display_server = "wayland"
+media = "pipewire"
+renderer_initial = "software"
+optional_modules = ["gaming", "security", "dev", "home-lab"]
+
+[safety]
+physical_hardware_target = true
+allow_flash = false
+requires_explicit_approval_for_writes = true
+forbidden_partitions = [
+  "primary-bootloader",
+  "modem",
+  "efs",
+  "key-storage",
+  "persistent-calibration",
+  "gpt",
+  "rpm",
+  "trustzone",
+  "radio"
+]

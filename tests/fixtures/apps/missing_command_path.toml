@@ -1,0 +1,13 @@
+# Synthetic NEGATIVE fixture: exec_path does not exist on disk when checked with --check-exec-exists.
+schema_version = 1
+id = "missing-bin"
+name = "Missing Command Path"
+exec_path = "/usr/bin/cyberdeck-nonexistent-fixture-binary"
+args = []
+categories = ["utility"]
+architectures = ["x86_64", "aarch64"]
+
+[availability]
+status = "unavailable"
+verification_required = "Fixture verifying missing binary rejection."
+run_as_root = false

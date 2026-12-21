@@ -1,0 +1,16 @@
+# Synthetic POSITIVE safety fixture: benign shell metacharacters kept strictly
+# as literal fixed argv elements (never passed through a shell).
+schema_version = 1
+id = "benign-metachars"
+name = "Benign Metacharacter Args"
+description = "Verifies metacharacters stay inside literal argv elements with shell_used=false."
+exec_path = "/usr/bin/foot"
+args = ["--title", "notes; $(echo literal) && | `safe` 'quoted'"]
+categories = ["terminal"]
+architectures = ["x86_64", "aarch64"]
+
+[availability]
+status = "candidate_unverified"
+verification_required = "Fixture demonstrating literal argument array safety."
+requires_session = true
+run_as_root = false

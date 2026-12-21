@@ -1,0 +1,17 @@
+# CyberDeck OS build metadata template (substituted by scripts/linux/build-virtual.sh)
+# Written into /etc/cyberdeck-build inside the staging rootfs.
+# Do NOT ship unresolved <...> placeholders in built artifacts.
+BUILD_ID=<BUILD_ID>
+TARGET=<TARGET>
+ARCHITECTURE=<ARCHITECTURE>
+DEBIAN_ARCH=<DEBIAN_ARCH>
+DISTRIBUTION=debian
+DEBIAN_RELEASE=13
+SUITE=trixie
+PROFILE=<PROFILE>
+BOOT_METHOD=<BOOT_METHOD>
+STANDALONE_ISO=false
+KERNEL_VERSION=<KERNEL_VERSION>
+SOURCE_COMMIT=<SOURCE_COMMIT>
+SOURCE_LOCK_SHA256=<SOURCE_LOCK_SHA256>
+BUILT_AT_UTC=<BUILT_AT_UTC>

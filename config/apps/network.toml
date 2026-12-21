@@ -1,0 +1,23 @@
+# Candidate application descriptor for Phase 06 (schema_version = 1).
+# CLI args align with crates/shell/src/cli.rs (--view overview|settings|network).
+# WARNING: Debian 13 package install path /usr/bin/cyberdeck-shell and D-Bus
+# network provider (NetworkManager, systemd-networkd, or iwd) remain UNVERIFIED.
+# Execution uses fixed exec_path + args array (no shell).
+
+schema_version = 1
+id = "network"
+name = "Network"
+description = "Planned CyberDeck OS network status and D-Bus provider view. Reports unavailable Wi-Fi or missing providers honestly."
+exec_path = "/usr/bin/cyberdeck-shell"
+args = ["--view", "network"]
+categories = ["network", "system"]
+architectures = ["x86_64", "aarch64"]
+icon = "network-wireless"
+working_dir_policy = "none"
+
+[availability]
+status = "candidate_unverified"
+verification_required = "Verify /usr/bin/cyberdeck-shell, --view network startup focus (matching crates/shell/src/cli.rs), selected D-Bus network provider, and offline fallback in the live VM."
+candidate_package = "cyberdeck-shell"
+requires_session = true
+run_as_root = false

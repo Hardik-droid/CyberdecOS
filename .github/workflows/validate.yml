@@ -1,0 +1,124 @@
+name: validate
+
+# Pure-Git CI validation (push to main) plus manual workflow_dispatch.
+# No gh CLI required. Performs no tablet access, flashing, secret uploads, or publishing.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      check_builder_tools:
+        description: "Run scripts/linux/doctor.sh to report Linux builder readiness"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Static and Unit Validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Validate JSON and TOML files
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import tomllib
+          from pathlib import Path
+
+          json_files = [
+              Path("config/sources.lock.json"),
+              Path("STATE.json"),
+              Path("config/apps/schema.json"),
+              Path("config/settings.schema.json"),
+              Path("device/lenovo-tbx304l/board/hardware.json"),
+          ]
+          def reject_dups(pairs):
+              obj = {}
+              for k, v in pairs:
+                  if k in obj:
+                      raise SystemExit(f"Duplicate JSON key: {k!r}")
+                  obj[k] = v
+              return obj
+
+          for path in json_files:
+              if path.is_file():
+                  json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=reject_dups)
+                  print(f"JSON OK: {path}")
+
+          toml_patterns = [
+              "rust-toolchain.toml",
+              "config/targets/*.toml",
+              "config/profiles/*.toml",
+              "config/apps/*.toml",
+              "config/settings.example.toml",
+          ]
+          for pattern in toml_patterns:
+              for path in sorted(Path(".").glob(pattern)):
+                  if path.is_file():
+                      tomllib.loads(path.read_text(encoding="utf-8"))
+                      print(f"TOML OK: {path}")
+          PY
+
+      - name: Verify source lock schema contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          source scripts/linux/common.sh
+          cb_require_verified_source_lock config/sources.lock.json
+
+      - name: Syntax-check Linux shell scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          scripts=(scripts/linux/*.sh distro/init/*.sh)
+          for script in "${scripts[@]}"; do
+            bash -n "${script}"
+            echo "BASH -n OK: ${script}"
+            if command -v shellcheck >/dev/null 2>&1; then
+              shellcheck -S warning -x "${script}"
+              echo "SHELLCHECK OK: ${script}"
+            else
+              echo "SHELLCHECK SKIPPED (not installed on runner): ${script}"
+            fi
+          done
+
+      - name: Run Python validation unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for test_file in tests/vm/test_*.py tests/fixtures/apps/test_*.py tests/hardware/test_*.py; do
+            python3 -m unittest "${test_file}" -v
+          done
+
+      - name: Report Linux builder readiness
+        if: ${{ github.event_name == 'push' || inputs.check_builder_tools }}
+        shell: bash
+        env:
+          BUILD_WORK: ${{ runner.temp }}/cyberdeck-doctor
+        run: |
+          set -euo pipefail
+          mkdir -p "${BUILD_WORK}"
+          if bash scripts/linux/doctor.sh --workspace "${BUILD_WORK}"; then
+            echo "Default ubuntu-24.04 runner satisfied doctor.sh."
+          else
+            echo "INFO: Unprovisioned ubuntu-24.04 runner is not yet a Debian builder (expected; build-virtual.yml installs pinned tools and keyring)."
+          fi

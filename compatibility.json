@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "project": "cyberdeck-os",
+  "edition": "virtual-x86_64",
+  "version": "0.1.0-unreleased",
+  "release_status": "BLOCKED_NOT_RELEASED",
+  "standalone_iso": false,
+  "boot_method": "qemu-direct-linux",
+  "base_distribution": {
+    "distribution": "debian",
+    "release": "13",
+    "suite": "trixie",
+    "debian_arch": "amd64",
+    "gnu_triple": "x86_64-linux-gnu",
+    "source_lock_status": "UNVERIFIED",
+    "lock_ready_for_build": false
+  },
+  "licensing": {
+    "root_license_file_present": false,
+    "root_license": "NOT_CHOSEN",
+    "slint_crate_version": "1.19.0",
+    "slint_crate_license": "GPL-3.0-only",
+    "distribution_blocked_pending_license_review": true,
+    "notes": "No repository root LICENSE file exists. crates/shell/Cargo.toml selects GPL-3.0-only from Slint's dual license (GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0). Resolve license compatibility before distributing binaries."
+  },
+  "source_commit": null,
+  "recorded_from_phase_reports_utc": "2026-12-21T01:51:17Z",
+  "host_validation_environment": {
+    "os": "Windows 11 Home (64-bit)",
+    "shell": "Windows PowerShell 5.1",
+    "python": "3.13.7",
+    "rustc_observed_local": "1.97.1 (via stable-x86_64-pc-windows-msvc)",
+    "wsl_required": false,
+    "docker_desktop_required": false,
+    "qemu_installed_locally": false,
+    "linux_builder_configured": false
+  },
+  "subsystems": {
+    "host_checks": {
+      "status": "PASS_HOST_ONLY",
+      "phase": "00",
+      "evidence": "docs/phase-reports/phase-00.md",
+      "tested_on": "Windows 11 Home / PowerShell 5.1 / Python 3.13.7",
+      "notes": "cyberdeck.ps1 doctor, status, help, PowerShell AST checks, py_compile, negative config checks, and spaces-in-path checks passed (14/14). Not a Linux build or boot test."
+    },
+    "build_pipeline": {
+      "status": "BLOCKED",
+      "phase": "01",
+      "evidence": "docs/phase-reports/phase-01.md",
+      "host_checks": "PASS_SYNTAX_AND_FAIL_CLOSED",
+      "linux_runner_execution": "BLOCKED",
+      "source_lock_verification": "UNVERIFIED",
+      "github_actions_sha_pinning": "BLOCKED",
+      "notes": "Local syntax, YAML, JSON, bash -n, and Invoke-BuildBackend.ps1 dry-run/fail-closed checks passed. No live Linux builder has emitted CYBERDECK_BUILDER_READY, gh CLI is absent locally, and config/sources.lock.json remains UNVERIFIED."
+    },
+    "rootfs": {
+      "status": "BLOCKED",
+      "phase": "02",
+      "evidence": "docs/phase-reports/phase-02.md",
+      "host_checks": "PASS_VERIFIER_UNIT_TESTS",
+      "linux_rootfs_build": "NOT_STARTED",
+      "e2fsck_and_file_check": "BLOCKED",
+      "notes": "Verifier unit tests (25 tests, 1 symlink test skipped on Windows) and bash -n checks passed. No Debian 13 amd64 kernel, initramfs, rootfs.ext4, manifest.json, or SHA256SUMS bundle has been built."
+    },
+    "qemu_boot": {
+      "status": "BLOCKED",
+      "phase": "03",
+      "evidence": "docs/phase-reports/phase-03.md",
+      "host_checks": "PASS_MOCKED_HARNESS_UNIT_TESTS",
+      "real_qemu_boot": "NOT_STARTED",
+      "consecutive_fresh_boots": "NOT_STARTED",
+      "notes": "qemu_smoke.py unit tests (29 mocked/synthetic tests) and Start-Virtual.ps1 AST/fail-closed checks passed. Real QEMU direct-kernel boot is blocked by missing Phase 02 bundle and missing local qemu-system-x86_64.exe."
+    },
+    "telemetry_rust_host_tests": {
+      "status": "PASS_HOST_ONLY",
+      "phase": "04",
+      "evidence": "docs/phase-reports/phase-04.md",
+      "windows_host_tests": "PASS",
+      "linux_socket_integration_tests": "BLOCKED",
+      "debian_package_build": "BLOCKED",
+      "live_vm_telemetry": "BLOCKED",
+      "notes": "cargo fmt, clippy -D warnings, and 22 workspace unit tests passed on Windows (core: 9, protocol: 4, daemon: 4, ctl: 5). Linux Unix socket tests, systemd-analyze verify, glibc ELF inspection, .deb packaging, and VM checks remain blocked."
+    },
+    "slint_ui_host_tests": {
+      "status": "PASS_HOST_ONLY",
+      "phase": "05",
+      "evidence": "docs/phase-reports/phase-05.md",
+      "windows_host_tests": "PASS",
+      "contrast_audit": "PASS",
+      "linux_wayland_build": "BLOCKED",
+      "notes": "Standalone crates/shell passed cargo fmt, clippy -D warnings, 7 unit tests, and WCAG contrast verification (21 pairs) on Windows. Linux backend-winit-wayland compilation and runtime launch are blocked."
+    },
+    "wayland_cage_pipewire": {
+      "status": "BLOCKED",
+      "phase": "05",
+      "evidence": "docs/phase-reports/phase-05.md",
+      "cage_session_launch": "BLOCKED",
+      "terminal_focus_return": "BLOCKED",
+      "pipewire_test_sink_stream": "BLOCKED",
+      "visual_gui_inspection": "BLOCKED",
+      "daemon_restart_recovery": "BLOCKED",
+      "notes": "No Wayland/Cage/PipeWire session, screenshot, interaction test, or audible playback test has executed."
+    },
+    "apps_settings": {
+      "status": "BLOCKED",
+      "phase": "06",
+      "evidence": "docs/phase-reports/phase-06.md",
+      "host_checks": "PASS_SCHEMA_AND_UNIT_TESTS",
+      "vm_app_launch": "BLOCKED",
+      "systemd_logind_power_dbus": "BLOCKED",
+      "network_dbus_provider": "BLOCKED",
+      "notes": "App/settings schemas, candidate descriptors (candidate_unverified), and 27 Python unit tests passed on Windows. Debian 13 package paths, Rust launcher wiring, atomic POSIX 0600 writes, and D-Bus power/network tests remain blocked."
+    },
+    "gaming": {
+      "status": "BLOCKED",
+      "phase": "07",
+      "evidence": "docs/phase-reports/phase-07.md",
+      "profile_validation": "PASS_CONFIG_PREP_ONLY",
+      "runtime_status": "NOT_STARTED",
+      "gameplay_status": "NOT_STARTED",
+      "moonlight_sunshine_streaming": "BLOCKED",
+      "notes": "Optional profile config/profiles/gaming.toml and spec docs/modules/GAMING.md exist; all candidate packages are PENDING_PHASE_01_VERIFICATION. No ROMs/BIOS distributed, no emulator/streaming tests run."
+    },
+    "security_toolkit": {
+      "status": "BLOCKED",
+      "phase": "08A",
+      "evidence": "docs/phase-reports/phase-08.md",
+      "profile_validation": "PASS_CONFIG_PREP_ONLY",
+      "offline_pcap_analysis": "BLOCKED",
+      "privilege_separated_capture": "BLOCKED",
+      "wifi_monitor_mode": "UNTESTED",
+      "wifi_packet_injection": "UNTESTED",
+      "notes": "Optional profile config/profiles/security.toml and spec docs/modules/SECURITY_TOOLKIT.md enforce authorized-lab-only scope. No live capture or network scanning executed."
+    },
+    "developer_workstation": {
+      "status": "BLOCKED",
+      "phase": "08B",
+      "evidence": "docs/phase-reports/phase-08.md",
+      "profile_validation": "PASS_CONFIG_PREP_ONLY",
+      "vm_compile_run_smoke": "BLOCKED",
+      "glibc_abi_verification": "BLOCKED",
+      "remote_ssh_offload": "BLOCKED",
+      "notes": "Optional profile config/profiles/dev.toml and spec docs/modules/DEV_WORKSTATION.md prepared. Package locks and VM compile/ABI tests pending."
+    },
+    "home_lab_client": {
+      "status": "BLOCKED",
+      "phase": "08C",
+      "evidence": "docs/phase-reports/phase-08.md",
+      "profile_validation": "PASS_CONFIG_PREP_ONLY",
+      "host_record_unit_tests": "NOT_STARTED",
+      "authorized_ssh_integration": "UNTESTED",
+      "optional_docker_read_only_status": "UNTESTED",
+      "notes": "Optional profile config/profiles/home-lab.toml and spec docs/modules/HOME_LAB.md forbid password storage, disabled host-key checking, and auto-granted Docker socket access."
+    },
+    "security_scanning": {
+      "status": "NOT_RUN",
+      "phase": "09",
+      "evidence": "SECURITY.md",
+      "rust_lockfile_present": true,
+      "debian_lock_verified": false,
+      "cve_scan_executed": false,
+      "notes": "No automated CVE or dependency vulnerability scan has been executed yet. Scanner database date is null."
+    },
+    "tablet_tbx304l": {
+      "status": "NOT_SUPPORTED",
+      "phase": "10-15",
+      "evidence": "docs/phase-reports/phase-10.md, docs/phase-reports/phase-11.md",
+      "hardware_compatibility": "BLOCKED",
+      "build": "NOT_STARTED",
+      "boot": "NOT_STARTED",
+      "gui": "NOT_STARTED",
+      "allow_flash": false,
+      "offline_diagnostics_prep": "PASS_OFFLINE_ONLY",
+      "upstream_research": "BLOCKED",
+      "notes": "Lenovo TB-X304L (MSM8917, arm64) is NOT supported by virtual-x86_64 artifacts. Never boot a VM image on the tablet. Physical discovery (Phase 10) and verified port pins (Phase 11) have not run."
+    }
+  },
+  "profiles": {
+    "console": {
+      "config": "config/profiles/console.toml",
+      "builder_implemented": true,
+      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "built": false,
+      "tested_in_vm": false
+    },
+    "desktop": {
+      "config": "config/profiles/desktop.toml",
+      "builder_implemented": false,
+      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "built": false,
+      "tested_in_vm": false
+    },
+    "gaming": {
+      "config": "config/profiles/gaming.toml",
+      "builder_implemented": false,
+      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "built": false,
+      "tested_in_vm": false
+    },
+    "security": {
+      "config": "config/profiles/security.toml",
+      "builder_implemented": false,
+      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "built": false,
+      "tested_in_vm": false
+    },
+    "dev": {
+      "config": "config/profiles/dev.toml",
+      "builder_implemented": false,
+      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "built": false,
+      "tested_in_vm": false
+    },
+    "home-lab": {
+      "config": "config/profiles/home-lab.toml",
+      "builder_implemented": false,
+      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "built": false,
+      "tested_in_vm": false
+    },
+    "full": {
+      "config": "config/profiles/full.toml",
+      "builder_implemented": false,
+      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "built": false,
+      "tested_in_vm": false
+    }
+  },
+  "metrics": {
+    "console_ram_mb": null,
+    "gui_idle_ram_mb": null,
+    "shell_rss_mb": null,
+    "boot_time_seconds": null,
+    "image_size_bytes": null,
+    "cpu_idle_percent": null,
+    "app_startup_seconds": null,
+    "cve_db_date": null
+  },
+  "optimization_goals_informational_only": {
+    "note": "Targets from CYBERDECK_PLAYBOOK.md Phase 09. NOT measured results and NOT pass/fail release gates.",
+    "console_ram_mb_below": 200,
+    "gui_idle_ram_mb_below": 350,
+    "shell_rss_mb_below": 80
+  }
+}

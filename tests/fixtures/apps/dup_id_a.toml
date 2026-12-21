@@ -1,0 +1,8 @@
+# Synthetic test fixture: duplicate ID pair (file A).
+schema_version = 1
+id = "dup-app"
+name = "Duplicate App A"
+exec_path = "/usr/bin/foot"
+args = []
+categories = ["utility"]
+architectures = ["x86_64"]

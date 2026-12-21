@@ -1,0 +1,293 @@
+{
+  "schema_version": 1,
+  "target_id": "tablet-tbx304l",
+  "research_date_utc": "2026-12-21T01:30:00Z",
+  "evidence_scope": "phase-11-offline-web-research-only",
+  "allow_flash": false,
+  "requires_explicit_approval_for_writes": true,
+  "device": {
+    "vendor": {
+      "value": "lenovo",
+      "verified": false,
+      "source": "config/targets/tablet-tbx304l.toml and official specs reported in search",
+      "notes": "Confirm ro.product.manufacturer/model in Phase 10."
+    },
+    "model": {
+      "value": "TB-X304L",
+      "verified": false,
+      "source": "user report and config/targets/tablet-tbx304l.toml",
+      "notes": "Confirm ro.product.model in Phase 10. Distinct from Wi-Fi-only TB-X304F (APQ8017)."
+    },
+    "variant_differences_note": {
+      "value": "TB-X304L uses MSM8917 (LTE modem + Nano-SIM/microSD + A-GPS); TB-X304F uses APQ8017 (Wi-Fi only, no modem, microSD only). Never assume DTBs, firmware, or partition tables match.",
+      "verified": false,
+      "source": "lenovo.com spec summary via search_web",
+      "notes": "Verify against actual device and downstream sources."
+    },
+    "codename_family": {
+      "value": "TB-X304x",
+      "verified": false,
+      "source": "msm8916-mainline/lk2nd Documentation/devices.md (via search_web)",
+      "notes": "Physical ro.product.device value remains unverified until Phase 10."
+    },
+    "soc": {
+      "value": "MSM8917",
+      "verified": false,
+      "source": "official specs / user report",
+      "notes": "Snapdragon 425; confirm ro.board.platform and /proc/cpuinfo in Phase 10."
+    },
+    "cpu_arch": {
+      "value": "aarch64",
+      "verified": false,
+      "source": "MSM8917 family spec (quad Cortex-A53)",
+      "notes": "Confirm ro.product.cpu.abilist and uname -m in Phase 10."
+    },
+    "ram_total_bytes": {
+      "value": null,
+      "reported_nominal": "2 GB LPDDR3",
+      "verified": false,
+      "source": "official specs / user report",
+      "notes": "Exact /proc/meminfo MemTotal bytes unknown until Phase 10."
+    },
+    "emmc_total_bytes": {
+      "value": null,
+      "reported_nominal": "16 GB or 32 GB eMCP (SKU-dependent)",
+      "verified": false,
+      "source": "official specs via search_web",
+      "notes": "Exact /proc/partitions block count unknown until Phase 10."
+    },
+    "gpu": {
+      "value": "Adreno 308",
+      "verified": false,
+      "source": "MSM8917 family spec / Freedreno A3xx references",
+      "notes": "Untested on TB-X304L hardware; Freedreno quirk FD_MESA_DEBUG=noblit,inorder noted in community docs."
+    }
+  },
+  "boot_chain": {
+    "current_mode": {
+      "value": null,
+      "verified": false,
+      "notes": "Physical tablet not queried (Phase 10 BLOCKED)."
+    },
+    "bootloader_unlocked": {
+      "value": null,
+      "verified": false,
+      "notes": "Historically reported unlocked; current state NOT verified."
+    },
+    "stock_fastboot_temporary_boot_supported": {
+      "value": null,
+      "verified": false,
+      "notes": "Prior TWRP boot reported historically; lk2nd/Linux temporary boot NOT re-verified."
+    },
+    "boot_header_version": {
+      "value": null,
+      "verified": false,
+      "notes": "Requires stock boot.img inspection."
+    },
+    "page_size_bytes": {
+      "value": null,
+      "verified": false,
+      "notes": "Requires stock boot.img inspection."
+    },
+    "kernel_offset": {
+      "value": null,
+      "verified": false,
+      "notes": "Never guess or copy from another model."
+    },
+    "ramdisk_offset": {
+      "value": null,
+      "verified": false,
+      "notes": "Requires stock boot.img inspection."
+    },
+    "tags_offset": {
+      "value": null,
+      "verified": false,
+      "notes": "Requires stock boot.img inspection."
+    },
+    "dtb_arrangement": {
+      "value": null,
+      "verified": false,
+      "notes": "Appended DTB vs QCDT/dt.img unverified."
+    },
+    "stock_cmdline": {
+      "value": null,
+      "verified": false,
+      "notes": "Requires Phase 10 /proc/cmdline or stock boot.img."
+    },
+    "lk2nd_candidate_target": {
+      "value": "lk2nd-msm8952",
+      "verified": false,
+      "source": "https://github.com/msm8916-mainline/lk2nd/blob/main/Documentation/devices.md",
+      "notes": "Search confirms TB-X304x listed under lk2nd-msm8952. Not a flash command; commit SHA and DTS file remain unverified."
+    },
+    "lk2nd_boot_partition_offset_bytes": {
+      "value": null,
+      "verified": false,
+      "notes": "General MSM89x7 docs mention 512 KiB offset for OS image after lk2nd; TB-X304L-specific offset is UNVERIFIED and must not be hardcoded."
+    },
+    "fastboot_max_download_size_bytes": {
+      "value": null,
+      "verified": false,
+      "notes": "Pending Phase 10 fastboot getvar max-download-size."
+    },
+    "early_uart_accessible": {
+      "value": null,
+      "verified": false,
+      "notes": "Physical pads and voltage level unknown."
+    }
+  },
+  "partitions": {
+    "gpt_verified": false,
+    "boot_size_bytes": { "value": null, "verified": false },
+    "recovery_size_bytes": { "value": null, "verified": false },
+    "system_size_bytes": { "value": null, "verified": false },
+    "userdata_size_bytes": { "value": null, "verified": false },
+    "forbidden_classes": [
+      "primary-bootloader",
+      "modem",
+      "efs",
+      "key-storage",
+      "persistent-calibration",
+      "gpt",
+      "rpm",
+      "trustzone",
+      "radio"
+    ]
+  },
+  "hardware_subsystems": {
+    "display_resolution_nominal": {
+      "value": "1280x800",
+      "verified": false,
+      "source": "official specs (note: one search snippet had typo 1280x1280)",
+      "notes": "Confirm panel resolution and orientation on physical hardware."
+    },
+    "display_panel_ic": { "value": null, "verified": false },
+    "display_dsi_timings": { "value": null, "verified": false },
+    "display_backlight_driver": { "value": null, "verified": false },
+    "touch_controller_ic": { "value": null, "verified": false },
+    "pmic_chip": {
+      "value": null,
+      "family_hint": "PM8937-family common on MSM8917/MSM8937",
+      "verified": false,
+      "notes": "Exact PMIC chip, regulator nodes, and sequencing on TB-X304L are unverified."
+    },
+    "regulators": { "value": null, "verified": false },
+    "clocks_and_gpios": { "value": null, "verified": false },
+    "reserved_memory": { "value": null, "verified": false },
+    "usb_controller_ip": {
+      "value": "qcom,ci-hdrc",
+      "verified": false,
+      "source": "Linux kernel MSM8916/MSM8917 ChipIdea DTSI docs (not DWC3)",
+      "notes": "TB-X304L reg/IRQ/PHY/VBUS/OTG wiring unverified."
+    },
+    "storage_controller": {
+      "value": "sdhci-msm",
+      "verified": false,
+      "source": "MSM89x7 mainline family docs",
+      "notes": "TB-X304L microSD detect/power GPIOs unverified."
+    },
+    "wifi_bt_chip": {
+      "value": null,
+      "family_hint": "WCN36xx (e.g., WCN3620) common on MSM8917",
+      "verified": false,
+      "notes": "Exact chip, firmware licensing, calibration NV, and MAC injection unverified."
+    },
+    "audio_codec": { "value": null, "verified": false },
+    "battery_charger_ic": { "value": null, "verified": false },
+    "lte_modem_linux_status": { "value": "UNTESTED", "verified": false }
+  },
+  "upstream_sources": [
+    {
+      "name": "msm8916-mainline/lk2nd",
+      "url": "https://github.com/msm8916-mainline/lk2nd",
+      "branch": "main",
+      "license": "MIT AND BSD-3-Clause AND GPL-2.0-only (mixed; verify exact file headers)",
+      "commit": null,
+      "verified": false,
+      "verification_tier": "SEARCH_OBSERVED"
+    },
+    {
+      "name": "msm8916-mainline/lk2nd devices.md",
+      "url": "https://github.com/msm8916-mainline/lk2nd/blob/main/Documentation/devices.md",
+      "branch": "main",
+      "license": "MIT AND BSD-3-Clause AND GPL-2.0-only",
+      "commit": null,
+      "verified": false,
+      "verification_tier": "SEARCH_OBSERVED"
+    },
+    {
+      "name": "msm89x7-mainline/linux (GitHub mirror)",
+      "url": "https://github.com/msm89x7-mainline/linux",
+      "upstream_origin": "https://codeberg.org/msm89x7-mainline/linux",
+      "branch": null,
+      "license": "GPL-2.0 (expected Linux kernel license; verify COPYING)",
+      "commit": null,
+      "verified": false,
+      "verification_tier": "SEARCH_OBSERVED"
+    },
+    {
+      "name": "postmarketOS/pmaports (hardware research only)",
+      "url": "https://gitlab.postmarketos.org/postmarketOS/pmaports",
+      "branch": null,
+      "license": "GPL-3.0 (LICENSE reported in search)",
+      "commit": null,
+      "verified": false,
+      "verification_tier": "SEARCH_OBSERVED"
+    },
+    {
+      "name": "postmarketOS porting documentation",
+      "url": "https://postmarketos.org/porting/",
+      "branch": null,
+      "license": null,
+      "commit": null,
+      "verified": false,
+      "verification_tier": "SEARCH_OBSERVED"
+    },
+    {
+      "name": "SevenMaxs/android_device_lenovo_tb_x304l",
+      "url": "https://github.com/SevenMaxs/android_device_lenovo_tb_x304l",
+      "branch": null,
+      "license": null,
+      "commit": null,
+      "verified": false,
+      "verification_tier": "SEARCH_OBSERVED",
+      "notes": "No explicit license file observed in root."
+    },
+    {
+      "name": "HighwayStar/android_device_lenovo_TBX304-twrp",
+      "url": "https://github.com/HighwayStar/android_device_lenovo_TBX304-twrp",
+      "branch": null,
+      "license": null,
+      "commit": null,
+      "verified": false,
+      "verification_tier": "SEARCH_OBSERVED"
+    },
+    {
+      "name": "lenovo-devs/android_device_lenovo_TBX304",
+      "url": "https://github.com/lenovo-devs/android_device_lenovo_TBX304",
+      "branch": null,
+      "license": null,
+      "commit": null,
+      "verified": false,
+      "verification_tier": "SEARCH_OBSERVED"
+    },
+    {
+      "name": "lenovo-devs/android_kernel_lenovo_msm8953",
+      "url": "https://github.com/lenovo-devs/android_kernel_lenovo_msm8953",
+      "branch": "lineage-16.0-tbx304 / lineage-17.1-tbx304 (community-referenced)",
+      "license": null,
+      "commit": null,
+      "verified": false,
+      "verification_tier": "SEARCH_OBSERVED",
+      "notes": "Repository name says msm8953; do not assume TB-X304L uses MSM8953."
+    }
+  ],
+  "local_files_unverified": [
+    {
+      "path": "D:\\tab\\platform-tools-latest-windows\\platform-tools\\twrp.img",
+      "sha256": null,
+      "verified": false,
+      "notes": "Observed in directory listing only; not hashed, inspected, or executed."
+    }
+  ]
+}

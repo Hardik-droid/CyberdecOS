@@ -1,0 +1,8 @@
+# Synthetic test fixture: duplicate ID pair (file B).
+schema_version = 1
+id = "dup-app"
+name = "Duplicate App B"
+exec_path = "/usr/bin/pcmanfm"
+args = []
+categories = ["files"]
+architectures = ["x86_64"]

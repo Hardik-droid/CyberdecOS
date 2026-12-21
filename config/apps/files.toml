@@ -1,0 +1,23 @@
+# Candidate application descriptor for Phase 06 (schema_version = 1).
+# WARNING: Path and package availability are UNVERIFIED candidate Debian 13 (trixie)
+# entries requiring Phase 02 rootfs lock and Phase 05 live VM verification.
+# Execution uses fixed exec_path + args array (no shell).
+
+schema_version = 1
+id = "files"
+name = "Files"
+description = "Candidate lightweight graphical file manager for ordinary user navigation."
+exec_path = "/usr/bin/pcmanfm"
+args = []
+categories = ["files", "utility"]
+architectures = ["x86_64", "aarch64"]
+icon = "system-file-manager"
+working_dir_policy = "user_home"
+desktop_entry_hint = "pcmanfm.desktop"
+
+[availability]
+status = "candidate_unverified"
+verification_required = "Verify Debian 13 trixie package availability, /usr/bin/pcmanfm path, and Wayland/Cage compatibility (or select a verified native Wayland/TUI alternative) in Phases 02 and 05."
+candidate_package = "pcmanfm"
+requires_session = true
+run_as_root = false

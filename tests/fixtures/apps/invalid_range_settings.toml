@@ -1,0 +1,47 @@
+# Synthetic NEGATIVE fixture: out-of-range settings values.
+schema_version = 1
+
+[paths]
+use_xdg_user_dirs = true
+apps_system_dir = "/etc/cyberdeck/apps.d"
+apps_user_subdir = ".config/cyberdeck/apps.d"
+projects_subdir = "Projects"
+games_subdir = "Games"
+captures_subdir = "Captures"
+
+[display]
+scale_percent = 999
+brightness_percent = 150
+screen_timeout_seconds = -5
+reduced_motion = true
+
+[telemetry]
+poll_interval_ms = 10
+hidden_poll_interval_ms = 5
+socket_path = "/run/cyberdeck/control.sock"
+request_timeout_ms = 50000
+
+[launcher]
+enable_user_app_descriptors = true
+verify_exec_exists = true
+allow_shell_strings = false
+max_restart_attempts = 99
+restart_backoff_ms = 10
+
+[power]
+provider = "systemd-logind"
+require_confirmation = true
+allow_suspend = true
+allow_reboot = true
+allow_poweroff = true
+idle_action = "none"
+
+[network]
+provider = "auto"
+wifi_enabled_by_default = false
+show_unavailable_adapters = true
+
+[logging]
+level = "info"
+max_log_size_kib = 1
+max_log_files = 50

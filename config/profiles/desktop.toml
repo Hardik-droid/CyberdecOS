@@ -1,0 +1,135 @@
+# CyberDeck OS — Desktop Profile (Wayland / Cage / PipeWire)
+# Extends console with minimal graphical session components only.
+# Strictly excludes gaming, security, developer, and home-lab packages.
+# Package versions and installed sizes are intentionally unset until Phase 01/05 verification.
+
+schema_version = 1
+profile_id = "desktop"
+display_name = "CyberDeck Desktop (Minimal Graphical Shell)"
+description = "Extends console with Cage Wayland compositor, session D-Bus, PipeWire/WirePlumber, seat handling, minimal font, and optional Wayland terminal/network provider candidates for the Rust + Slint shell."
+layer = "desktop"
+extends = ["console"]
+optional = false
+includes_optional_modules = false
+excluded_module_groups = ["gaming", "security", "dev", "home-lab"]
+
+distribution = "debian"
+release = "13"
+suite = "trixie"
+supported_targets = ["virtual-x86_64", "tablet-tbx304l"]
+supported_debian_arches = ["amd64", "arm64"]
+
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+size_measurement_status = "NOT_MEASURED"
+verification_status = "NOT_STARTED"
+
+[optimization_goals]
+# Goals from CYBERDECK_PLAYBOOK.md Phase 09 — NOT measured benchmarks or pass thresholds.
+idle_ram_goal_mb = 350
+shell_rss_goal_mb = 80
+measured = false
+status = "GOAL_NOT_MEASURED"
+
+[safety]
+allow_flash = false
+requires_authorization = true
+run_ui_as_root = false
+allow_default_shared_password = false
+allow_optional_packages = false
+
+[[packages]]
+name = "cage"
+group = "compositor"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Wayland kiosk compositor; verify focus return with terminal child in Phase 05."
+
+[[packages]]
+name = "seatd"
+group = "session"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Seat management candidate; evaluate against systemd-logind seat access in Phase 05."
+
+[[packages]]
+name = "dbus-user-session"
+group = "session"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "User session D-Bus integration for non-root graphical session."
+
+[[packages]]
+name = "pipewire"
+group = "media"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "User-session media routing daemon; verify stream through test sink in Phase 05."
+
+[[packages]]
+name = "wireplumber"
+group = "media"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "PipeWire session manager candidate."
+
+[[packages]]
+name = "pipewire-audio"
+group = "media"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional metapackage candidate; verify dependency footprint before enabling."
+
+[[packages]]
+name = "foot"
+group = "terminal"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Lightweight Wayland terminal candidate; confirm launch and focus return in Phase 05."
+
+[[packages]]
+name = "fonts-dejavu-core"
+group = "fonts"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Minimal baseline font candidate for readable 1280x800 rendering."
+
+[[packages]]
+name = "network-manager"
+group = "network"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional D-Bus managed networking provider candidate; verify in Phase 06."
+
+[[project_components]]
+name = "cyberdeck-shell"
+build_phase = "05"
+required = true
+packaging_status = "NOT_STARTED"
+notes = "Rust + Slint Wayland shell; initially software renderer."

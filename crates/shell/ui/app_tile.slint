@@ -1,0 +1,102 @@
+// Launcher tile component for the 8 core/optional CyberDeck OS destinations.
+// Equal sizing is deliberate for uniform touch and d-pad navigation ergonomics on a 1280x800 tablet.
+// Active keyboard/controller focus is shown with a crisp 2px #38E5A2 border (zero neon glow).
+
+import { Theme, AppEntryData } from "theme.slint";
+import { AppIcon } from "icons.slint";
+
+export component AppTile inherits Rectangle {
+    in property <AppEntryData> entry;
+    in property <bool> is-selected: false;
+    in property <bool> compact: false;
+
+    callback activated();
+
+    min-height: compact ? 112px : 136px;
+    border-radius: Theme.radius-panel;
+    border-width: is-selected ? 2px : 1px;
+    border-color: is-selected ? Theme.accent : Theme.border-control;
+    background: touch.pressed
+        ? Theme.surface-active
+        : (is-selected || touch.has-hover ? Theme.surface-raised : Theme.surface);
+
+    accessible-role: button;
+    accessible-label: entry.name + ", " + entry.availability-label;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            activated();
+        }
+    }
+
+    VerticalLayout {
+        padding: compact ? Theme.space-md : Theme.space-lg;
+        spacing: compact ? Theme.space-sm : Theme.space-md;
+        alignment: space-between;
+
+        // Top row: single geometric mark + slot index for fast keyboard reference.
+        HorizontalLayout {
+            alignment: space-between;
+
+            AppIcon {
+                kind: entry.icon-kind;
+                ink: is-selected ? Theme.accent : (entry.is-available ? Theme.text : Theme.text-muted);
+            }
+
+            Text {
+                text: entry.slot-label;
+                color: is-selected ? Theme.accent : Theme.text-muted;
+                font-size: Theme.font-xs;
+                font-weight: 600;
+                vertical-alignment: top;
+            }
+        }
+
+        // Middle: title + concise role label.
+        VerticalLayout {
+            spacing: 2px;
+
+            Text {
+                text: entry.name;
+                color: Theme.text;
+                font-size: compact ? 16px : Theme.font-lg;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            Text {
+                text: entry.subtitle;
+                color: Theme.text-muted;
+                font-size: Theme.font-sm;
+                overflow: elide;
+            }
+        }
+
+        // Bottom: honest runtime availability state (never claims uninstalled modules are ready).
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 1px;
+                background: entry.is-available
+                    ? Theme.accent
+                    : (entry.is-optional ? Theme.text-muted : Theme.warning);
+            }
+
+            Text {
+                text: entry.availability-label;
+                color: entry.is-available
+                    ? Theme.accent
+                    : (entry.is-optional ? Theme.text-muted : Theme.warning);
+                font-size: Theme.font-xs;
+                font-weight: 600;
+                overflow: elide;
+            }
+        }
+    }
+}

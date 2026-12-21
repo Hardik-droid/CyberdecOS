@@ -1,0 +1,44 @@
+[Unit]
+Description=CyberDeck OS Telemetry Daemon
+After=local-fs.target
+ConditionPathExists=/proc/stat
+ConditionPathExists=/proc/meminfo
+
+[Service]
+Type=simple
+# Dedicated unprivileged system account created by the Debian package postinst.
+# Session users requiring read access should be added to the cyberdeck group.
+User=cyberdeck
+Group=cyberdeck
+RuntimeDirectory=cyberdeck
+RuntimeDirectoryMode=0750
+UMask=0117
+ExecStart=/usr/bin/cyberdeckd --socket /run/cyberdeck/control.sock
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=5s
+
+# Process and filesystem hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

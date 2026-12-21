@@ -1,0 +1,279 @@
+// Lower activity and telemetry detail panel.
+// Asymmetric 60/40 horizontal split distinguishes operational status from the launcher grid above.
+// Displays only real session events and real/unknown daemon data (zero fabricated telemetry or logs).
+
+import { Theme, AppEntryData, NetworkEntryData } from "theme.slint";
+
+export component DetailPanel inherits Rectangle {
+    in property <AppEntryData> selected-app;
+    in property <string> activity-line-0: "No session events recorded yet.";
+    in property <string> activity-line-1: "";
+    in property <string> activity-line-2: "";
+    in property <string> conn-label: "LOADING";
+    in property <bool> conn-live: false;
+    in property <bool> conn-warning: false;
+    in property <string> conn-detail: "Waiting for first daemon telemetry poll.";
+    in property <string> ipc-endpoint: "Unavailable";
+    in property <string> sample-info: "Sample: none received";
+    in property <string> warning-info: "";
+    in property <string> temp-compact-info: "Unknown";
+    in property <[NetworkEntryData]> networks;
+    in property <bool> compact: false;
+    in property <bool> launch-focused: false;
+    in property <bool> exit-focused: false;
+
+    callback launch-selected();
+    callback exit-requested();
+
+    height: compact ? 168px : 186px;
+    background: Theme.surface;
+
+    // Top structural hairline.
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        width: parent.width;
+        background: Theme.border;
+    }
+
+    HorizontalLayout {
+        padding: compact ? Theme.space-md : Theme.space-lg;
+        spacing: compact ? Theme.space-md : Theme.space-xl;
+
+        // Left pane (~60%): Selected destination policy, action buttons, and real session events.
+        VerticalLayout {
+            horizontal-stretch: 6;
+            spacing: Theme.space-sm;
+
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: Theme.space-md;
+
+                VerticalLayout {
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+
+                    Text {
+                        text: selected-app.name;
+                        color: Theme.text;
+                        font-size: Theme.font-title;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: selected-app.command-summary;
+                        color: Theme.text-muted;
+                        font-size: Theme.font-xs;
+                        overflow: elide;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.space-sm;
+
+                    Rectangle {
+                        min-width: 96px;
+                        height: Theme.touch-min;
+                        border-radius: Theme.radius-control;
+                        border-width: launch-focused ? 2px : 1px;
+                        border-color: launch-focused
+                            ? Theme.accent
+                            : (selected-app.is-available ? Theme.accent : Theme.border-control);
+                        background: launch-touch.pressed
+                            ? Theme.surface-active
+                            : (selected-app.is-available ? Theme.accent : Theme.bg);
+
+                        accessible-role: button;
+                        accessible-label: "Launch " + selected-app.name;
+
+                        Text {
+                            text: selected-app.is-available ? "Launch" : "Inspect";
+                            color: selected-app.is-available ? Theme.text-on-accent : Theme.text;
+                            font-size: Theme.font-sm;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        launch-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                launch-selected();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        min-width: 112px;
+                        height: Theme.touch-min;
+                        border-radius: Theme.radius-control;
+                        border-width: exit-focused ? 2px : 1px;
+                        border-color: exit-focused ? Theme.warning : Theme.border-control;
+                        background: exit-touch.pressed
+                            ? Theme.surface-active
+                            : (exit-touch.has-hover || exit-focused ? Theme.surface-raised : Theme.bg);
+
+                        accessible-role: button;
+                        accessible-label: "Exit shell to local terminal";
+
+                        Text {
+                            text: "Exit Shell";
+                            color: exit-focused ? Theme.warning : Theme.text;
+                            font-size: Theme.font-sm;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        exit-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                exit-requested();
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: selected-app.status-detail;
+                color: selected-app.is-available ? Theme.text : Theme.warning;
+                font-size: Theme.font-sm;
+                overflow: elide;
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+
+            VerticalLayout {
+                spacing: 3px;
+
+                Text {
+                    text: "Activity";
+                    color: Theme.text-muted;
+                    font-size: 10px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: activity-line-0;
+                    color: Theme.text;
+                    font-size: Theme.font-xs;
+                    overflow: elide;
+                }
+
+                if activity-line-1 != "": Text {
+                    text: activity-line-1;
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xs;
+                    overflow: elide;
+                }
+
+                if activity-line-2 != "": Text {
+                    text: activity-line-2;
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xs;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // Vertical structural divider between panes.
+        Rectangle {
+            width: 1px;
+            background: Theme.border;
+        }
+
+        // Right pane (~40%): Honest daemon connection state, socket endpoint, and network list.
+        VerticalLayout {
+            horizontal-stretch: 4;
+            spacing: 5px;
+
+            HorizontalLayout {
+                alignment: space-between;
+
+                Text {
+                    text: "Telemetry Daemon";
+                    color: Theme.text-muted;
+                    font-size: 10px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    text: conn-label;
+                    color: conn-live ? Theme.accent : (conn-warning ? Theme.warning : Theme.text-muted);
+                    font-size: 10px;
+                    font-weight: 700;
+                }
+            }
+
+            Text {
+                text: conn-detail;
+                color: Theme.text;
+                font-size: Theme.font-xs;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: ipc-endpoint;
+                color: Theme.text-muted;
+                font-size: Theme.font-xs;
+                overflow: elide;
+            }
+
+            Text {
+                text: compact ? (sample-info + "  |  TEMP: " + temp-compact-info) : sample-info;
+                color: Theme.text-muted;
+                font-size: Theme.font-xs;
+                overflow: elide;
+            }
+
+            if warning-info != "": Text {
+                text: warning-info;
+                color: Theme.warning;
+                font-size: Theme.font-xs;
+                overflow: elide;
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+
+            Text {
+                text: "Network";
+                color: Theme.text-muted;
+                font-size: 10px;
+                font-weight: 700;
+            }
+
+            if networks.length == 0: Text {
+                text: "No interfaces reported.";
+                color: Theme.text-muted;
+                font-size: Theme.font-xs;
+            }
+
+            for iface in networks: HorizontalLayout {
+                alignment: space-between;
+                spacing: Theme.space-sm;
+
+                Text {
+                    text: iface.name + " (" + iface.state-label + ")";
+                    color: Theme.text;
+                    font-size: Theme.font-xs;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: iface.traffic-summary;
+                    color: Theme.text-muted;
+                    font-size: Theme.font-xs;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}

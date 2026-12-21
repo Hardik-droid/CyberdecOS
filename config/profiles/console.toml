@@ -1,0 +1,140 @@
+# CyberDeck OS — Minimal Console Profile
+# Package versions and installed sizes are intentionally unset until Phase 01 (source lock)
+# and Phase 02/09 (real Debian 13 trixie rootfs build and measurement).
+
+schema_version = 1
+profile_id = "console"
+display_name = "CyberDeck Console (Minimal Base)"
+description = "Minimal Debian 13 (trixie) console-only base with systemd, D-Bus, udev, glibc, APT/dpkg, and GNU core utilities. Strictly excludes desktop suites and all optional modules."
+layer = "base"
+extends = []
+optional = false
+includes_optional_modules = false
+excluded_module_groups = ["gaming", "security", "dev", "home-lab"]
+
+distribution = "debian"
+release = "13"
+suite = "trixie"
+supported_targets = ["virtual-x86_64", "tablet-tbx304l"]
+supported_debian_arches = ["amd64", "arm64"]
+
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+size_measurement_status = "NOT_MEASURED"
+verification_status = "NOT_STARTED"
+
+[optimization_goals]
+# Goals from CYBERDECK_PLAYBOOK.md Phase 09 — NOT measured benchmarks or pass thresholds.
+idle_ram_goal_mb = 200
+measured = false
+status = "GOAL_NOT_MEASURED"
+
+[safety]
+allow_flash = false
+requires_authorization = true
+allow_default_shared_password = false
+allow_unauthenticated_network_services = false
+allow_optional_packages = false
+
+[[packages]]
+name = "systemd-sysv"
+group = "init"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Provides /sbin/init symlink to systemd as PID 1."
+
+[[packages]]
+name = "udev"
+group = "devices"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Device event manager."
+
+[[packages]]
+name = "dbus"
+group = "ipc"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "System message bus."
+
+[[packages]]
+name = "linux-image-amd64"
+group = "kernel"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64"]
+architectures = ["amd64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Generic Debian kernel metapackage for virtual-x86_64 only; never use on tablet-tbx304l."
+
+[[packages]]
+name = "initramfs-tools"
+group = "boot"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64"]
+architectures = ["amd64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Generates matching initramfs for virtual-x86_64 direct kernel boot."
+
+[[packages]]
+name = "libc6"
+group = "runtime"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "GNU C Library (glibc)."
+
+[[packages]]
+name = "apt"
+group = "packaging"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Signed APT package manager."
+
+[[packages]]
+name = "dpkg"
+group = "packaging"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Debian package tool backend."
+
+[[packages]]
+name = "coreutils"
+group = "userspace"
+required = true
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "GNU core utilities."
+
+[[project_components]]
+name = "cyberdeck-daemon"
+build_phase = "04"
+required = false
+packaging_status = "NOT_STARTED"
+notes = "Workspace Rust telemetry daemon; layered after Phase 04 .deb packaging verification."
+
+[[project_components]]
+name = "cyberdeck-ctl"
+build_phase = "04"
+required = false
+packaging_status = "NOT_STARTED"
+notes = "Workspace Rust CLI client for cyberdeck-daemon; layered after Phase 04 .deb packaging."

@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cyberdeck-os.local/schemas/settings-v1.json",
+  "title": "CyberDeck OS Settings (v1)",
+  "description": "Versioned user settings schema. Rejects hardcoded /home/<user> paths, credentials, raw network addresses/MACs, and shell-string launching.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "paths",
+    "display",
+    "telemetry",
+    "launcher",
+    "power",
+    "network",
+    "logging"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "paths": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "use_xdg_user_dirs",
+        "apps_system_dir",
+        "apps_user_subdir",
+        "projects_subdir",
+        "games_subdir",
+        "captures_subdir"
+      ],
+      "properties": {
+        "use_xdg_user_dirs": { "type": "boolean" },
+        "apps_system_dir": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*$",
+          "description": "Root-owned system app descriptor directory. Must not be inside /home/."
+        },
+        "apps_user_subdir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative POSIX subpath under the active user's home directory."
+        },
+        "projects_subdir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative POSIX subpath under the active user's home directory."
+        },
+        "games_subdir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative POSIX subpath under the active user's home directory."
+        },
+        "captures_subdir": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative POSIX subpath under the active user's home directory."
+        }
+      }
+    },
+    "display": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scale_percent",
+        "brightness_percent",
+        "screen_timeout_seconds",
+        "reduced_motion"
+      ],
+      "properties": {
+        "scale_percent": { "type": "integer", "minimum": 50, "maximum": 300 },
+        "brightness_percent": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "screen_timeout_seconds": { "type": "integer", "minimum": 0, "maximum": 86400 },
+        "reduced_motion": { "type": "boolean" }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "poll_interval_ms",
+        "hidden_poll_interval_ms",
+        "socket_path",
+        "request_timeout_ms"
+      ],
+      "properties": {
+        "poll_interval_ms": { "type": "integer", "minimum": 500, "maximum": 60000 },
+        "hidden_poll_interval_ms": { "type": "integer", "minimum": 1000, "maximum": 300000 },
+        "socket_path": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*$"
+        },
+        "request_timeout_ms": { "type": "integer", "minimum": 100, "maximum": 30000 }
+      }
+    },
+    "launcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enable_user_app_descriptors",
+        "verify_exec_exists",
+        "allow_shell_strings",
+        "max_restart_attempts",
+        "restart_backoff_ms"
+      ],
+      "properties": {
+        "enable_user_app_descriptors": { "type": "boolean" },
+        "verify_exec_exists": { "type": "boolean" },
+        "allow_shell_strings": { "type": "boolean", "const": false },
+        "max_restart_attempts": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "restart_backoff_ms": { "type": "integer", "minimum": 100, "maximum": 60000 }
+      }
+    },
+    "power": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "require_confirmation",
+        "allow_suspend",
+        "allow_reboot",
+        "allow_poweroff",
+        "idle_action"
+      ],
+      "properties": {
+        "provider": { "type": "string", "enum": ["systemd-logind", "none"] },
+        "require_confirmation": { "type": "boolean" },
+        "allow_suspend": { "type": "boolean" },
+        "allow_reboot": { "type": "boolean" },
+        "allow_poweroff": { "type": "boolean" },
+        "idle_action": { "type": "string", "enum": ["none", "suspend"] }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "wifi_enabled_by_default",
+        "show_unavailable_adapters"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": ["auto", "network-manager", "systemd-networkd", "iwd", "none"]
+        },
+        "wifi_enabled_by_default": { "type": "boolean" },
+        "show_unavailable_adapters": { "type": "boolean" }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "max_log_size_kib", "max_log_files"],
+      "properties": {
+        "level": { "type": "string", "enum": ["error", "warn", "info", "debug"] },
+        "max_log_size_kib": { "type": "integer", "minimum": 64, "maximum": 65536 },
+        "max_log_files": { "type": "integer", "minimum": 1, "maximum": 20 }
+      }
+    }
+  }
+}

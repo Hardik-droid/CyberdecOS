@@ -1,0 +1,72 @@
+# Standalone package workspace so crates/shell does not inherit or mutate the root Cargo.toml
+# during Phase 05 parallel development. Once Phase 04 + 05 integrate after VM checks, remove
+# this [workspace] table, add "crates/shell" to the root workspace members, and replace the
+# local DTO mirror in src/protocol.rs with `cyberdeck-protocol = { path = "../protocol" }`.
+[workspace]
+
+[package]
+name = "cyberdeck-shell"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95.0"
+# Slint is dual-licensed: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0.
+# Because no commercial Slint license is present in this repository, this crate
+# uses the open-source GPL-3.0-only option. Confirm license compatibility with
+# the repository root LICENSE before distributing binaries.
+license = "GPL-3.0-only"
+description = "CyberDeck OS native Rust + Slint shell (Wayland/Cage client, software renderer)"
+publish = false
+
+[lib]
+name = "cyberdeck_shell"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cyberdeck-shell"
+path = "src/main.rs"
+
+[dependencies]
+# Pinned exact verified crates.io versions (checked 2026-12-21):
+# - slint 1.19.0 (MSRV 1.95.0, GPL-3.0-only OR Royalty-free/Commercial)
+# - serde 1.0.230
+# - serde_json 1.0.157
+# Software renderer is enabled explicitly to avoid GPU driver requirements
+# on both QEMU virtual-x86_64 and early tablet bring-up.
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+slint = { version = "=1.19.0", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "renderer-software",
+] }
+
+# Linux target: Wayland-only winit backend (omits X11 libraries for minimal Debian 13 trixie).
+# Runtime hint on Cage: SLINT_BACKEND=winit-software
+[target.'cfg(target_os = "linux")'.dependencies]
+slint = { version = "=1.19.0", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit-wayland",
+    "renderer-software",
+] }
+
+# Non-Linux dev host (Windows 11 / macOS): allow `cargo check` and host preview builds
+# with winit + software renderer without pulling Linux Wayland libraries.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+slint = { version = "=1.19.0", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-software",
+] }
+
+[build-dependencies]
+slint-build = "=1.19.0"
+
+[lints.rust]
+# Hand-written library modules use #![forbid(unsafe_code)] in src/lib.rs.
+# Binary crate uses "deny" so slint_build's generated #[allow(unsafe_code)] glue compiles.
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"

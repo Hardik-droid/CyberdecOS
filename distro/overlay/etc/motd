@@ -1,0 +1,3 @@
+CyberDeck OS Virtual Edition — minimal Debian 13 (trixie) console baseline.
+No default password or autologin is configured.
+This virtual-x86_64 image is for QEMU testing only, never for TB-X304L hardware.

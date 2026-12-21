@@ -1,0 +1,46 @@
+#!/usr/bin/make -f
+# DRAFT ONLY - UNTESTED_ON_LINUX.
+# Separate builds are required for Debian amd64 (virtual-x86_64) and arm64 (tablet-tbx304l).
+# Ensure this file has mode 0755 on Linux before running dpkg-buildpackage.
+
+export DH_VERBOSE = 1
+
+DEB_BUILD_ARCH ?= $(shell dpkg-architecture -qDEB_BUILD_ARCH)
+DEB_HOST_ARCH  ?= $(shell dpkg-architecture -qDEB_HOST_ARCH)
+
+ifeq ($(DEB_HOST_ARCH),amd64)
+  RUST_TARGET := x86_64-unknown-linux-gnu
+else ifeq ($(DEB_HOST_ARCH),arm64)
+  RUST_TARGET := aarch64-unknown-linux-gnu
+else
+  $(error Unsupported DEB_HOST_ARCH '$(DEB_HOST_ARCH)'; expected amd64 or arm64)
+endif
+
+PKG_ROOT := debian/cyberdeck-telemetry
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	cargo build --release --locked --offline \
+		--bin cyberdeckd --bin cyberdeckctl \
+		--target $(RUST_TARGET)
+
+override_dh_auto_test:
+ifeq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
+	cargo test --workspace --locked --offline --target $(RUST_TARGET)
+else
+	@echo "SKIP: target tests require $(DEB_HOST_ARCH) runtime (build host is $(DEB_BUILD_ARCH))"
+endif
+
+override_dh_auto_install:
+	install -D -m 0755 target/$(RUST_TARGET)/release/cyberdeckd \
+		$(PKG_ROOT)/usr/bin/cyberdeckd
+	install -D -m 0755 target/$(RUST_TARGET)/release/cyberdeckctl \
+		$(PKG_ROOT)/usr/bin/cyberdeckctl
+	install -D -m 0644 distro/packages/cyberdeck-daemon.service \
+		$(PKG_ROOT)/usr/lib/systemd/system/cyberdeck-daemon.service
+
+override_dh_auto_clean:
+	# Clean target outputs only inside an isolated staging checkout.
+	dh_auto_clean

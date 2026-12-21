@@ -1,0 +1,308 @@
+{
+  "schema_version": 1,
+  "project": "cyberdeck-os",
+  "active_phase": "00",
+  "phases": {
+    "00": {
+      "title": "Repository, host doctor, guardrails",
+      "status": "PASS",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "changed_paths": [
+        ".gitattributes",
+        ".gitignore",
+        "AGENTS.md",
+        "README.md",
+        "STATE.json",
+        "config/targets/tablet-tbx304l.toml",
+        "config/targets/virtual-x86_64.toml",
+        "cyberdeck.ps1",
+        "docs/phase-reports/phase-00.md",
+        "scripts/windows/Doctor.ps1",
+        "scripts/windows/Validate-Project.ps1",
+        "scripts/windows/validate_configs.py"
+      ],
+      "tests": [
+        {
+          "name": "powershell-ast-syntax",
+          "command": "Parser::ParseFile on cyberdeck.ps1, scripts/windows/Doctor.ps1, scripts/windows/Validate-Project.ps1",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:26:01Z",
+          "log_path": "work/phase00-logs/ps-ast-check.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "python-py-compile",
+          "command": "py -3 -m py_compile scripts/windows/validate_configs.py",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:26:02Z",
+          "log_path": "work/phase00-logs/py-compile.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "cyberdeck-doctor",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 doctor",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:26:09Z",
+          "log_path": "work/phase00-logs/doctor-readable.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "cyberdeck-doctor-json-spaces",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 doctor -Json -OutputPath \"work\\space test dir\\doctor report.json\"",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:26:15Z",
+          "log_path": "work/phase00-logs/doctor-json-spaces.json",
+          "result": "PASS"
+        },
+        {
+          "name": "cyberdeck-doctor-require-missing",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 doctor -Require git,qemu-system-x86_64",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 2,
+          "expected_exit_code": 2,
+          "timestamp": "2026-12-21T01:26:20Z",
+          "log_path": "work/phase00-logs/doctor-require-missing.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "cyberdeck-status",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 status",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:26:21Z",
+          "log_path": "work/phase00-logs/status-readable.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "state-json-convertfrom-json",
+          "command": "Get-Content .\\STATE.json -Raw | ConvertFrom-Json",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:26:21Z",
+          "log_path": "work/phase00-logs/state-convertfrom-json.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "cyberdeck-help",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 help",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:26:21Z",
+          "log_path": "work/phase00-logs/help.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "cyberdeck-bogus-subcommand",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 bogus",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 2,
+          "expected_exit_code": 2,
+          "timestamp": "2026-12-21T01:26:22Z",
+          "log_path": "work/phase00-logs/invalid-subcommand-bogus.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "cyberdeck-unimplemented-build",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 build",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 2,
+          "expected_exit_code": 2,
+          "timestamp": "2026-12-21T01:26:23Z",
+          "log_path": "work/phase00-logs/unimplemented-subcommand-build.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "negative-swapped-architecture",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 status -RepoRoot \"<temp>/swapped-arch\"",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 1,
+          "expected_exit_code": 1,
+          "timestamp": "2026-12-21T01:26:24Z",
+          "log_path": "work/phase00-logs/neg-swapped-arch.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "negative-allow-flash-true",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 status -RepoRoot \"<temp>/allow-flash\"",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 1,
+          "expected_exit_code": 1,
+          "timestamp": "2026-12-21T01:26:25Z",
+          "log_path": "work/phase00-logs/neg-allow-flash.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "negative-placeholder-version",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 status -RepoRoot \"<temp>/placeholder-version\"",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 1,
+          "expected_exit_code": 1,
+          "timestamp": "2026-12-21T01:26:26Z",
+          "log_path": "work/phase00-logs/neg-placeholder-version.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "positive-spaces-in-path-status",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 status -RepoRoot \"<temp>/space fixture dir\"",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:26:27Z",
+          "log_path": "work/phase00-logs/pos-spaces-status.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "wave2-python-py-compile",
+          "command": "py -3 -m py_compile scripts/windows/validate_configs.py",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:52:24Z",
+          "log_path": "work/phase00-logs/wave2-py-compile.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "wave2-negative-bad-test-result",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 status -RepoRoot \"<temp>/bad-result\"",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 1,
+          "expected_exit_code": 1,
+          "timestamp": "2026-12-21T01:52:24Z",
+          "log_path": "work/phase00-logs/wave2-neg-bad-test-result.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "wave2-negative-traversal-log-path",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 status -RepoRoot \"<temp>/traversal-log-path\"",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 1,
+          "expected_exit_code": 1,
+          "timestamp": "2026-12-21T01:52:26Z",
+          "log_path": "work/phase00-logs/wave2-neg-traversal-log-path.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "wave2-negative-abs-log-path",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 status -RepoRoot \"<temp>/abs-log-path\"",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 1,
+          "expected_exit_code": 1,
+          "timestamp": "2026-12-21T01:52:27Z",
+          "log_path": "work/phase00-logs/wave2-neg-abs-log-path.txt",
+          "result": "PASS"
+        },
+        {
+          "name": "wave2-positive-null-log-path",
+          "command": "powershell -NoProfile -File .\\cyberdeck.ps1 status -RepoRoot \"<temp>/null-log-path\"",
+          "environment": "Windows 11 Home Single Language 10.0.26300 (64-bit), Windows PowerShell 5.1.26100.10248, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T01:52:28Z",
+          "log_path": "work/phase00-logs/wave2-pos-null-log-path.txt",
+          "result": "PASS"
+        }
+      ],
+      "report_path": "docs/phase-reports/phase-00.md"
+    },
+    "01": {
+      "title": "Source lock, build backend, and CI",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-01.md",
+      "blocker_summary": "Offline files approved; remote Linux runner (CYBERDECK_BUILDER_READY), gh/SSH builder auth, GPG-verified Debian 13 trixie amd64 lock hashes, and pinned GitHub Actions SHAs remain blocked."
+    },
+    "02": {
+      "title": "Real virtual Linux root filesystem",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-02.md",
+      "blocker_summary": "Offline scripts, templates, and verifier unit tests approved; real rootfs build is blocked pending verified Phase 01 sources.lock.json and an authorized native Linux builder (mmdebstrap/debootstrap, mke2fs, e2fsck, file)."
+    },
+    "03": {
+      "title": "QEMU boot, automated serial smoke test",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-03.md",
+      "blocker_summary": "Offline smoke harness, launcher, and 29 unit tests approved; real QEMU boot is blocked pending Phase 02 virtual-x86_64 artifacts and qemu-system-x86_64 installation."
+    },
+    "04": {
+      "title": "Rust core and real telemetry",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-04.md",
+      "blocker_summary": "Windows host compile, lint, and 22 unit tests approved; Linux socket tests, ELF/glibc inspection, .deb packaging, systemd-analyze verify, and live VM telemetry gate are blocked pending a Linux builder and Phase 03 VM."
+    },
+    "05": {
+      "title": "Virtual desktop and real native GUI",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-05.md",
+      "blocker_summary": "Standalone Slint shell host build, 7 unit tests, and WCAG AA contrast checks approved; Linux Wayland/Cage/PipeWire/QEMU GUI runtime, focus return, screenshot inspection, and RSS measurement are blocked pending Phase 04 Linux VM."
+    },
+    "06": {
+      "title": "Application manager, settings, terminal and files",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-06.md",
+      "blocker_summary": "Offline schemas, validator, fixtures, and 27 unit tests approved; live VM app launch, file manager, systemd-logind power, and D-Bus network checks are blocked pending Phase 05 VM."
+    },
+    "07": {
+      "title": "Gaming module",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-07.md",
+      "blocker_summary": "Optional profile and spec approved; package locking, VM runtime, emulator/core verification, legal test media, controller testing, and streaming client integration are blocked pending Phases 01 and 06."
+    },
+    "08": {
+      "title": "Security, developer, and home lab modules",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-08.md",
+      "blocker_summary": "Optional profiles and specs approved; package locking, VM loopback/offline pcap, compile/glibc ABI checks, Wi-Fi monitor-mode/injection, and authorized home-lab SSH/Docker checks remain blocked or untested."
+    },
+    "10": {
+      "title": "Read-only TB-X304L hardware discovery",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-10.md",
+      "blocker_summary": "Offline collector, sanitizer, and synthetic tests approved; live read-only discovery is blocked pending physical TB-X304L connection and explicit user approval."
+    },
+    "11": {
+      "title": "Upstream port research and boot chain",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T01:52:28Z",
+      "report_path": "docs/phase-reports/phase-11.md",
+      "blocker_summary": "Offline research docs and unverified hardware manifest approved; live upstream commit/license pins, stock boot.img header metadata, twrp.img provenance, and partition layout remain blocked pending Phase 10 evidence."
+    }
+  },
+  "targets": {
+    "virtual-x86_64": {
+      "build": "NOT_STARTED",
+      "boot": "NOT_STARTED",
+      "gui": "NOT_STARTED"
+    },
+    "tablet-tbx304l": {
+      "build": "NOT_STARTED",
+      "boot": "NOT_STARTED",
+      "gui": "NOT_STARTED"
+    }
+  },
+  "blockers": [
+    "No authorized Linux builder or GitHub Actions runner configured (gh missing, no SSH builder alias) to verify CYBERDECK_BUILDER_READY, run shellcheck, build Linux artifacts/packages, or run Linux-only tests.",
+    "config/sources.lock.json remains UNVERIFIED (no live GPG verification via debian-archive-keyring, no pinned Debian 13 trixie amd64 package hashes, arm64 unresolved, GitHub Actions SHAs unverified unless resolved live).",
+    "qemu-system-x86_64 is not installed on the Windows host, blocking local QEMU boot/smoke tests once Phase 02 artifacts exist.",
+    "Physical Lenovo TB-X304L is not connected/authorized for Phase 10 read-only discovery, blocking Phase 11 hardware-specific verification."
+  ],
+  "last_verified_commit": null
+}

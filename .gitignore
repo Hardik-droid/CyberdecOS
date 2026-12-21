@@ -1,0 +1,55 @@
+# Generated / downloaded OS artifacts and temporary build outputs
+/artifacts/
+/work/
+/diagnostics/
+/recovery/
+/target/
+**/target/
+
+# Secrets, credentials, and private keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+id_ecdsa
+*.ppk
+known_hosts
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Large disk, firmware, and OS image files
+*.img
+*.ext4
+*.qcow2
+*.iso
+*.raw
+*.vdi
+*.vmdk
+*.vhdx
+*.tar.gz
+*.tar.xz
+*.tar.zst
+*.bin
+*.zip
+
+# Local editor and OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/

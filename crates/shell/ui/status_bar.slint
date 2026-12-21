@@ -1,0 +1,205 @@
+// Slim top status bar showing shell identity, real IPC state, aligned live/unknown metrics,
+// and an explicit Retry/Refresh control (>= 44px touch target).
+
+import { Theme } from "theme.slint";
+
+component MetricCell inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> is-unknown: true;
+
+    spacing: 1px;
+    alignment: center;
+    padding-left: 8px;
+    padding-right: 8px;
+
+    Text {
+        text: label;
+        color: Theme.text-muted;
+        font-size: 10px;
+        font-weight: 600;
+        horizontal-alignment: left;
+    }
+
+    Text {
+        text: value;
+        color: is-unknown ? Theme.text-muted : Theme.text;
+        font-size: Theme.font-sm;
+        font-weight: 600;
+        horizontal-alignment: left;
+    }
+}
+
+export component StatusBar inherits Rectangle {
+    in property <string> conn-label: "LOADING";
+    in property <bool> conn-live: false;
+    in property <bool> conn-warning: false;
+    in property <string> cpu-text: "Unknown";
+    in property <bool> cpu-known: false;
+    in property <string> mem-text: "Unknown";
+    in property <bool> mem-known: false;
+    in property <string> bat-text: "Unknown";
+    in property <bool> bat-known: false;
+    in property <string> temp-text: "Unknown";
+    in property <bool> temp-known: false;
+    in property <string> uptime-text: "Unknown";
+    in property <bool> uptime-known: false;
+    in property <bool> compact: false;
+    in property <bool> retry-focused: false;
+
+    callback retry-requested();
+
+    height: 48px;
+    background: Theme.surface;
+
+    // Single bottom structural hairline separating header band from launcher canvas.
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        width: parent.width;
+        background: Theme.border;
+    }
+
+    HorizontalLayout {
+        padding-left: compact ? Theme.space-md : Theme.space-lg;
+        padding-right: Theme.space-xs;
+        spacing: compact ? Theme.space-sm : Theme.space-md;
+        alignment: space-between;
+
+        // Left: identity mark + honest connection state indicator (flat square, no glow/pulse).
+        HorizontalLayout {
+            spacing: Theme.space-md;
+            alignment: start;
+
+            Text {
+                text: "CYBERDECK";
+                color: Theme.text;
+                font-size: Theme.font-title;
+                font-weight: 700;
+                letter-spacing: 0.8px;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                width: 1px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.border-strong;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 1px;
+                    background: conn-live ? Theme.accent : (conn-warning ? Theme.warning : Theme.text-muted);
+                }
+
+                Text {
+                    text: conn-label;
+                    color: conn-live ? Theme.accent : (conn-warning ? Theme.warning : Theme.text-muted);
+                    font-size: Theme.font-xs;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Right: real/unknown hardware telemetry + explicit Retry button.
+        HorizontalLayout {
+            spacing: compact ? 2px : Theme.space-xs;
+            alignment: end;
+
+            MetricCell {
+                label: "CPU";
+                value: cpu-text;
+                is-unknown: !cpu-known;
+            }
+
+            Rectangle {
+                width: 1px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.border;
+            }
+
+            MetricCell {
+                label: "RAM";
+                value: mem-text;
+                is-unknown: !mem-known;
+            }
+
+            Rectangle {
+                width: 1px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.border;
+            }
+
+            MetricCell {
+                label: "BAT";
+                value: bat-text;
+                is-unknown: !bat-known;
+            }
+
+            if !compact: Rectangle {
+                width: 1px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.border;
+            }
+
+            if !compact: MetricCell {
+                label: "TEMP";
+                value: temp-text;
+                is-unknown: !temp-known;
+            }
+
+            Rectangle {
+                width: 1px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.border;
+            }
+
+            MetricCell {
+                label: "UP";
+                value: uptime-text;
+                is-unknown: !uptime-known;
+            }
+
+            Rectangle {
+                width: 80px;
+                height: Theme.touch-min;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.radius-control;
+                border-width: retry-focused ? 2px : 1px;
+                border-color: retry-focused ? Theme.accent : Theme.border-control;
+                background: retry-touch.pressed ? Theme.surface-active : (retry-touch.has-hover || retry-focused ? Theme.surface-raised : Theme.bg);
+
+                accessible-role: button;
+                accessible-label: "Retry telemetry connection";
+
+                Text {
+                    text: "Retry";
+                    color: retry-focused ? Theme.accent : Theme.text;
+                    font-size: Theme.font-sm;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                retry-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        retry-requested();
+                    }
+                }
+            }
+        }
+    }
+}

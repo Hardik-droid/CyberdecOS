@@ -1,0 +1,5 @@
+# CyberDeck OS virtual-x86_64 QEMU direct-boot filesystem table.
+# WARNING: For whole-disk raw ext4 QEMU virtio rootfs (/dev/vda) ONLY.
+# Never reuse this fstab on tablet-tbx304l or any physical device.
+/dev/vda / ext4 errors=remount-ro 0 1
+tmpfs /tmp tmpfs defaults,nosuid,nodev,size=256m 0 0

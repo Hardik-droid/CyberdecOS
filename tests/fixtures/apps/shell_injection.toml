@@ -1,0 +1,9 @@
+# Synthetic NEGATIVE fixture: forbidden shell-string command field.
+schema_version = 1
+id = "bad-shell"
+name = "Shell Injection Attempt"
+command = "/bin/sh -c 'echo injected; id'"
+exec_path = "/usr/bin/env"
+args = []
+categories = ["utility"]
+architectures = ["x86_64"]

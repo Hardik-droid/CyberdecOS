@@ -1,0 +1,5 @@
+# Ensure QEMU virtio root storage and ext4 support are included in initramfs
+# when compiled as loadable modules (=m) rather than built-ins (=y).
+virtio_pci
+virtio_blk
+ext4

@@ -1,0 +1,88 @@
+# CyberDeck OS — Optional Home Lab Client Profile (Phase 08C)
+# Excluded from console and desktop base profiles.
+# Strict OpenSSH known_hosts and key-agent only. NEVER stores raw passwords.
+# Docker socket access is privileged and MUST NOT be granted automatically.
+
+schema_version = 1
+profile_id = "home-lab"
+display_name = "CyberDeck Home Lab Client (Optional)"
+description = "Optional read-only home-lab monitoring and native OpenSSH client using explicit host records, strict host-key verification, key-agent auth, and bounded timeouts."
+layer = "optional-module"
+module_group = "home-lab"
+extends = ["desktop"]
+optional = true
+includes_optional_modules = false
+
+distribution = "debian"
+release = "13"
+suite = "trixie"
+supported_targets = ["virtual-x86_64", "tablet-tbx304l"]
+supported_debian_arches = ["amd64", "arm64"]
+
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+size_measurement_status = "NOT_MEASURED"
+verification_status = "NOT_STARTED"
+
+[safety]
+allow_flash = false
+requires_authorization = true
+require_explicit_host_records = true
+require_strict_host_key_checking = true
+allow_raw_passwords = false
+allow_disable_host_key_checking = false
+allow_auto_discovery = false
+allow_docker_socket_auto_grant = false
+allow_web_arbitrary_command_api = false
+allow_privileged_remote_changes = false
+require_bounded_command_timeouts = true
+read_only_status_commands_only = true
+
+[[packages]]
+name = "openssh-client"
+group = "ssh"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Native OpenSSH client using explicit host records, known_hosts, and ssh-agent."
+
+[[packages]]
+name = "curl"
+group = "metrics-client"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional read-only HTTP(S) query tool for documented metrics endpoints with strict timeouts."
+
+[[packages]]
+name = "jq"
+group = "parsing"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional bounded JSON parser for read-only status outputs."
+
+[[packages]]
+name = "python3"
+group = "parsing"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional runtime for structured read-only status parsing helpers."
+
+[[packages]]
+name = "docker-cli"
+group = "optional-containers"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional CLI-only candidate for authorized read-only status checks; verify trixie package name. Docker socket access is root-equivalent/privileged and is NEVER auto-granted."

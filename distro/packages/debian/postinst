@@ -1,0 +1,74 @@
+#!/bin/sh
+# DRAFT ONLY - UNTESTED_ON_LINUX.
+# Creates the unprivileged cyberdeck system group/user with no login shell and
+# no password. Authorized session users must be added to group 'cyberdeck'
+# explicitly by the image builder or system administrator.
+set -eu
+
+ACTION="${1:-}"
+SERVICE_USER="cyberdeck"
+SERVICE_GROUP="cyberdeck"
+NOLOGIN_SHELL="/usr/sbin/nologin"
+
+ensure_service_account() {
+    if ! command -v getent >/dev/null 2>&1; then
+        echo "cyberdeck-telemetry postinst: getent is required" >&2
+        exit 1
+    fi
+
+    if ! getent group "${SERVICE_GROUP}" >/dev/null 2>&1; then
+        if command -v addgroup >/dev/null 2>&1; then
+            addgroup --system --quiet "${SERVICE_GROUP}"
+        elif command -v groupadd >/dev/null 2>&1; then
+            groupadd --system "${SERVICE_GROUP}"
+        else
+            echo "cyberdeck-telemetry postinst: neither addgroup nor groupadd found" >&2
+            exit 1
+        fi
+    fi
+
+    if ! getent passwd "${SERVICE_USER}" >/dev/null 2>&1; then
+        if [ ! -x "${NOLOGIN_SHELL}" ]; then
+            NOLOGIN_SHELL="/bin/false"
+        fi
+        if command -v adduser >/dev/null 2>&1; then
+            adduser --system --quiet \
+                --ingroup "${SERVICE_GROUP}" \
+                --no-create-home \
+                --home /nonexistent \
+                --shell "${NOLOGIN_SHELL}" \
+                --disabled-login \
+                "${SERVICE_USER}"
+        elif command -v useradd >/dev/null 2>&1; then
+            useradd --system \
+                --gid "${SERVICE_GROUP}" \
+                --no-create-home \
+                --home-dir /nonexistent \
+                --shell "${NOLOGIN_SHELL}" \
+                "${SERVICE_USER}"
+        else
+            echo "cyberdeck-telemetry postinst: neither adduser nor useradd found" >&2
+            exit 1
+        fi
+    fi
+}
+
+case "${ACTION}" in
+    configure)
+        ensure_service_account
+        ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+        ;;
+    *)
+        echo "cyberdeck-telemetry postinst: unknown action '${ACTION}'" >&2
+        exit 1
+        ;;
+esac
+
+# Runtime directory /run/cyberdeck (0750, cyberdeck:cyberdeck) and socket
+# /run/cyberdeck/control.sock (0660 via UMask=0117) are managed by systemd
+# RuntimeDirectory=cyberdeck rather than ad-hoc chown/chmod in postinst.
+
+#DEBHELPER#
+
+exit 0

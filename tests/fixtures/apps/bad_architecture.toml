@@ -1,0 +1,8 @@
+# Synthetic NEGATIVE fixture: unsupported architecture tag.
+schema_version = 1
+id = "bad-arch"
+name = "Unsupported Architecture App"
+exec_path = "/usr/bin/foot"
+args = []
+categories = ["utility"]
+architectures = ["mips64"]

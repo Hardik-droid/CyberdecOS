@@ -1,0 +1,376 @@
+{
+  "schema_version": 1,
+  "project": "cyberdeck-os",
+  "verification_status": "VERIFIED",
+  "lock_ready_for_build": true,
+  "generated_at_utc": "2026-12-21T02:33:54Z",
+  "provenance_note": "Debian 13 (trixie 13.8) amd64 snapshot repositories verified cryptographically via gpgv 2.4.8 (Git for Windows) against debian-archive-keyring.gpg extracted from snapshot-pinned debian-archive-keyring_2025.1_all.deb (SHA-256 verified against Packages.xz inside snapshot InRelease). Cross-checked against official ftp-master.debian.org archive-key-13.asc, archive-key-13-security.asc, and release-13.asc fingerprints. GitHub Actions v6 commit SHAs verified via live HTTP 200 GitHub REST API. arm64 (tablet-tbx304l) remains separate and UNRESOLVED. Remote CI build execution has NOT yet run (Phase 01 CI runner gate remains BLOCKED).",
+  "debian": {
+    "distribution": "debian",
+    "release": "13",
+    "point_release_observed": "13.8",
+    "point_release_date_observed": "2026-11-21",
+    "suite": "trixie",
+    "verification_status": "VERIFIED",
+    "official_release_url": "https://www.debian.org/releases/trixie/",
+    "official_packages_url": "https://packages.debian.org/trixie/",
+    "snapshot_service_url": "https://snapshot.debian.org/",
+    "keyring_path": "/usr/share/keyrings/debian-archive-keyring.gpg",
+    "keyring_sha256": "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017",
+    "keyring_deb_url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb",
+    "keyring_deb_sha256": "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac",
+    "keyring": {
+      "package": "debian-archive-keyring",
+      "package_version": "2025.1",
+      "path": "/usr/share/keyrings/debian-archive-keyring.gpg",
+      "size_bytes": 55918,
+      "sha256": "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017",
+      "deb_url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb",
+      "deb_filename": "pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb",
+      "deb_size_bytes": 179244,
+      "deb_sha256": "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac",
+      "provenance_url": "https://ftp-master.debian.org/keys.html",
+      "verified_cryptographically": true,
+      "verified_with": "gpgv (GnuPG) 2.4.8 (Git for Windows)",
+      "verified_at_utc": "2026-12-21T02:32:41Z",
+      "verification_status": "VERIFIED",
+      "keys_cross_checked_ftp_master": [
+        {
+          "role": "Debian Archive Automatic Signing Key (13/trixie)",
+          "asc_url": "https://ftp-master.debian.org/keys/archive-key-13.asc",
+          "primary_fingerprint": "04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+          "signing_subkey_fingerprint": "B8E5F13176D2A7A75220028078DBA3BC47EF2265",
+          "verified_in_keyring": true
+        },
+        {
+          "role": "Debian Security Archive Automatic Signing Key (13/trixie)",
+          "asc_url": "https://ftp-master.debian.org/keys/archive-key-13-security.asc",
+          "primary_fingerprint": "5E04A1E3223A19A20706E20F9904613D4CCE68C6",
+          "signing_subkey_fingerprint": "89C87ACEA5DD6B8E6A7068808E9F831205B4BA95",
+          "verified_in_keyring": true
+        },
+        {
+          "role": "Debian Stable Release Key (13/trixie)",
+          "asc_url": "https://ftp-master.debian.org/keys/release-13.asc",
+          "primary_fingerprint": "41587F7DB8C774BCCF131416762F67A0B2C39DE4",
+          "key_id": "762F67A0B2C39DE4",
+          "verified_in_keyring": true
+        }
+      ]
+    },
+    "architectures": {
+      "amd64": {
+        "target_id": "virtual-x86_64",
+        "gnu_triple": "x86_64-linux-gnu",
+        "verification_status": "VERIFIED",
+        "snapshot_timestamps": {
+          "debian": "20261220T204557Z",
+          "debian-security": "20261220T231429Z"
+        },
+        "valid_until_note": "Frozen snapshot.debian.org URLs expire Valid-Until after 7 days (2026-12-27); builders pass Acquire::Check-Valid-Until=false ONLY for frozen snapshot.debian.org URLs while keeping full GPG signature verification enabled.",
+        "repositories": [
+          {
+            "name": "trixie-base",
+            "suite": "trixie",
+            "components": [
+              "main"
+            ],
+            "official_mirror_url": "https://deb.debian.org/debian",
+            "snapshot_timestamp": "20261220T204557Z",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/",
+            "inrelease_sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+            "packages_xz_rel": "main/binary-amd64/Packages.xz",
+            "packages_xz_url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/dists/trixie/main/binary-amd64/Packages.xz",
+            "packages_xz_size_bytes": 9679304,
+            "packages_xz_sha256": "be3d7d96a040eda0505c1808cccc67f183bbc05dff0842c50f88e6c396557412",
+            "signature_verified": true,
+            "gpgv_exit_code": 0,
+            "gpgv_verified_at_utc": "2026-12-21T02:32:41Z",
+            "gpgv_valid_sigs": [
+              {
+                "sig_fpr": "4CB50190207B4758A3F73A796ED0E7B82643E131",
+                "sig_date": "2026-11-21",
+                "primary_fpr": "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8"
+              },
+              {
+                "sig_fpr": "B8E5F13176D2A7A75220028078DBA3BC47EF2265",
+                "sig_date": "2026-11-21",
+                "primary_fpr": "04B54C3CDCA79751B16BC6B5225629DF75B188BD"
+              },
+              {
+                "sig_fpr": "41587F7DB8C774BCCF131416762F67A0B2C39DE4",
+                "sig_date": "2026-11-21",
+                "primary_fpr": "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+              }
+            ],
+            "gpgv_good_sigs": [
+              "6ED0E7B82643E131 Debian Archive Automatic Signing Key (12/bookworm) <ftpmaster@debian.org>",
+              "78DBA3BC47EF2265 Debian Archive Automatic Signing Key (13/trixie) <ftpmaster@debian.org>",
+              "762F67A0B2C39DE4 Debian Stable Release Key (13/trixie) <debian-release@lists.debian.org>"
+            ],
+            "verification_status": "VERIFIED"
+          },
+          {
+            "name": "trixie-updates",
+            "suite": "trixie-updates",
+            "components": [
+              "main"
+            ],
+            "official_mirror_url": "https://deb.debian.org/debian",
+            "snapshot_timestamp": "20261220T204557Z",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/",
+            "inrelease_sha256": "a8d84e79bb18efee8dfbda5ef1bf127254ac9ecd9877b0d78e163473c0d4e7e1",
+            "packages_xz_rel": "main/binary-amd64/Packages.xz",
+            "packages_xz_url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/dists/trixie-updates/main/binary-amd64/Packages.xz",
+            "packages_xz_size_bytes": 1108,
+            "packages_xz_sha256": "eea860c5dea11680e64299adb2736c2367c4235763a66f2b70ca61ce1b51978a",
+            "signature_verified": true,
+            "gpgv_exit_code": 0,
+            "gpgv_verified_at_utc": "2026-12-21T02:32:41Z",
+            "gpgv_valid_sigs": [
+              {
+                "sig_fpr": "4CB50190207B4758A3F73A796ED0E7B82643E131",
+                "sig_date": "2026-12-20",
+                "primary_fpr": "B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8"
+              },
+              {
+                "sig_fpr": "B8E5F13176D2A7A75220028078DBA3BC47EF2265",
+                "sig_date": "2026-12-20",
+                "primary_fpr": "04B54C3CDCA79751B16BC6B5225629DF75B188BD"
+              }
+            ],
+            "gpgv_good_sigs": [
+              "6ED0E7B82643E131 Debian Archive Automatic Signing Key (12/bookworm) <ftpmaster@debian.org>",
+              "78DBA3BC47EF2265 Debian Archive Automatic Signing Key (13/trixie) <ftpmaster@debian.org>"
+            ],
+            "verification_status": "VERIFIED"
+          },
+          {
+            "name": "trixie-security",
+            "suite": "trixie-security",
+            "components": [
+              "main"
+            ],
+            "official_mirror_url": "https://security.debian.org/debian-security",
+            "snapshot_timestamp": "20261220T231429Z",
+            "url": "https://snapshot.debian.org/archive/debian-security/20261220T231429Z/",
+            "inrelease_sha256": "4cadb80e7b6dd2e5c1127f447a85a041d635cd10c859163b4f1b7707b02c7f9b",
+            "packages_xz_rel": "main/binary-amd64/Packages.xz",
+            "packages_xz_url": "https://snapshot.debian.org/archive/debian-security/20261220T231429Z/dists/trixie-security/main/binary-amd64/Packages.xz",
+            "packages_xz_size_bytes": 331784,
+            "packages_xz_sha256": "96d9aec6eff4f3bb3ea82993926fc135264759e7f6d96b28d708db04f11bc84b",
+            "signature_verified": true,
+            "gpgv_exit_code": 0,
+            "gpgv_verified_at_utc": "2026-12-21T02:32:41Z",
+            "gpgv_valid_sigs": [
+              {
+                "sig_fpr": "B0CAB9266E8C3929798B3EEEBDE6D2B9216EC7A8",
+                "sig_date": "2026-12-20",
+                "primary_fpr": "05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0"
+              },
+              {
+                "sig_fpr": "89C87ACEA5DD6B8E6A7068808E9F831205B4BA95",
+                "sig_date": "2026-12-20",
+                "primary_fpr": "5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+              }
+            ],
+            "gpgv_good_sigs": [
+              "BDE6D2B9216EC7A8 Debian Security Archive Automatic Signing Key (12/bookworm) <ftpmaster@debian.org>",
+              "8E9F831205B4BA95 Debian Security Archive Automatic Signing Key (13/trixie) <ftpmaster@debian.org>"
+            ],
+            "verification_status": "VERIFIED"
+          }
+        ],
+        "packages": {
+          "systemd-sysv": {
+            "repo": "trixie-base",
+            "version": "257.13-1~deb13u1",
+            "architecture": "amd64",
+            "filename": "pool/main/s/systemd/systemd-sysv_257.13-1~deb13u1_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/s/systemd/systemd-sysv_257.13-1~deb13u1_amd64.deb",
+            "size_bytes": 64876,
+            "sha256": "3bed48042b6e40f8a3c439e79b4a4ed6a12102eb3ab66123dc43aa18f0416729",
+            "verification_status": "VERIFIED"
+          },
+          "udev": {
+            "repo": "trixie-base",
+            "version": "257.13-1~deb13u1",
+            "architecture": "amd64",
+            "filename": "pool/main/s/systemd/udev_257.13-1~deb13u1_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/s/systemd/udev_257.13-1~deb13u1_amd64.deb",
+            "size_bytes": 1418624,
+            "sha256": "a9d751b4d73a489120ef68a21caedf0b58fba80598fb22a17f85060f308bfe7e",
+            "verification_status": "VERIFIED"
+          },
+          "dbus": {
+            "repo": "trixie-security",
+            "version": "1.16.6-0+deb13u1",
+            "architecture": "amd64",
+            "filename": "pool/updates/main/d/dbus/dbus_1.16.6-0+deb13u1_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian-security/20261220T231429Z/pool/updates/main/d/dbus/dbus_1.16.6-0+deb13u1_amd64.deb",
+            "size_bytes": 74344,
+            "sha256": "52a555806e87c876f4a29918e3cb10e57b245b7b15a4712ec62250a0567096fd",
+            "verification_status": "VERIFIED"
+          },
+          "linux-image-amd64": {
+            "repo": "trixie-security",
+            "version": "6.12.122-1",
+            "architecture": "amd64",
+            "filename": "pool/updates/main/l/linux-signed-amd64/linux-image-amd64_6.12.122-1_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian-security/20261220T231429Z/pool/updates/main/l/linux-signed-amd64/linux-image-amd64_6.12.122-1_amd64.deb",
+            "size_bytes": 1480,
+            "sha256": "87eedfce3918905cb91b602962944b6479a700a0771f2aa02ee703061e7ee95e",
+            "verification_status": "VERIFIED",
+            "depends_observed": "linux-image-6.12.122+deb13-amd64 (= 6.12.122-1)"
+          },
+          "initramfs-tools": {
+            "repo": "trixie-base",
+            "version": "0.148.4",
+            "architecture": "all",
+            "filename": "pool/main/i/initramfs-tools/initramfs-tools_0.148.4_all.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/i/initramfs-tools/initramfs-tools_0.148.4_all.deb",
+            "size_bytes": 17400,
+            "sha256": "4c65a6c385a3815aa65706066ae3a35395bf4ae7e13c9d4df4c655bd1d1ef956",
+            "verification_status": "VERIFIED"
+          },
+          "libc6": {
+            "repo": "trixie-security",
+            "version": "2.41-12+deb13u6",
+            "architecture": "amd64",
+            "filename": "pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian-security/20261220T231429Z/pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb",
+            "size_bytes": 2852508,
+            "sha256": "e9bb3497fa0def62266ef6300d07ce830ef52d52922352723417d3719ef87f0e",
+            "verification_status": "VERIFIED"
+          },
+          "apt": {
+            "repo": "trixie-base",
+            "version": "3.0.4",
+            "architecture": "amd64",
+            "filename": "pool/main/a/apt/apt_3.0.4_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/a/apt/apt_3.0.4_amd64.deb",
+            "size_bytes": 1453228,
+            "sha256": "15c2030e0fb46580af4f1b4cc303f4bd26da781b004e99763bc9eff7cf8e19b8",
+            "verification_status": "VERIFIED"
+          },
+          "dpkg": {
+            "repo": "trixie-base",
+            "version": "1.22.22",
+            "architecture": "amd64",
+            "filename": "pool/main/d/dpkg/dpkg_1.22.22_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/dpkg/dpkg_1.22.22_amd64.deb",
+            "size_bytes": 1537216,
+            "sha256": "3e800c6d75e8e709007ed1c356e5fa8509a75c1694fb0a1183709abc9cfdc1f3",
+            "verification_status": "VERIFIED"
+          },
+          "coreutils": {
+            "repo": "trixie-base",
+            "version": "9.7-3",
+            "architecture": "amd64",
+            "filename": "pool/main/c/coreutils/coreutils_9.7-3_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/c/coreutils/coreutils_9.7-3_amd64.deb",
+            "size_bytes": 3023556,
+            "sha256": "1299ab6f9389a288eb2f5f3dd222c26cc777b9a2d5ecb6ee4cbd340cebcdada2",
+            "verification_status": "VERIFIED"
+          },
+          "e2fsprogs": {
+            "repo": "trixie-base",
+            "version": "1.47.2-3+b12",
+            "architecture": "amd64",
+            "filename": "pool/main/e/e2fsprogs/e2fsprogs_1.47.2-3+b12_amd64.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/e/e2fsprogs/e2fsprogs_1.47.2-3+b12_amd64.deb",
+            "size_bytes": 591288,
+            "sha256": "e9e638eb3e22b5f14d01ce0b28aa512a5a22fcc0e70d1c733444579b67ea236b",
+            "verification_status": "VERIFIED"
+          },
+          "debian-archive-keyring": {
+            "repo": "trixie-base",
+            "version": "2025.1",
+            "architecture": "all",
+            "filename": "pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb",
+            "size_bytes": 179244,
+            "sha256": "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac",
+            "verification_status": "VERIFIED"
+          },
+          "ca-certificates": {
+            "repo": "trixie-base",
+            "version": "20250419+deb13u1",
+            "architecture": "all",
+            "filename": "pool/main/c/ca-certificates/ca-certificates_20250419+deb13u1_all.deb",
+            "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/c/ca-certificates/ca-certificates_20250419+deb13u1_all.deb",
+            "size_bytes": 160720,
+            "sha256": "c10585ac22c7f617a73d394eea29ba71d0356f350ae973b19043d1b017f80f54",
+            "verification_status": "VERIFIED"
+          }
+        }
+      },
+      "arm64": {
+        "target_id": "tablet-tbx304l",
+        "gnu_triple": "aarch64-linux-gnu",
+        "separate_lock_required": true,
+        "verification_status": "UNRESOLVED",
+        "snapshot_timestamp": null,
+        "repositories": null,
+        "packages": null,
+        "note": "ARM64 tablet userspace is intentionally separate and unresolved. Resolve in Phase 14 after hardware/kernel evidence in Phases 10-13."
+      }
+    }
+  },
+  "rust_toolchain": {
+    "channel": "1.97.1",
+    "profile": "minimal",
+    "components": [
+      "rustfmt",
+      "clippy"
+    ],
+    "verification_status": "LOCAL_HOST_VERIFIED_LINUX_BUILDER_PENDING",
+    "observed_local": {
+      "command": "rustc --version --verbose",
+      "release": "1.97.1",
+      "commit_hash": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+      "commit_date": "2026-07-14",
+      "host": "x86_64-pc-windows-msvc",
+      "llvm_version": "22.1.6",
+      "installed_targets_observed": [
+        "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc",
+        "x86_64-unknown-linux-gnu"
+      ]
+    },
+    "cargo_lock_required": true
+  },
+  "github_actions": [
+    {
+      "repository": "actions/checkout",
+      "tag_resolved": "v6",
+      "pinned_commit_sha": "d23441a48e516b6c34aea4fa41551a30e30af803",
+      "runner_runtime": "node24",
+      "ref_api_url": "https://api.github.com/repos/actions/checkout/git/ref/tags/v6",
+      "resolved_at_utc": "2026-12-21T02:31:14Z",
+      "verification_status": "VERIFIED",
+      "previous_v4_sha_observed": "11d5960a326750d5838078e36cf38b85af677262"
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag_resolved": "v6",
+      "pinned_commit_sha": "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
+      "runner_runtime": "node24",
+      "ref_api_url": "https://api.github.com/repos/actions/upload-artifact/git/ref/tags/v6",
+      "resolved_at_utc": "2026-12-21T02:31:14Z",
+      "verification_status": "VERIFIED",
+      "previous_v4_sha_observed": "ea165f8d65b6e75b540449e92b4886f43607fa02"
+    },
+    {
+      "repository": "actions/download-artifact",
+      "tag_resolved": "v6",
+      "pinned_commit_sha": "018cc2cf5baa6db3ef3c5f8a56943fffe632ef53",
+      "runner_runtime": "node20",
+      "ref_api_url": "https://api.github.com/repos/actions/download-artifact/git/ref/tags/v6",
+      "resolved_at_utc": "2026-12-21T02:31:14Z",
+      "verification_status": "VERIFIED",
+      "note": "Not referenced in current workflows; recorded for completeness. Verify node24 major version before adding to any workflow.",
+      "previous_v4_sha_observed": "d3f86a106a0bac45b974a628896c90dbdf5c8093"
+    }
+  ]
+}

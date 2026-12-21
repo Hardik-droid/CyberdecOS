@@ -1,0 +1,42 @@
+# Normalize line endings across Windows orchestration and Linux build scripts
+* text=auto
+
+# Bash / POSIX scripts and Linux metadata must always use LF
+*.sh text eol=lf
+*.service text eol=lf
+*.socket text eol=lf
+*.dts text eol=lf
+*.dtsi text eol=lf
+*.patch text eol=lf
+Makefile text eol=lf
+
+# Preserve Windows PowerShell-compatible CRLF line endings
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.psd1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Structured configs, source, and docs use LF
+*.md text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.rs text eol=lf
+*.slint text eol=lf
+*.py text eol=lf
+
+# Binary artifacts (normally gitignored)
+*.img binary
+*.ext4 binary
+*.qcow2 binary
+*.iso binary
+*.raw binary
+*.dtb binary
+*.deb binary
+*.zip binary
+*.gz binary
+*.xz binary
+*.zst binary
+*.png binary

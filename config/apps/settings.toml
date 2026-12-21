@@ -1,0 +1,23 @@
+# Candidate application descriptor for Phase 06 (schema_version = 1).
+# CLI args align with crates/shell/src/cli.rs (--view overview|settings|network).
+# WARNING: Debian 13 package install path /usr/bin/cyberdeck-shell and live VM
+# behavior remain UNVERIFIED pending Phase 05 packaging and Phase 06 VM checks.
+# Execution uses fixed exec_path + args array (no shell).
+
+schema_version = 1
+id = "settings"
+name = "Settings"
+description = "Planned CyberDeck OS settings view backed by versioned TOML config and atomic writes."
+exec_path = "/usr/bin/cyberdeck-shell"
+args = ["--view", "settings"]
+categories = ["settings", "system"]
+architectures = ["x86_64", "aarch64"]
+icon = "preferences-system"
+working_dir_policy = "none"
+
+[availability]
+status = "candidate_unverified"
+verification_required = "Verify Debian 13 package path /usr/bin/cyberdeck-shell, --view settings startup focus (matching crates/shell/src/cli.rs), and save/reload inside the live VM."
+candidate_package = "cyberdeck-shell"
+requires_session = true
+run_as_root = false

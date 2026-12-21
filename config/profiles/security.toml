@@ -1,0 +1,154 @@
+# CyberDeck OS — Optional Authorized Security Toolkit Profile (Phase 08A)
+# Excluded from console and desktop base profiles.
+# Authorized lab scope ONLY. No automatic scanning, no external attacks, no broad root capture.
+# External Wi-Fi monitor-mode and packet injection are explicitly UNTESTED.
+
+schema_version = 1
+profile_id = "security"
+display_name = "CyberDeck Security Toolkit (Authorized Lab Only)"
+description = "Optional network diagnostics and packet analysis utilities operating strictly within user-defined authorized lab scope with explicit confirmation and privilege separation."
+layer = "optional-module"
+module_group = "security"
+extends = ["desktop"]
+optional = true
+includes_optional_modules = false
+
+distribution = "debian"
+release = "13"
+suite = "trixie"
+supported_targets = ["virtual-x86_64", "tablet-tbx304l"]
+supported_debian_arches = ["amd64", "arm64"]
+
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+size_measurement_status = "NOT_MEASURED"
+verification_status = "NOT_STARTED"
+
+[safety]
+allow_flash = false
+requires_authorization = true
+authorized_lab_scope_only = true
+allow_auto_scan = false
+allow_external_attacks = false
+live_capture_requires_privilege_separation = true
+default_root_capture = false
+expose_captures_in_ci = false
+allow_shell_command_strings = false
+wifi_monitor_mode_status = "UNTESTED"
+wifi_packet_injection_status = "UNTESTED"
+
+[capture_limits]
+dedicated_capture_dir_required = true
+bounded_capture_size_required = true
+bounded_log_size_required = true
+explicit_stop_control_required = true
+offline_pcap_fixture_supported = true
+
+[[packages]]
+name = "nmap"
+group = "network-diagnostics"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Authorized lab targets only; require explicit user confirmation before active invocations."
+
+[[packages]]
+name = "tcpdump"
+group = "packet-capture"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Live capture requires dedicated privilege separation, bounded size, and explicit stop control."
+
+[[packages]]
+name = "tshark"
+group = "packet-analysis"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "CLI packet analysis; prefer offline pcap fixtures for automated testing."
+
+[[packages]]
+name = "wireshark-common"
+group = "packet-analysis"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Optional dumpcap/dissector base candidate; configure group-restricted capture without broad root UI."
+
+[[packages]]
+name = "openssh-client"
+group = "transport"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "SSH client for authorized remote lab connections."
+
+[[packages]]
+name = "openssl"
+group = "tls-diagnostics"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Certificate and TLS inspection utilities."
+
+[[packages]]
+name = "curl"
+group = "http-diagnostics"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "HTTP/TLS connectivity checks against authorized lab endpoints."
+
+[[packages]]
+name = "bind9-dnsutils"
+group = "dns-diagnostics"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "DNS query utilities candidate (dig, host, nslookup)."
+
+[[packages]]
+name = "iproute2"
+group = "network-core"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Interface, route, and socket inspection (ip, ss)."
+
+[[packages]]
+name = "python3"
+group = "scripting"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Standard Python 3 runtime for offline fixture and report helpers."
+
+[[packages]]
+name = "git"
+group = "vcs"
+required = false
+install_recommends = false
+targets = ["virtual-x86_64", "tablet-tbx304l"]
+architectures = ["amd64", "arm64"]
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+notes = "Version control for authorized lab scripts and configuration."

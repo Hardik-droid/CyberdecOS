@@ -1,0 +1,40 @@
+# CyberDeck OS — Composite Full Profile (Virtual Evaluation Only Until Measured)
+# Composes desktop plus all optional modules without duplicating package lists.
+# NOT recommended as a baseline image for constrained 2 GB RAM devices (e.g., tablet-tbx304l)
+# without verified Phase 09/14 memory and storage measurements.
+
+schema_version = 1
+profile_id = "full"
+display_name = "CyberDeck Full (Composite Profile)"
+description = "Composite profile referencing desktop, gaming, security, dev, and home-lab profiles. Single-source composition prevents package drift; all referenced package locks remain pending Phase 01."
+layer = "composite"
+extends = ["desktop", "gaming", "security", "dev", "home-lab"]
+optional = true
+includes_optional_modules = true
+packages = []
+
+distribution = "debian"
+release = "13"
+suite = "trixie"
+supported_targets = ["virtual-x86_64", "tablet-tbx304l"]
+supported_debian_arches = ["amd64", "arm64"]
+
+lock_status = "PENDING_PHASE_01_VERIFICATION"
+size_measurement_status = "NOT_MEASURED"
+verification_status = "NOT_STARTED"
+
+[safety]
+allow_flash = false
+requires_authorization = true
+authorized_lab_scope_only = true
+allow_auto_scan = false
+allow_external_attacks = false
+live_capture_requires_privilege_separation = true
+allow_raw_passwords = false
+allow_disable_host_key_checking = false
+allow_docker_socket_auto_grant = false
+allow_web_arbitrary_command_api = false
+allow_arbitrary_shell_strings = false
+distribute_roms = false
+distribute_bios = false
+local_modern_pc_games_supported = false

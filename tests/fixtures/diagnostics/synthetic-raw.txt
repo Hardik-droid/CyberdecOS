@@ -1,0 +1,63 @@
+# FAKE TEST DATA — SYNTHETIC DIAGNOSTIC FIXTURE (NOT REAL DEVICE DATA)
+collected_at_utc=2026-12-21T01:30:00Z
+transport_mode=adb
+device_state=device
+
+=== adb_devices_sample (FAKE TEST DATA) ===
+List of devices attached
+FAKE999900001234       device product:fake_tb model:TB-X304L device:TB-X304L transport_id:1
+FAKEFASTBOOT5566       fastboot
+
+=== getprop_allowlist (FAKE TEST DATA) ===
+ro.product.model: TB-X304L
+ro.product.device: TB-X304L
+ro.build.display.id: TB-X304L_FAKE_TEST_BUILD
+ro.product.cpu.abilist: arm64-v8a,armeabi-v7a,armeabi
+ro.board.platform: msm8917
+[ro.serialno]: [FAKESER123456789]
+[ro.boot.serialno]: [FAKEBOOTSER9876]
+[ro.boot.wifimacaddr]: [02:00:00:aa:bb:cc]
+[ro.boot.btmacaddr]: [02-00-00-dd-ee-ff]
+[ro.ril.oem.imei]: [000000000000000]
+imei1=490154203237518
+meid: A1000000FAKE12
+imsi=001010123456789
+iccid=89000000000000000000
+
+=== unlabeled_ids_and_net (FAKE TEST DATA) ===
+unlabeled_imei_like=352099001761481
+grouped_imei_like=35-209900-176148-1
+wlan0: hwaddr 02:11:22:33:44:55 bssid=02:de:ad:be:ef:01
+cisco_mac=02aa.bbcc.ddee
+inet 192.0.2.42/24 brd 192.0.2.255 scope global wlan0
+home_lan_ip=192.168.100.77
+alt_rfc1918=10.20.30.40
+inet6 2001:db8:85a3::8a2e:370:7334/64 scope global
+inet6 fe80::1234:5678:9abc:def0%wlan0/64 scope link
+loopback_v6=::1
+mWifiInfo SSID: "Fake Home WiFi 5G", BSSID: 02:ca:fe:ba:be:01
+essid=FakeOfficeNet, channel=6
+wpa_psk=FakeSuperSecretPassphrase123!
+known_ssid_inline=Connected to FakeInlineNetworkName yesterday
+
+=== proc_samples (FAKE TEST DATA) ===
+Linux version 3.18.71-fake (builder@example.invalid)
+MemTotal:        1964528 kB
+MemAvailable:    1048576 kB
+Serial          : 0000deadbeef9999
+androidboot.serialno=FAKECMDLINESER01 androidboot.hardware=qcom
+major minor  #blocks  name
+ 179        0   15269888 mmcblk0
+ 179        1      65536 mmcblk0p1
+custom_known_token_serial=ZZFAKEEXACT77
+
+=== accounts_and_tokens (FAKE TEST DATA) ===
+account_email=synthetic.user@example.invalid
+contact=other.fake@test.invalid
+Authorization: Bearer fake.bearer.value.for.testing.only
+Cookie: fake_session=12345abcde
+{"access_token": "ya29.FAKEACCESS0123456789abcdefghijklmnopqrstuvwxyz", "refresh_token": "fake_refresh_value_999"}
+jwt=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmYWtlLXVzZXIifQ.FAKE_SIGNATURE_VALUE_12345
+gh_token=ghp_FAKE0123456789abcdefghijklmnop
+api_key=FAKE_API_KEY_VALUE_00112233
+password="FakePassword#1"

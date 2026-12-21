@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "template": true,
+  "target_id": "tablet-tbx304l",
+  "device_model_expected": "TB-X304L",
+  "soc_expected": "MSM8917",
+  "device_verified": false,
+  "last_updated_utc": null,
+  "allowed_statuses": [
+    "WORKING",
+    "PARTIAL",
+    "BROKEN",
+    "UNTESTED",
+    "NOT_SUPPORTED"
+  ],
+  "notes": "Template only. Populate strictly from physical TB-X304L evidence with verified build_id, UTC date, and sanitized log paths. Never populate from VM/QEMU tests.",
+  "subsystems": [
+    {
+      "id": "boot",
+      "name": "Native ARM64 Boot",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "diagnostic_channel",
+      "name": "Diagnostic / Early Console Channel",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "storage_ro",
+      "name": "Internal Storage Enumeration (Read-Only)",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "display",
+      "name": "Display Panel and Backlight",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "touch",
+      "name": "Touchscreen Input and Orientation",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "usb_otg",
+      "name": "USB Device / OTG Role",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "wifi",
+      "name": "Wi-Fi",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "bluetooth",
+      "name": "Bluetooth",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "kms_mesa",
+      "name": "DRM/KMS and Mesa Graphics",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "audio",
+      "name": "Audio Playback / PipeWire",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "battery",
+      "name": "Battery Reporting",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "charging",
+      "name": "Battery Charging Control",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "thermal",
+      "name": "Thermal Monitoring and Limits",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "suspend_resume",
+      "name": "Suspend and Resume",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    },
+    {
+      "id": "lte",
+      "name": "LTE Modem / Cellular",
+      "status": "UNTESTED",
+      "evidence": null,
+      "build_id": null,
+      "date": null,
+      "test": null,
+      "limitations": null
+    }
+  ]
+}

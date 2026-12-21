@@ -1,0 +1,19 @@
+# Synthetic test fixture: valid application descriptor (schema_version = 1).
+schema_version = 1
+id = "fixture-terminal"
+name = "Fixture Terminal"
+description = "Synthetic valid descriptor for unit testing only."
+exec_path = "/usr/bin/foot"
+args = ["--font", "monospace:size=12"]
+categories = ["terminal", "system"]
+architectures = ["x86_64", "aarch64"]
+icon = "utilities-terminal"
+working_dir_policy = "authorized_dir"
+desktop_entry_hint = "foot.desktop"
+
+[availability]
+status = "candidate_unverified"
+verification_required = "Fixture only; not a runtime verification."
+candidate_package = "foot"
+requires_session = true
+run_as_root = false

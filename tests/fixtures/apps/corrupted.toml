@@ -1,0 +1,4 @@
+# Synthetic NEGATIVE fixture: intentionally corrupted TOML syntax.
+schema_version = 1
+id = [unclosed_array
+name = "Broken TOML"

@@ -1,0 +1,118 @@
+// Minimal geometric 24x24 vector marks for the 8 launcher entries.
+// Drawn as Slint Path primitives so zero external icon fonts or image assets are required
+// on minimal Debian 13. These are clean functional placeholders pending final brand icons.
+
+import { Theme } from "theme.slint";
+
+export component AppIcon inherits Rectangle {
+    in property <string> kind;
+    in property <color> ink: Theme.text;
+
+    width: 24px;
+    height: 24px;
+    background: transparent;
+
+    if kind == "gaming": Path {
+        width: 24px;
+        height: 24px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: ink;
+        stroke-width: 1.75px;
+        fill: transparent;
+        commands: "M 3 8 H 21 V 17 H 16 L 14 14 H 10 L 8 17 H 3 Z M 7 10.5 V 13.5 M 5.5 12 H 8.5 M 16.5 11.2 H 16.8 M 18.2 12.8 H 18.5";
+    }
+
+    if kind == "security": Path {
+        width: 24px;
+        height: 24px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: ink;
+        stroke-width: 1.75px;
+        fill: transparent;
+        commands: "M 12 3 L 20 6 V 12 C 20 16.5 16.5 19.6 12 21 C 7.5 19.6 4 16.5 4 12 V 6 Z M 12 8 V 12.5 M 12 15.2 V 15.6";
+    }
+
+    if kind == "terminal": Path {
+        width: 24px;
+        height: 24px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: ink;
+        stroke-width: 1.75px;
+        fill: transparent;
+        commands: "M 3 5 H 21 V 19 H 3 Z M 7 9.5 L 10.5 12 L 7 14.5 M 12 14.5 H 16.5";
+    }
+
+    if kind == "dev": Path {
+        width: 24px;
+        height: 24px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: ink;
+        stroke-width: 1.75px;
+        fill: transparent;
+        commands: "M 8.5 7 L 3.5 12 L 8.5 17 M 15.5 7 L 20.5 12 L 15.5 17 M 13.5 6 L 10.5 18";
+    }
+
+    if kind == "homelab": Path {
+        width: 24px;
+        height: 24px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: ink;
+        stroke-width: 1.75px;
+        fill: transparent;
+        commands: "M 4 4 H 20 V 10 H 4 Z M 4 14 H 20 V 20 H 4 Z M 7.5 7 H 8.5 M 7.5 17 H 8.5 M 11.5 7 H 16.5 M 11.5 17 H 16.5";
+    }
+
+    if kind == "files": Path {
+        width: 24px;
+        height: 24px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: ink;
+        stroke-width: 1.75px;
+        fill: transparent;
+        commands: "M 3 6 H 9.5 L 11.5 8.5 H 21 V 19 H 3 Z";
+    }
+
+    if kind == "network": Path {
+        width: 24px;
+        height: 24px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: ink;
+        stroke-width: 1.75px;
+        fill: transparent;
+        commands: "M 4 18 H 20 M 12 18 V 12 M 9 9 H 15 V 12 H 9 Z M 5 6 H 9 V 9 H 5 Z M 15 6 H 19 V 9 H 15 Z";
+    }
+
+    if kind == "settings": Path {
+        width: 24px;
+        height: 24px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: ink;
+        stroke-width: 1.75px;
+        fill: transparent;
+        commands: "M 4 7 H 10 M 14 7 H 20 M 10 5 H 14 V 9 H 10 Z M 4 17 H 7 M 11 17 H 20 M 7 15 H 11 V 19 H 7 Z";
+    }
+}

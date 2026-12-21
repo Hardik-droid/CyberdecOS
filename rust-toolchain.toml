@@ -1,0 +1,11 @@
+# CyberDeck OS Rust toolchain pin (Phase 01).
+# Verified locally on Windows 11 Home: rustc 1.97.1 (8bab26f4f 2026-07-14),
+# installed via stable-x86_64-pc-windows-msvc.
+# Linux CI / remote builder verification is still pending (Phase 01 remote gate BLOCKED).
+# Note: if a local machine only has the floating 'stable' channel installed,
+# either install 1.97.1 explicitly ('rustup toolchain install 1.97.1') or run
+# commands with RUSTUP_TOOLCHAIN=stable after verifying 'rustc --version' matches 1.97.1.
+[toolchain]
+channel = "1.97.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

@@ -1,0 +1,42 @@
+schema_version = 1
+target_id = "virtual-x86_64"
+display_name = "CyberDeck OS Virtual Edition (x86_64 / QEMU)"
+architecture = "x86_64"
+debian_arch = "amd64"
+gnu_triple = "x86_64-linux-gnu"
+
+[os]
+distribution = "debian"
+release = "13"
+suite = "trixie"
+profile = "minimal"
+libc = "glibc"
+package_manager = "apt"
+userspace = "gnu"
+init_system = "systemd"
+ipc = ["dbus", "unix-json-socket"]
+device_manager = "udev"
+
+[kernel]
+strategy = "generic"
+# Unverified Debian kernel package version and kernel release remain unset until Phases 01-02.
+
+[boot]
+method = "qemu-direct-linux"
+rootfs_fs = "ext4"
+standalone_iso = false
+
+[planned_stack]
+services = ["telemetry", "launcher", "power", "network"]
+services_language = "rust"
+shell = "rust-slint"
+compositor = "cage"
+display_server = "wayland"
+media = "pipewire"
+renderer_initial = "software"
+optional_modules = ["gaming", "security", "dev", "home-lab"]
+
+[safety]
+physical_hardware_target = false
+allow_flash = false
+requires_explicit_approval_for_writes = true
