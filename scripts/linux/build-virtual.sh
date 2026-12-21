@@ -487,10 +487,13 @@ else
         trixie \
         "${ROOTFS_STAGE}" \
         "${MIRROR_URL}" >> "${LOG_FILE}" 2>&1
-    mkdir -p -- "${ROOTFS_STAGE}/usr/sbin"
-    printf '#!/bin/sh\nexit 101\n' > "${ROOTFS_STAGE}/usr/sbin/policy-rc.d"
-    chmod 0755 "${ROOTFS_STAGE}/usr/sbin/policy-rc.d"
 fi
+
+# mmdebstrap cleans up /usr/sbin/policy-rc.d at the end of bootstrap, so (re-)install
+# the guard unconditionally before running chroot apt-get install (removed before packaging).
+mkdir -p -- "${ROOTFS_STAGE}/usr/sbin"
+printf '#!/bin/sh\nexit 101\n' > "${ROOTFS_STAGE}/usr/sbin/policy-rc.d"
+chmod 0755 "${ROOTFS_STAGE}/usr/sbin/policy-rc.d"
 
 # Guarantee policy-rc.d prevents any guest service starts during APT install.
 [[ -x "${ROOTFS_STAGE}/usr/sbin/policy-rc.d" ]] || cd_die "policy-rc.d guard missing in staging rootfs."
