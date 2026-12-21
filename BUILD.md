@@ -1,22 +1,22 @@
 # CyberDeck OS Build Guide (`virtual-x86_64`)
 
-This guide documents the reproducible Windows-to-Linux build workflow for `virtual-x86_64` (minimal Debian 13 `trixie` `amd64`).
+This guide documents the verified Windows-to-Linux build workflow for `virtual-x86_64` (minimal Debian 13 `trixie` `13.8` `amd64`, generic Debian kernel `6.12.122+deb13-amd64`).
 
-**No WSL or Docker Desktop is required.** Windows 11 Home orchestrates checks, dispatch, and artifact retrieval; Linux-specific steps execute on an authorized GitHub Actions Linux runner or a pre-configured remote SSH Linux host.
+**No WSL or Docker Desktop is required.** Windows 11 Home runs static checks, host unit tests, local QEMU verification, and Git pushes; Linux-specific steps (Rust Linux compile/IPC tests, `.deb` packaging, `mmdebstrap` rootfs builds, `e2fsck`, and Wayland/Cage smoke checks) execute on GitHub Actions `ubuntu-24.04` runners triggered by pure `git push` tags (zero `gh` CLI required) or an authorized remote SSH Linux host.
 
-> **Current status:** End-to-end Linux builds are currently **BLOCKED** pending a verified `config/sources.lock.json` (`verification_status: "VERIFIED"` and `lock_ready_for_build: true`), pinned GitHub Actions commit SHAs, and an authorized Linux builder that prints `CYBERDECK_BUILDER_READY`. Do not treat offline dry-runs as build evidence.
+> **Verified status:** `config/sources.lock.json` is `VERIFIED` (`lock_ready_for_build: true`, `amd64` only; `arm64` remains `UNRESOLVED`). Pure-Git tag `virtual-build-011` (GitHub Actions run `50803039673`, commit `e2461d3d1cf0`) built and smoke-tested both the `console` recovery bundle and the `desktop` Wayland/Cage/Slint bundle.
 
 ---
 
 ## 1. Prerequisites and Toolchain Notes
 
-### Windows Orchestration Host
-- Windows 11 Home with Windows PowerShell 5.1.
-- Python 3.11+ (`py -3`; observed locally: `3.13.7`).
-- Optional tools depending on workflow:
-  - `gh` (GitHub CLI, authenticated manually) for `-Backend GitHub`.
-  - OpenSSH (`ssh`, `scp`) and a configured host alias with verified `known_hosts` for `-Backend Remote`.
-  - `rustc` / `cargo` for portable Rust host unit tests.
+### Windows Orchestration & Local QEMU Host
+- Windows 11 Home (64-bit) with Windows PowerShell 5.1.
+- Python 3.11+ (`py -3`; verified locally: `3.13.7`).
+- Git for Windows (provides `git`, `bash`, `sh`, `gpgv`, and OpenSSL 3.5.4 at `C:\Program Files\Git\usr\bin\openssl.exe` for `-ConfigureDevLogin`).
+- QEMU for Windows `11.2.0` (`C:\Program Files\qemu\qemu-system-x86_64.exe` and `qemu-img.exe`) for local disposable-overlay VM runs and `scripts/ci/measure_vm.py` benchmarking.
+- `rustc` / `cargo` (`1.97.1`) for host unit tests and portable checks.
+- Optional: OpenSSH (`ssh`, `scp`) with verified `known_hosts` for `-Backend Remote`; `gh` CLI is **not** required for pure-Git tag triggers.
 
 Check host readiness without installing anything:
 
@@ -25,166 +25,150 @@ powershell -NoProfile -File .\cyberdeck.ps1 doctor
 powershell -NoProfile -File .\cyberdeck.ps1 status
 ```
 
-To fail nonzero when a specific tool required for your next step is absent:
+To fail nonzero when specific tools are absent:
 
 ```powershell
-powershell -NoProfile -File .\cyberdeck.ps1 doctor -Require git,ssh
+powershell -NoProfile -File .\cyberdeck.ps1 doctor -Require git,qemu-system-x86_64
 ```
 
-### Rust Toolchain Pin vs Local Host
+### Rust Toolchain Pin
 - `rust-toolchain.toml` pins `channel = "1.97.1"`, `profile = "minimal"`, and components `["rustfmt", "clippy"]`.
-- On the current Windows workstation, only the floating `stable-x86_64-pc-windows-msvc` channel is installed (observed reporting `rustc 1.97.1`, commit `8bab26f4f`, `2026-07-14`), not an explicitly named `1.97.1` toolchain.
-- Running bare `cargo` without installing `1.97.1` may attempt a download or fail offline. On this local machine, verify `rustc --version` matches `1.97.1` and either install `1.97.1` explicitly (`rustup toolchain install 1.97.1`) or pass `RUSTUP_TOOLCHAIN=stable`:
+- Both CI jobs install `1.97.1` explicitly via pre-installed `rustup` (no third-party Rust Action). On Windows, if only `stable` is installed locally (matching `rustc 1.97.1`), pass `$env:RUSTUP_TOOLCHAIN = 'stable'`:
 
 ```powershell
-$env:RUSTUP_TOOLCHAIN = 'stable'
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-```
 
-The standalone Slint shell lives in its own workspace under `crates/shell/` (pinning `slint = "=1.19.0"`, MSRV `1.95.0`):
-
-```powershell
-$env:RUSTUP_TOOLCHAIN = 'stable'
+cargo fmt --manifest-path crates/shell/Cargo.toml --all -- --check
 cargo clippy --manifest-path crates/shell/Cargo.toml --all-targets --locked -- -D warnings
 cargo test --manifest-path crates/shell/Cargo.toml --locked
 ```
 
-Note: `crates/daemon/tests/linux_socket_tests.rs` and Linux `backend-winit-wayland` compilation run only on Linux.
+Note: `crates/daemon/tests/linux_socket_tests.rs` and Linux `backend-winit-wayland` compilation execute only on Linux (`ubuntu-24.04` CI).
 
-### Authorized Linux Builder Requirements
-`scripts/linux/doctor.sh` checks `linux_os`, `bash >= 4`, `curl`, `tar`, `sha256sum`, `e2fsprogs` (`mke2fs`/`e2fsck`), `file`, `qemu-system-x86_64`, `python3 >= 3.11`, `mmdebstrap` or `debootstrap`, `debian-archive-keyring`, `apt-get`, `dpkg`, privilege model (EUID 0, non-interactive `sudo`, or unprivileged user namespaces for `mmdebstrap`), workspace filesystem type, and free space.
+### Linux Builder Requirements
+`scripts/linux/doctor.sh` checks `linux_os`, `bash >= 4`, `curl`, `tar`, `sha256sum`, `e2fsprogs` (`mke2fs`/`e2fsck`), `file`, `qemu-system-x86_64`, `python3 >= 3.11`, `mmdebstrap` or `debootstrap`, `debian-archive-keyring` (SHA-256 verified against `config/sources.lock.json` via `--keyring`), `apt-get`, `dpkg`, `dpkg-query`, `mount`, `umount`, `mountpoint`, `chroot`, `realpath`, `truncate`, `mktemp`, `cut`, `du`, `find`, `awk`, `ln`, `cp`, `chmod`, `chown`, `git`, and privilege model. `build-virtual.yml` also installs `dpkg-dev` (for `dpkg-shlibdeps`), `binutils` (for `readelf`), `shellcheck`, `gpgv`, `qemu-utils`, and (for `phase05-desktop` only) `pkg-config`, `libwayland-dev`, `libxkbcommon-dev`, and `libfontconfig1-dev`.
 
 Build inside a native Linux filesystem (never an NTFS mount) to preserve POSIX permissions, symlinks, and performance.
 
 ---
 
-## 2. Fail-Closed Source Lock (`config/sources.lock.json`)
+## 2. Cryptographically Verified Source Lock (`config/sources.lock.json`)
 
-- Both `scripts/linux/build-virtual.sh` and `scripts/windows/Invoke-BuildBackend.ps1` fail closed when `config/sources.lock.json` is missing, malformed, or not `VERIFIED` (`lock_ready_for_build: true`).
-- Currently, Debian 13 (`trixie`) `amd64` snapshot timestamps, `InRelease` SHA-256 digests, keyring SHA-256, and package versions/hashes are `null` / `UNVERIFIED`.
-- `arm64` (`tablet-tbx304l`) is intentionally separated and `UNRESOLVED`; it must never share the `amd64` lock.
-- Before dispatching CI, replace floating `@v4` references marked `# BLOCKER(UNVERIFIED_ACTION_SHA):` in `.github/workflows/validate.yml` and `.github/workflows/build-virtual.yml` with live-verified 40-char commit SHAs.
+- `scripts/linux/build-virtual.sh`, `scripts/linux/common.sh`, `scripts/linux/doctor.sh --require-lock`, and `scripts/windows/Invoke-BuildBackend.ps1` fail closed unless `config/sources.lock.json` parses without duplicate keys and has `verification_status: "VERIFIED"` and `lock_ready_for_build: true`.
+- **Debian 13 (`trixie` `13.8`, `amd64`) frozen snapshots verified via `gpgv` against snapshot-extracted `debian-archive-keyring.gpg` (`debian-archive-keyring_2025.1_all.deb`):**
+  - `trixie-base`: `https://snapshot.debian.org/archive/debian/20261220T204557Z/`
+  - `trixie-updates`: `https://snapshot.debian.org/archive/debian/20261220T204557Z/`
+  - `trixie-security`: `https://snapshot.debian.org/archive/debian-security/20261220T231429Z/`
+  - Scoped `Acquire::Check-Valid-Until=false` applies **only** to frozen `snapshot.debian.org` URLs while full GPG signature verification remains enforced.
+- **Pinned package maps:** `12` core `packages` (`console` base) and `22` minimal `desktop_packages` (including `cage`, `foot`, `pipewire`, `pipewire-bin`, `wireplumber`, `libspa-0.2-modules`, `libpam-systemd`, `dbus-user-session` `1.16.6-0+deb13u1`, `fonts-dejavu-core`, `fontconfig`, `libwayland-{client0,cursor0,egl1}`, `libxkbcommon0`, `kbd`, `libegl1`, `libgles2`, `libgl1-mesa-dri`, `mesa-libgallium`, `grim`, `wlr-randr`, `procps`). Zero GNOME, KDE, or Electron packages.
+- **`arm64` (`tablet-tbx304l`):** Strictly separate and `UNRESOLVED`; never shares the `amd64` lock.
+- **GitHub Actions pinning (live-verified 40-char commit SHAs):**
+  - `actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803` (`v6`, `node24`)
+  - `actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f` (`v6`, `node24`)
+  - `actions/download-artifact` (`v6`, `018cc2cf5baa6db3ef3c5f8a56943fffe632ef53`) is recorded in `sources.lock.json` as `node20` and is **not** used in any workflow; Job 2 (`phase05-desktop`) rebuilds `cyberdeckd`/`cyberdeckctl` locally instead.
 
 ---
 
-## 3. Windows-to-Linux Orchestration (`Invoke-BuildBackend.ps1`)
+## 3. Pure-Git CI Workflow (Standard Path, Zero `gh` CLI)
 
-`scripts/windows/Invoke-BuildBackend.ps1` supports `-Backend GitHub|Remote`, `-Target virtual-x86_64`, and `-Stage doctor|validate|build|build-and-smoke|fetch-artifact` (currently `-Profile console`).
-
-Safety defaults:
-- Refuses live dispatch/download without `-Authorized`.
-- Refuses build stages if `config/sources.lock.json` is not `VERIFIED`.
-- Requires an explicit numeric `-RunId` for `fetch-artifact` (never grabs an arbitrary newest artifact).
-- Enforces OpenSSH `BatchMode=yes`, `StrictHostKeyChecking=yes`, and bounded timeouts for `-Backend Remote`.
-- Excludes `artifacts/`, `work/`, `diagnostics/`, `recovery/`, `.git`, `target/`, private keys, `.env`, logs, and disk images when syncing sources over SSH.
-- Strictly verifies manifest fields, sizes, and SHA-256 digests before copying fetched outputs into `artifacts/virtual-x86_64/<build-id>/`.
-
-### Dry-Run Preview (Safe Offline)
+Push `main` to trigger `.github/workflows/validate.yml` (JSON/TOML checks, lock contract, `bash -n`, `shellcheck -S warning -x`, Python unit tests, doctor report). Push a `virtual-build-*` tag to trigger `.github/workflows/build-virtual.yml`:
 
 ```powershell
-powershell -NoProfile -File .\scripts\windows\Invoke-BuildBackend.ps1 `
-  -Backend GitHub -Target virtual-x86_64 -Stage doctor -DryRun
-
-powershell -NoProfile -File .\scripts\windows\Invoke-BuildBackend.ps1 `
-  -Backend Remote -Target virtual-x86_64 -Stage doctor -RemoteHostAlias <ssh-config-alias> `
-  -RemoteWorkDir /srv/cyberdeck-build -DryRun
+git tag virtual-build-012
+git push origin virtual-build-012
 ```
 
-### GitHub Actions Backend (Requires Authorized Repo, Pinned SHAs, and `gh auth login`)
+`.github/workflows/build-virtual.yml` runs two strictly ordered jobs with `permissions: contents: read`:
 
-```powershell
-# 1. Verify runner tools (must print CYBERDECK_BUILDER_READY in CI log)
-powershell -NoProfile -File .\scripts\windows\Invoke-BuildBackend.ps1 `
-  -Backend GitHub -Target virtual-x86_64 -Stage doctor -Authorized
+1. **`phase04-console`:** Installs builder tools (incl. `dpkg-dev`, `binutils`), fetches and `gpgv`-verifies the pinned keyring and all 3 `InRelease` files, runs `bash -n` + `shellcheck -S warning -x` across scripts/init/profile/session/deb maintainer scripts, runs `doctor.sh --require-lock`, runs Rust `1.97.1` `fmt`/`clippy -D warnings`/`test --workspace --locked` (incl. `linux_socket_tests.rs`)/`build --release`, records `file`/`readelf -h/-d/-V`/`ldd` (`phase04-elf-ldd.txt`), packages `cyberdeck-telemetry_0.1.0_amd64.deb` via `scripts/linux/build-telemetry-deb.sh`, builds and verifies the `console` bundle, and runs QEMU smoke checks for Phase 03 (`CYBERDECK_BOOT_OK`) and Phase 04 (`CYBERDECK_PHASE04_OK`). Uploads `cyberdeck-virtual-x86_64-console-<run_id>`, `cyberdeck-telemetry-deb-<run_id>`, and `cyberdeck-phase04-smoke-<run_id>`.
+2. **`phase05-desktop` (`needs: phase04-console`):** Installs minimal Wayland dev headers (`pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev`), rebuilds `cyberdeck-telemetry_0.1.0_amd64.deb`, runs `fmt`/`clippy`/`test`/`build --release` on `crates/shell`, records `phase05-elf-ldd.txt`, builds and verifies the `desktop` bundle, runs QEMU `1280x800` smoke on `virtio-vga` (`CYBERDECK_PHASE05_OK`) with local-only QMP `--capture-screendump`, extracts genuine `CYBERDECK_METRICS`, and uploads `cyberdeck-virtual-x86_64-desktop-<run_id>` and `cyberdeck-phase05-smoke-<run_id>`.
 
-# 2. Dispatch build + automated QEMU serial smoke test (requires VERIFIED source lock)
-powershell -NoProfile -File .\scripts\windows\Invoke-BuildBackend.ps1 `
-  -Backend GitHub -Target virtual-x86_64 -Stage build-and-smoke -Profile console -Authorized
+Manual `workflow_dispatch` also accepts `stage` (`doctor|build|build-and-smoke`), optional `build_id`, `timeout_seconds` (`30`–`600`, default `240`), and `run_desktop` (default `true`).
 
-# 3. Fetch and verify an explicit numeric run ID
-powershell -NoProfile -File .\scripts\windows\Invoke-BuildBackend.ps1 `
-  -Backend GitHub -Target virtual-x86_64 -Stage fetch-artifact -RunId <numeric-run-id> -Authorized
-```
-
-### Remote SSH Linux Backend (Requires Pre-Configured Alias and Verified `known_hosts`)
+### Optional Orchestrator (`scripts/windows/Invoke-BuildBackend.ps1`)
+`Invoke-BuildBackend.ps1` remains available for `-Backend Remote` (SSH with `BatchMode=yes`, `StrictHostKeyChecking=yes`, bounded timeouts) or `-Backend GitHub` (only if `gh` is manually installed and authorized). It enforces `-Authorized`, `-Profile console`, and strict SHA-256 verification before copying into `artifacts/virtual-x86_64/<build-id>/`.
 
 ```powershell
 powershell -NoProfile -File .\scripts\windows\Invoke-BuildBackend.ps1 `
   -Backend Remote -Target virtual-x86_64 -Stage doctor `
-  -RemoteHostAlias <ssh-config-alias> -RemoteWorkDir /srv/cyberdeck-build -Authorized
-
-powershell -NoProfile -File .\scripts\windows\Invoke-BuildBackend.ps1 `
-  -Backend Remote -Target virtual-x86_64 -Stage build-and-smoke -Profile console `
-  -RemoteHostAlias <ssh-config-alias> -RemoteWorkDir /srv/cyberdeck-build -Authorized
+  -RemoteHostAlias <ssh-config-alias> -RemoteWorkDir /srv/cyberdeck-build -DryRun
 ```
 
 ---
 
-## 4. Direct Linux Builder Commands (Identical in CI or Remote Host)
+## 4. Direct Linux Builder Commands
 
-These commands execute only on a Linux builder inside a native Linux filesystem:
+Execute only on a native Linux filesystem:
 
 ```bash
-# 1. Check builder readiness (exits 0 and prints CYBERDECK_BUILDER_READY only when all required checks pass)
-bash scripts/linux/doctor.sh --workspace /srv/cyberdeck-build/work
-bash scripts/linux/doctor.sh --workspace /srv/cyberdeck-build/work --require-lock
+# 1. Check builder readiness (prints CYBERDECK_BUILDER_READY only when all required checks pass)
+bash scripts/linux/doctor.sh --workspace /srv/cyberdeck-build/work --keyring /path/to/debian-archive-keyring.gpg --require-lock
 
-# 2. Build minimal console direct-boot bundle (requires VERIFIED config/sources.lock.json)
-bash scripts/linux/build-virtual.sh --profile console --out /srv/cyberdeck-build/out
+# 2. Package pre-built cyberdeckd + cyberdeckctl into cyberdeck-telemetry_0.1.0_amd64.deb
+bash scripts/linux/build-telemetry-deb.sh \
+  --bin-dir target/x86_64-unknown-linux-gnu/release \
+  --out /srv/cyberdeck-build/pkgs/cyberdeck-telemetry_0.1.0_amd64.deb
 
-# Optional flags supported by build-virtual.sh:
-#   --lock <file>           (default: config/sources.lock.json)
-#   --workspace <dir>       (default: work/)
-#   --build-id <id>         ([A-Za-z0-9._-]+)
-#   --image-size-mb <MB>    (explicit ext4 size override)
-#   --dry-run               (validate arguments, environment, and lock without building)
+# 3. Build minimal console recovery bundle (with optional --telemetry-deb)
+sudo bash scripts/linux/build-virtual.sh \
+  --profile console \
+  --out /srv/cyberdeck-build/out-console \
+  --workspace /srv/cyberdeck-build/work \
+  --keyring /path/to/debian-archive-keyring.gpg \
+  --telemetry-deb /srv/cyberdeck-build/pkgs/cyberdeck-telemetry_0.1.0_amd64.deb
 
-# 3. Verify bundle structure, manifest, SHA-256 sums, file types, and read-only e2fsck
-bash scripts/linux/verify-artifacts.sh /srv/cyberdeck-build/out
+# 4. Build lightweight desktop bundle (requires --telemetry-deb and --shell-bin)
+sudo bash scripts/linux/build-virtual.sh \
+  --profile desktop \
+  --out /srv/cyberdeck-build/out-desktop \
+  --workspace /srv/cyberdeck-build/work \
+  --keyring /path/to/debian-archive-keyring.gpg \
+  --telemetry-deb /srv/cyberdeck-build/pkgs/cyberdeck-telemetry_0.1.0_amd64.deb \
+  --shell-bin /srv/cyberdeck-build/pkgs/cyberdeck-shell
+
+# 5. Verify bundle structure, manifest, SHA-256 sums, file types, and read-only e2fsck
+bash scripts/linux/verify-artifacts.sh /srv/cyberdeck-build/out-desktop
 ```
 
-On non-Linux hosts, `bash scripts/linux/verify-artifacts.sh --skip-fs-checks <artifact-directory>` runs the manifest and digest checks and honestly prints `SKIP:` for `file` and `e2fsck`.
+Additional `build-virtual.sh` flags: `--lock <file>`, `--build-id <id>`, `--image-size-mb <MB>`, `--dry-run`. On non-Linux hosts, `bash scripts/linux/verify-artifacts.sh --skip-fs-checks <artifact-directory>` runs manifest and digest checks and honestly prints `SKIP:` for `file` and `e2fsck`.
 
 ---
 
-## 5. Artifact Bundle Layout (`artifacts/virtual-x86_64/<build-id>/`)
+## 5. Verified Artifact Bundle Layout (`virtual-build-011`, commit `e2461d3d1cf0`)
 
-A valid `qemu-direct-linux` bundle contains exactly these 8 required files (plus optional `vm-serial.log` produced only after a real VM boot):
+Each `qemu-direct-linux` bundle contains 8 required files (plus optional `vm-serial.log` produced after a real VM boot): `kernel`, `initramfs`, `rootfs.ext4`, `manifest.json`, `SHA256SUMS`, `boot-instructions.md`, `build.log`, and `package-manifest.txt`. It is **not** a standalone bootable ISO.
 
-- `kernel` (generic Debian `amd64` kernel)
-- `initramfs` (matching initramfs generated for the exact kernel release)
-- `rootfs.ext4` (raw `ext4` root filesystem created via `mke2fs -t ext4 -d`, **not** a standalone ISO)
-- `manifest.json` (metadata, sizes, SHA-256 digests, verification states)
-- `SHA256SUMS` (LF-only digests cross-checked against `manifest.json` and disk)
-- `boot-instructions.md`
-- `build.log`
-- `package-manifest.txt`
-- `vm-serial.log` (optional post-build smoke output; omitted when no VM run has occurred)
+| Bundle (`artifacts/virtual-x86_64/<build-id>/`) | Profile | Installed `.deb` Count | `kernel` | `initramfs` | `rootfs.ext4` |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `virtual-x86_64-20261221T124305Z-e2461d3d1cf0` | `console` | `106` | `12,199,872` B | `36,699,333` B | `1,073,741,824` B (`1024 MiB`) |
+| `virtual-x86_64-20261221T125227Z-e2461d3d1cf0` | `desktop` | `274` | `12,199,872` B | `36,703,395` B | `1,543,503,872` B (`1472 MiB`) |
 
-Unexpected files, symlinks, subdirectories, path traversal entries, duplicate names, or tampered digests cause `verify-artifacts.sh` and `Invoke-BuildBackend.ps1` to fail closed.
+Verified `glibc` symbol ceilings from CI `readelf -V` reports (`work/ci-run-50803039673/`):
+- `cyberdeckd` / `cyberdeckctl` (Phase 04): max `GLIBC_2.34` (built on `ubuntu-24.04`, compatible with Debian 13 `libc6 2.41`).
+- `cyberdeck-shell` (Phase 05): max `GLIBC_2.39` (compatible with Debian 13 `libc6 2.41`).
+
+Unexpected files, symlinks, subdirectories, path traversal entries, duplicate names, or tampered digests cause `verify-artifacts.sh`, `qemu_smoke.py`, and `Invoke-BuildBackend.ps1` to fail closed.
 
 ---
 
 ## 6. Profiles Status
 
-Seven TOML profiles exist under `config/profiles/` so optional modules stay out of the minimal base:
+Seven TOML profiles exist under `config/profiles/` so optional modules stay out of `console` and `desktop`:
 
-| Profile | Config | `build-virtual.sh` Support | Package Lock Status |
+| Profile | Config | `build-virtual.sh` Support | Verified Status |
 | --- | --- | --- | --- |
-| `console` | `config/profiles/console.toml` | Implemented (Linux run pending) | `PENDING_PHASE_01_VERIFICATION` |
-| `desktop` | `config/profiles/desktop.toml` | Not yet implemented | `PENDING_PHASE_01_VERIFICATION` |
-| `gaming` | `config/profiles/gaming.toml` | Not yet implemented | `PENDING_PHASE_01_VERIFICATION` |
-| `security` | `config/profiles/security.toml` | Not yet implemented | `PENDING_PHASE_01_VERIFICATION` |
-| `dev` | `config/profiles/dev.toml` | Not yet implemented | `PENDING_PHASE_01_VERIFICATION` |
-| `home-lab` | `config/profiles/home-lab.toml` | Not yet implemented | `PENDING_PHASE_01_VERIFICATION` |
-| `full` | `config/profiles/full.toml` | Not yet implemented | `PENDING_PHASE_01_VERIFICATION` |
-
-Build verification and package sizes will be recorded only after real Linux builds execute.
+| `console` | `config/profiles/console.toml` | Implemented | **PASS** (12 core packages locked; `106` installed `.deb`s; CI + VM verified) |
+| `desktop` | `config/profiles/desktop.toml` | Implemented | **PASS** (22 desktop packages locked; `274` installed `.deb`s; CI + `1280x800` VM verified) |
+| `gaming` | `config/profiles/gaming.toml` | Not yet wired into rootfs builder | `BLOCKED` (Phase 07 host Rust + snapshot probe complete; `libretro-snes9x` & `moonlight-qt` `NOT_IN_MAIN`; VM pending) |
+| `security` | `config/profiles/security.toml` | Not yet wired into rootfs builder | `BLOCKED` (Phase 08A host Rust + snapshot probe complete; VM loopback/pcap pending; monitor mode `UNTESTED`) |
+| `dev` | `config/profiles/dev.toml` | Not yet wired into rootfs builder | `BLOCKED` (Phase 08B host Rust + snapshot probe complete; VM compile/ABI pending) |
+| `home-lab` | `config/profiles/home-lab.toml` | Not yet wired into rootfs builder | `BLOCKED` (Phase 08C host Rust + snapshot probe complete; live SSH/Docker `UNTESTED`) |
+| `full` | `config/profiles/full.toml` | Not yet wired into rootfs builder | `BLOCKED` (composite profile extending `desktop`, `gaming`, `security`, `dev`, `home-lab`) |
 
 ---
 
-## 7. Next Steps for Local Artifact Verification
+## 7. Next Steps for Local Verification
 
-After fetching a verified bundle into `artifacts/virtual-x86_64/<build-id>/`, proceed to [RUN_VM.md](./RUN_VM.md) to boot a disposable copy or QCOW2 overlay in QEMU.
+After obtaining a verified bundle under `artifacts/virtual-x86_64/<build-id>/`, proceed to [RUN_VM.md](./RUN_VM.md) to boot a disposable QCOW2 overlay in QEMU (with `-ConfigureDevLogin` for interactive password login and `-ConsoleRecovery` for direct console boot).

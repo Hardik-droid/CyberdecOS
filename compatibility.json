@@ -9,11 +9,20 @@
   "base_distribution": {
     "distribution": "debian",
     "release": "13",
+    "point_release": "13.8",
     "suite": "trixie",
     "debian_arch": "amd64",
     "gnu_triple": "x86_64-linux-gnu",
-    "source_lock_status": "UNVERIFIED",
-    "lock_ready_for_build": false
+    "kernel_version": "6.12.122+deb13-amd64",
+    "source_lock_status": "VERIFIED",
+    "lock_ready_for_build": true,
+    "console_pinned_packages": 12,
+    "desktop_pinned_packages": 22,
+    "snapshot_timestamps": {
+      "debian": "20261220T204557Z",
+      "debian-security": "20261220T231429Z"
+    },
+    "arm64_status": "UNRESOLVED"
   },
   "licensing": {
     "root_license_file_present": false,
@@ -23,143 +32,166 @@
     "distribution_blocked_pending_license_review": true,
     "notes": "No repository root LICENSE file exists. crates/shell/Cargo.toml selects GPL-3.0-only from Slint's dual license (GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0). Resolve license compatibility before distributing binaries."
   },
-  "source_commit": null,
-  "recorded_from_phase_reports_utc": "2026-12-21T01:51:17Z",
+  "source_commit": "6bdaa1be4481",
+  "last_verified_ci_artifact_commit": "e2461d3d1cf0",
+  "last_verified_ci_run_id": "50803039673",
+  "last_verified_ci_tag": "virtual-build-011",
+  "recorded_from_phase_reports_utc": "2026-12-21T18:49:34Z",
   "host_validation_environment": {
     "os": "Windows 11 Home (64-bit)",
     "shell": "Windows PowerShell 5.1",
     "python": "3.13.7",
-    "rustc_observed_local": "1.97.1 (via stable-x86_64-pc-windows-msvc)",
+    "rustc_observed_local": "1.97.1 (8bab26f4f 2026-07-14)",
     "wsl_required": false,
     "docker_desktop_required": false,
-    "qemu_installed_locally": false,
-    "linux_builder_configured": false
+    "gh_cli_required": false,
+    "qemu_installed_locally": true,
+    "qemu_version": "11.2.0 (v11.2.0-12142-g6a538989ad)",
+    "linux_builder_configured": true,
+    "linux_builder_backend": "GitHub Actions ubuntu-24.04 (pure-Git tag push)"
   },
   "subsystems": {
     "host_checks": {
-      "status": "PASS_HOST_ONLY",
+      "status": "PASS",
       "phase": "00",
       "evidence": "docs/phase-reports/phase-00.md",
       "tested_on": "Windows 11 Home / PowerShell 5.1 / Python 3.13.7",
-      "notes": "cyberdeck.ps1 doctor, status, help, PowerShell AST checks, py_compile, negative config checks, and spaces-in-path checks passed (14/14). Not a Linux build or boot test."
+      "notes": "cyberdeck.ps1 doctor, status, help, PowerShell AST checks, py_compile, negative config checks, and spaces-in-path checks passed (14/14)."
     },
     "build_pipeline": {
-      "status": "BLOCKED",
+      "status": "PASS",
       "phase": "01",
       "evidence": "docs/phase-reports/phase-01.md",
-      "host_checks": "PASS_SYNTAX_AND_FAIL_CLOSED",
-      "linux_runner_execution": "BLOCKED",
-      "source_lock_verification": "UNVERIFIED",
-      "github_actions_sha_pinning": "BLOCKED",
-      "notes": "Local syntax, YAML, JSON, bash -n, and Invoke-BuildBackend.ps1 dry-run/fail-closed checks passed. No live Linux builder has emitted CYBERDECK_BUILDER_READY, gh CLI is absent locally, and config/sources.lock.json remains UNVERIFIED."
+      "host_checks": "PASS",
+      "linux_runner_execution": "PASS",
+      "source_lock_verification": "VERIFIED",
+      "github_actions_sha_pinning": "VERIFIED_V6_NODE24",
+      "notes": "Pure-Git validate.yml (run 50717707905) and two-job build-virtual.yml (runs 50787392049, 50803039673) passed on ubuntu-24.04 with gpgv snapshot verification, shellcheck -S warning -x, and doctor.sh CYBERDECK_BUILDER_READY. download-artifact@v6 (node20) is unused."
     },
     "rootfs": {
-      "status": "BLOCKED",
+      "status": "PASS",
       "phase": "02",
       "evidence": "docs/phase-reports/phase-02.md",
-      "host_checks": "PASS_VERIFIER_UNIT_TESTS",
-      "linux_rootfs_build": "NOT_STARTED",
-      "e2fsck_and_file_check": "BLOCKED",
-      "notes": "Verifier unit tests (25 tests, 1 symlink test skipped on Windows) and bash -n checks passed. No Debian 13 amd64 kernel, initramfs, rootfs.ext4, manifest.json, or SHA256SUMS bundle has been built."
+      "host_checks": "PASS",
+      "linux_rootfs_build": "PASS",
+      "e2fsck_and_file_check": "PASS",
+      "console_installed_deb_count": 106,
+      "desktop_installed_deb_count": 274,
+      "notes": "Debian 13.8 trixie amd64 bundles built via mmdebstrap + mke2fs -t ext4 -d + e2fsck -n -f on commit e2461d3d1cf0 (virtual-build-011)."
     },
     "qemu_boot": {
-      "status": "BLOCKED",
+      "status": "PASS",
       "phase": "03",
       "evidence": "docs/phase-reports/phase-03.md",
-      "host_checks": "PASS_MOCKED_HARNESS_UNIT_TESTS",
-      "real_qemu_boot": "NOT_STARTED",
-      "consecutive_fresh_boots": "NOT_STARTED",
-      "notes": "qemu_smoke.py unit tests (29 mocked/synthetic tests) and Start-Virtual.ps1 AST/fail-closed checks passed. Real QEMU direct-kernel boot is blocked by missing Phase 02 bundle and missing local qemu-system-x86_64.exe."
+      "host_checks": "PASS",
+      "real_qemu_boot": "PASS",
+      "consecutive_fresh_boots": "PASS",
+      "negative_tamper_missing_wrong_target": "PASS",
+      "notes": "Verified on GitHub Actions ubuntu-24.04 TCG and local Windows 11 QEMU 11.2.0 TCG with disposable QCOW2 overlays, original SHA-256 preserved, and 4/4 Phase 09 negative tests exiting 2 BAD_ARTIFACT with qemu_launched=false."
     },
     "telemetry_rust_host_tests": {
-      "status": "PASS_HOST_ONLY",
+      "status": "PASS",
       "phase": "04",
       "evidence": "docs/phase-reports/phase-04.md",
       "windows_host_tests": "PASS",
-      "linux_socket_integration_tests": "BLOCKED",
-      "debian_package_build": "BLOCKED",
-      "live_vm_telemetry": "BLOCKED",
-      "notes": "cargo fmt, clippy -D warnings, and 22 workspace unit tests passed on Windows (core: 9, protocol: 4, daemon: 4, ctl: 5). Linux Unix socket tests, systemd-analyze verify, glibc ELF inspection, .deb packaging, and VM checks remain blocked."
+      "linux_socket_integration_tests": "PASS",
+      "debian_package_build": "PASS",
+      "live_vm_telemetry": "PASS",
+      "glibc_max_version": "GLIBC_2.34",
+      "notes": "Root workspace passed Phase 09 fmt/clippy/test (23/23 on Windows). Linux CI verified linux_socket_tests.rs, cyberdeck-telemetry_0.1.0_amd64.deb (dpkg-shlibdeps + systemd-analyze verify), non-root cyberdeckd, nobody denied, cyber IPC, and restart recovery (Phase 09 CYBERDECK_PHASE04_OK 2/2 PASS)."
     },
     "slint_ui_host_tests": {
-      "status": "PASS_HOST_ONLY",
+      "status": "PASS",
       "phase": "05",
       "evidence": "docs/phase-reports/phase-05.md",
       "windows_host_tests": "PASS",
       "contrast_audit": "PASS",
-      "linux_wayland_build": "BLOCKED",
-      "notes": "Standalone crates/shell passed cargo fmt, clippy -D warnings, 7 unit tests, and WCAG contrast verification (21 pairs) on Windows. Linux backend-winit-wayland compilation and runtime launch are blocked."
+      "linux_wayland_build": "PASS",
+      "glibc_max_version": "GLIBC_2.39",
+      "notes": "crates/shell duplicate test block at src/lib.rs:681-752 removed in Phase 09; fmt, clippy -D warnings, and 17/17 tests pass on Windows. Linux backend-winit-wayland release binary verified on run 50803039673."
     },
     "wayland_cage_pipewire": {
-      "status": "BLOCKED",
+      "status": "PASS",
       "phase": "05",
       "evidence": "docs/phase-reports/phase-05.md",
-      "cage_session_launch": "BLOCKED",
-      "terminal_focus_return": "BLOCKED",
-      "pipewire_test_sink_stream": "BLOCKED",
-      "visual_gui_inspection": "BLOCKED",
-      "daemon_restart_recovery": "BLOCKED",
-      "notes": "No Wayland/Cage/PipeWire session, screenshot, interaction test, or audible playback test has executed."
+      "cage_session_launch": "PASS",
+      "terminal_focus_return": "PASS",
+      "pipewire_test_sink_stream": "PASS",
+      "visual_gui_inspection": "PASS",
+      "daemon_restart_recovery": "PASS",
+      "notes": "Phase 09 verified CYBERDECK_PHASE05_OK 2/2 PASS (backend=drm, PIPEWIRE:STREAM_OK_PW_PLAY, FOOT_CLIENT:OK, DAEMON_RESTART_SURVIVED:OK, grim 92013/93430 B, QMP 1280x800 PPM 3072016 B). Caveat: early sysfs probe logged NOT_OBSERVED(drm=none,fb0=none) before DRM came up."
     },
     "apps_settings": {
-      "status": "BLOCKED",
+      "status": "PASS",
       "phase": "06",
       "evidence": "docs/phase-reports/phase-06.md",
-      "host_checks": "PASS_SCHEMA_AND_UNIT_TESTS",
-      "vm_app_launch": "BLOCKED",
-      "systemd_logind_power_dbus": "BLOCKED",
-      "network_dbus_provider": "BLOCKED",
-      "notes": "App/settings schemas, candidate descriptors (candidate_unverified), and 27 Python unit tests passed on Windows. Debian 13 package paths, Rust launcher wiring, atomic POSIX 0600 writes, and D-Bus power/network tests remain blocked."
+      "host_checks": "PASS",
+      "vm_app_launch": "PASS",
+      "systemd_logind_power_dbus": "ACCESS_DENIED_NO_POLKITD",
+      "network_dbus_provider": "HONEST_UNAVAILABLE_REPORTING",
+      "notes": "CYBERDECK_PHASE06_OK PASS in CI (50803039673), cold boot, and Phase 09 (work/phase09-bench/desktop-phase06-smoke.json): apps discovery, corrupt settings.toml recovery, foot --working-directory, and files/network/settings 1280x800 screenshots verified. Minimal Debian 13 omits polkitd so CanReboot returns Access denied honestly."
     },
     "gaming": {
       "status": "BLOCKED",
       "phase": "07",
       "evidence": "docs/phase-reports/phase-07.md",
-      "profile_validation": "PASS_CONFIG_PREP_ONLY",
+      "profile_validation": "PASS",
+      "rust_host_tests": "PASS",
+      "debian13_snapshot_probe": "PASS_PARTIAL_NOT_IN_MAIN",
       "runtime_status": "NOT_STARTED",
       "gameplay_status": "NOT_STARTED",
       "moonlight_sunshine_streaming": "BLOCKED",
-      "notes": "Optional profile config/profiles/gaming.toml and spec docs/modules/GAMING.md exist; all candidate packages are PENDING_PHASE_01_VERIFICATION. No ROMs/BIOS distributed, no emulator/streaming tests run."
+      "notes": "gaming.rs, RetroArch fixed-argv launcher, and GamingPanel pass host tests. Snapshot probe found retroarch/gambatte/mgba/nestopia/evtest in main; libretro-snes9x and moonlight-qt are NOT_IN_MAIN. Live QEMU ROM, controller, and streaming tests pending."
     },
     "security_toolkit": {
       "status": "BLOCKED",
       "phase": "08A",
       "evidence": "docs/phase-reports/phase-08.md",
-      "profile_validation": "PASS_CONFIG_PREP_ONLY",
+      "profile_validation": "PASS",
+      "rust_host_tests": "PASS",
+      "debian13_snapshot_probe": "PASS",
       "offline_pcap_analysis": "BLOCKED",
       "privilege_separated_capture": "BLOCKED",
       "wifi_monitor_mode": "UNTESTED",
       "wifi_packet_injection": "UNTESTED",
-      "notes": "Optional profile config/profiles/security.toml and spec docs/modules/SECURITY_TOOLKIT.md enforce authorized-lab-only scope. No live capture or network scanning executed."
+      "notes": "security.rs enforces authorized-lab-only validation and bounded offline pcap argv; Debian 13 snapshot verified candidate packages. Live VM loopback/pcap tests pending; Wi-Fi monitor mode/injection UNTESTED."
     },
     "developer_workstation": {
       "status": "BLOCKED",
       "phase": "08B",
       "evidence": "docs/phase-reports/phase-08.md",
-      "profile_validation": "PASS_CONFIG_PREP_ONLY",
+      "profile_validation": "PASS",
+      "rust_host_tests": "PASS",
+      "debian13_snapshot_probe": "PASS",
       "vm_compile_run_smoke": "BLOCKED",
       "glibc_abi_verification": "BLOCKED",
       "remote_ssh_offload": "BLOCKED",
-      "notes": "Optional profile config/profiles/dev.toml and spec docs/modules/DEV_WORKSTATION.md prepared. Package locks and VM compile/ABI tests pending."
+      "notes": "dev.rs and Debian 13 snapshot probe (21 packages across Phase 08) verified on host; live VM C/Rust/Python compile/ABI and remote SSH offload tests pending."
     },
     "home_lab_client": {
       "status": "BLOCKED",
       "phase": "08C",
       "evidence": "docs/phase-reports/phase-08.md",
-      "profile_validation": "PASS_CONFIG_PREP_ONLY",
-      "host_record_unit_tests": "NOT_STARTED",
+      "profile_validation": "PASS",
+      "host_record_unit_tests": "PASS",
+      "debian13_snapshot_probe": "PASS",
       "authorized_ssh_integration": "UNTESTED",
       "optional_docker_read_only_status": "UNTESTED",
-      "notes": "Optional profile config/profiles/home-lab.toml and spec docs/modules/HOME_LAB.md forbid password storage, disabled host-key checking, and auto-granted Docker socket access."
+      "notes": "homelab.rs enforces StrictHostKeyChecking=yes, BatchMode=yes, zero raw passwords, and atomic 0o600 hosts.toml saves. Live SSH and optional Docker read-only checks UNTESTED."
     },
     "security_scanning": {
       "status": "NOT_RUN",
       "phase": "09",
       "evidence": "SECURITY.md",
-      "rust_lockfile_present": true,
-      "debian_lock_verified": false,
+      "rust_root_lockfile_present": true,
+      "rust_root_lockfile_packages": 15,
+      "rust_shell_lockfile_present": true,
+      "rust_shell_lockfile_packages": 527,
+      "debian_lock_verified": true,
+      "debian_console_manifest_packages": 106,
+      "debian_desktop_manifest_packages": 274,
       "cve_scan_executed": false,
-      "notes": "No automated CVE or dependency vulnerability scan has been executed yet. Scanner database date is null."
+      "notes": "No automated CVE/vulnerability scanner has executed against Cargo.lock, crates/shell/Cargo.lock, or Debian package manifests. Scanner database date is null."
     },
     "tablet_tbx304l": {
       "status": "NOT_SUPPORTED",
@@ -179,65 +211,106 @@
     "console": {
       "config": "config/profiles/console.toml",
       "builder_implemented": true,
-      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
-      "built": false,
-      "tested_in_vm": false
+      "package_lock_status": "VERIFIED",
+      "built": true,
+      "tested_in_vm": true
     },
     "desktop": {
       "config": "config/profiles/desktop.toml",
-      "builder_implemented": false,
-      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
-      "built": false,
-      "tested_in_vm": false
+      "builder_implemented": true,
+      "package_lock_status": "VERIFIED",
+      "built": true,
+      "tested_in_vm": true
     },
     "gaming": {
       "config": "config/profiles/gaming.toml",
       "builder_implemented": false,
-      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "package_lock_status": "SNAPSHOT_PROBED_PARTIAL_NOT_IN_MAIN",
       "built": false,
       "tested_in_vm": false
     },
     "security": {
       "config": "config/profiles/security.toml",
       "builder_implemented": false,
-      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "package_lock_status": "SNAPSHOT_PROBED_IN_MAIN",
       "built": false,
       "tested_in_vm": false
     },
     "dev": {
       "config": "config/profiles/dev.toml",
       "builder_implemented": false,
-      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "package_lock_status": "SNAPSHOT_PROBED_IN_MAIN",
       "built": false,
       "tested_in_vm": false
     },
     "home-lab": {
       "config": "config/profiles/home-lab.toml",
       "builder_implemented": false,
-      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "package_lock_status": "SNAPSHOT_PROBED_IN_MAIN",
       "built": false,
       "tested_in_vm": false
     },
     "full": {
       "config": "config/profiles/full.toml",
       "builder_implemented": false,
-      "package_lock_status": "PENDING_PHASE_01_VERIFICATION",
+      "package_lock_status": "COMPOSITE_NOT_LOCKED",
       "built": false,
       "tested_in_vm": false
     }
   },
   "metrics": {
-    "console_ram_mb": null,
-    "gui_idle_ram_mb": null,
-    "shell_rss_mb": null,
-    "boot_time_seconds": null,
-    "image_size_bytes": null,
-    "cpu_idle_percent": null,
+    "console_ram_mb": 150.2795,
+    "gui_idle_ram_mb": 230.477,
+    "shell_rss_mb": 23.861,
+    "boot_time_seconds": 39.345,
+    "image_size_bytes": 1073741824,
+    "cpu_idle_percent": 38.05,
     "app_startup_seconds": null,
     "cve_db_date": null
   },
+  "metrics_detail": {
+    "measurement_status": "MEASURED",
+    "contains_synthetic_data": false,
+    "environment": "Windows 11 AMD64, QEMU 11.2.0 TCG, 2 vCPUs, 2048 MiB, disposable QCOW2 overlay, kernel 6.12.122+deb13-amd64",
+    "console": {
+      "source_file": "work/phase09-bench/console-summary.json",
+      "build_id": "virtual-x86_64-20261221T124305Z-e2461d3d1cf0",
+      "runs": 2,
+      "boot_time_seconds": { "min": 37.98, "median": 39.345, "max": 40.71 },
+      "console_ram_mb": { "min": 149.254, "median": 150.2795, "max": 151.305 },
+      "cpu_idle_percent": null,
+      "rootfs_size_bytes": 1073741824,
+      "bundle_total_bytes": 1122713855
+    },
+    "desktop": {
+      "source_file": "work/phase09-bench/desktop-summary.json",
+      "build_id": "virtual-x86_64-20261221T125227Z-e2461d3d1cf0",
+      "runs": 2,
+      "boot_time_seconds": { "min": 68.568, "median": 69.0045, "max": 69.441 },
+      "console_ram_mb_pre_gui": { "min": 178.523, "median": 180.248, "max": 181.973 },
+      "gui_idle_ram_mb": { "min": 229.809, "median": 230.477, "max": 231.145 },
+      "shell_rss_mb": { "min": 23.859, "median": 23.861, "max": 23.863 },
+      "cpu_idle_percent": { "min": 37.01, "median": 38.05, "max": 39.09 },
+      "app_startup_seconds": null,
+      "rootfs_size_bytes": 1543503872,
+      "bundle_total_bytes": 1592750671
+    },
+    "phase09_negative_tests": {
+      "tampered_size": "PASS_BAD_ARTIFACT_EXIT_2",
+      "tampered_same_size_digest": "PASS_BAD_ARTIFACT_EXIT_2",
+      "missing_initramfs": "PASS_BAD_ARTIFACT_EXIT_2",
+      "wrong_target_tablet": "PASS_BAD_ARTIFACT_EXIT_2"
+    },
+    "phase09_regression_tests": {
+      "root_rust_passed": 23,
+      "shell_rust_passed": 17,
+      "python_unittest_passed": 160,
+      "python_unittest_skipped_windows": 3,
+      "failed": 0
+    }
+  },
   "optimization_goals_informational_only": {
-    "note": "Targets from CYBERDECK_PLAYBOOK.md Phase 09. NOT measured results and NOT pass/fail release gates.",
+    "note": "Targets from CYBERDECK_PLAYBOOK.md Phase 09. NOT pass/fail release gates.",
     "console_ram_mb_below": 200,
     "gui_idle_ram_mb_below": 350,
     "shell_rss_mb_below": 80

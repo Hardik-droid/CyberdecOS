@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "project": "cyberdeck-os",
-  "active_phase": "08",
+  "active_phase": "09",
   "phases": {
     "00": {
       "title": "Repository, host doctor, guardrails",
@@ -673,6 +673,55 @@
           "expected_exit_code": 0,
           "timestamp": "2026-12-21T18:33:04Z",
           "log_path": "docs/phase-reports/phase-08.md",
+          "result": "PASS"
+        }
+      ]
+    },
+    "09": {
+      "title": "Virtual edition release, performance and regression",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-21T18:53:00Z",
+      "report_path": "docs/phase-reports/phase-09.md",
+      "blocker_summary": "Phase 09 benchmarks (console 150.28 MB, desktop idle 230.48 MB, shell RSS 23.86 MB), 4/4 negative tamper/missing/wrong-target tests, 200/200 host regression tests, and v0.1 release docs PASS; release_status remains BLOCKED_NOT_RELEASED pending automated CVE scan (NOT_RUN), root LICENSE vs GPL-3.0-only resolution, and optional Phases 07-08 VM gates.",
+      "tests": [
+        {
+          "name": "phase09-console-benchmarks",
+          "command": "py -3 scripts/ci/measure_vm.py (2 runs on virtual-x86_64-20261221T124305Z-e2461d3d1cf0)",
+          "environment": "Windows 11 Home, QEMU 11.2.0 TCG, 2 vCPUs, 2048 MiB",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T18:49:53Z",
+          "log_path": "work/phase09-bench/console-summary.json",
+          "result": "PASS"
+        },
+        {
+          "name": "phase09-desktop-benchmarks",
+          "command": "py -3 scripts/ci/measure_vm.py (2x phase05_smoke + 1x phase06_smoke on virtual-x86_64-20261221T125227Z-e2461d3d1cf0)",
+          "environment": "Windows 11 Home, QEMU 11.2.0 TCG, 2 vCPUs, 2048 MiB, virtio-vga 1280x800",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T18:49:53Z",
+          "log_path": "work/phase09-bench/desktop-summary.json",
+          "result": "PASS"
+        },
+        {
+          "name": "phase09-negative-artifact-suite",
+          "command": "py -3 scripts/ci/qemu_smoke.py negative tests (tampered size, tampered SHA-256, missing initramfs, wrong target)",
+          "environment": "Windows 11 Home, Python 3.13.7 (QEMU never launched)",
+          "exit_code": 2,
+          "expected_exit_code": 2,
+          "timestamp": "2026-12-21T18:49:53Z",
+          "log_path": "work/phase09-bench/neg-tampered-digest.json",
+          "result": "PASS"
+        },
+        {
+          "name": "phase09-full-regression-suite",
+          "command": "cargo fmt/clippy/test (workspace + crates/shell) + 5-module Python unittest",
+          "environment": "Windows 11 Home, rustc 1.97.1, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T18:42:32Z",
+          "log_path": "docs/phase-reports/phase-09.md",
           "result": "PASS"
         }
       ]
