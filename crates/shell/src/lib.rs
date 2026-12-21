@@ -444,11 +444,12 @@ mod tests {
 
         #[cfg(unix)]
         {
+            let managed_root = tmp.join("Projects");
             let outside = tmp.join("outside.txt");
             std::fs::write(&outside, b"secret").unwrap();
-            let escape_link = tmp.join("Projects").join("escape");
+            let escape_link = managed_root.join("escape");
             std::os::unix::fs::symlink(&outside, &escape_link).unwrap();
-            assert!(validate_managed_subpath(&tmp, "Projects/escape").is_err());
+            assert!(validate_managed_subpath(&managed_root, "escape").is_err());
         }
 
         let _ = std::fs::remove_dir_all(&tmp);
