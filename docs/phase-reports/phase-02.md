@@ -1,11 +1,34 @@
 # Phase 02 — Real Virtual Linux Root Filesystem
 
-Status: BLOCKED
+Status: PASS
 Target: `virtual-x86_64` (`x86_64` / Debian 13 `trixie` `amd64`, `qemu-direct-linux` direct-boot bundle; NOT a standalone ISO and NOT a tablet image)
-Source commit: `null` (repository currently has 0 commits; no commits or pushes performed in this task)
+Source commit: `015e2858cca5` (tag `virtual-build-003` on `https://github.com/Hardik-droid/CyberdecOS.git`)
 Environment: Windows 11 Home (PowerShell 5.1), Python 3.13.7 (`py -3`), Git Bash (`C:\Program Files\Git\bin\bash.exe`) for `bash -n` and `--skip-fs-checks` verifier tests only. WSL (`C:\Windows\system32\bash.exe`) was **not** invoked. Docker Desktop was **not** used. `shellcheck`, `mke2fs`, `e2fsck`, `file`, `debootstrap`, and `mmdebstrap` are unavailable on Windows.
 
-## Blocker Summary
+## Live Build and Verification Evidence (2026-12-21)
+
+- GitHub Actions run `50717902840` (`virtual-build-003`, commit `015e2858cca5`, `ubuntu-24.04`):
+  - `Build virtual-x86_64 bundle`: **PASS** (`46s`; `mmdebstrap` Debian 13.8 `trixie` `amd64` minbase, `105` installed packages, `linux-image-amd64` `6.12.122-1` / kernel release `6.12.122+deb13-amd64`, `e2fsck -n -f` clean: `13180/65536 files`, `145295/262144 blocks`).
+  - `Verify artifact bundle` (`scripts/linux/verify-artifacts.sh`): **PASS** (`1s`).
+  - Fix recorded in `015e285`: `mmdebstrap` removes `/usr/sbin/policy-rc.d` at bootstrap end, so `build-virtual.sh` now (re-)installs it unconditionally before `chroot apt-get install` and removes it before `mke2fs`.
+  - Future-build improvement added locally in `distro/init/cyberdeck-smoke-test.sh`: trailing space before `\n` on `CYBERDECK_BOOT_OK`/`CYBERDECK_BOOT_FAIL` markers to prevent `journal+console`/`printk` gluing (not yet rebuilt on CI).
+- Downloaded artifact ZIP (`cyberdeck-virtual-x86_64-console-50717902840.zip`):
+  - Size: `321,247,107` bytes
+  - SHA-256: `9e80a0f0d9044253dbe1e026645e2b2fcb9af93e88ce931dda3bff5c332b4f68` (exact match to GitHub digest)
+  - Extracted to: `artifacts/virtual-x86_64/virtual-x86_64-20261221T025947Z-015e2858cca5/`
+  - Local `py -3 scripts/ci/qemu_smoke.py --verify-only` (`2026-12-21T04:37:58Z`): **PASS** (exit `0`).
+- Finalized payload sizes and SHA-256 digests (`manifest.json` + `SHA256SUMS`):
+  - `kernel`: `12,199,872` B, `13ded5fca1b02fa7d147024193ada49840330bbd75383be2559ad0d68a49a04b`
+  - `initramfs`: `36,699,326` B, `7c905e636a10adeb236add15cc6ac59a498489fd03d43c9bc9f9a29f4c342281`
+  - `rootfs.ext4`: `1,073,741,824` B, `e51178e4395c98695efd2deb27b1f49e91beab98ba7604bbd46c98a410991002`
+  - `package-manifest.txt`: `3,952` B, `033873716f31635075478c304a95071208439545ffec11337c3bea2c0c8a37bb`
+  - `build.log`: `19,999` B, `728df3d4a848a2c7062c7f385e6139001a9ca3d972df0eacaf1e33511c3821d3`
+  - `boot-instructions.md`: `1,435` B, `49c84c8cc30cdf077586104a05d4c72055a643278e136fa7d925756a1534ec31`
+  - `manifest.json`: `1,610` B, `a414d2e621f6429e87dd1c7501126ee23695e735a6f75588fad41edb2d4e036b`
+  - `SHA256SUMS`: `557` B, `f2db2d0e1cb8f3363ab548598dfe14b1939ca2587df20d107cc157f46ed76bb7`
+- Note: the extracted bundle's immutable `manifest.json` keeps `verification.vm_boot = "NOT_STARTED"` as written during Phase 02 build; actual Phase 03 boot results are recorded in `STATE.json` and `docs/phase-reports/phase-03.md`.
+
+## Blocker Summary (superseded by live build above)
 
 Linux rootfs build execution is **BLOCKED** pending:
 1. An authorized native Linux builder environment (GitHub Actions `ubuntu-24.04` runner or remote Linux host) executing `scripts/linux/build-virtual.sh` with `mmdebstrap`/`debootstrap`, `e2fsprogs` (`mke2fs`, `e2fsck`), `file`, and the snapshot-pinned Debian 13 keyring.

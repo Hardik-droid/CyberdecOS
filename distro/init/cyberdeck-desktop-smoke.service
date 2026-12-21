@@ -1,0 +1,22 @@
+[Unit]
+Description=CyberDeck OS Desktop QEMU smoke test (Phase 04 + 05, cmdline-gated)
+Documentation=file:///etc/cyberdeck-build
+ConditionKernelCommandLine=cyberdeck.smoke=1
+DefaultDependencies=yes
+After=local-fs.target dbus.service systemd-udevd.service cyberdeck-daemon.service systemd-user-sessions.service
+Wants=dbus.service systemd-udevd.service cyberdeck-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/cyberdeck/desktop-smoke.sh
+StandardOutput=journal+console
+StandardError=journal+console
+RemainAfterExit=no
+PrivateNetwork=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target

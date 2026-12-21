@@ -12,6 +12,10 @@ param(
     [string]$WorkDir = '',
     [string]$QemuPath = '',
     [switch]$KeepOverlay,
+    [string]$OverlayPath = '',
+    [switch]$VerboseBoot,
+    [switch]$RecoveryConsole,
+    [string]$Resolution = '1280x800',
     [switch]$EnableSmokeArg,
     [string]$SmokeArg = 'cyberdeck.smoke=1'
 )
@@ -198,8 +202,23 @@ if ($SerialMode -ne 'stdio' -and -not [string]::IsNullOrWhiteSpace($SerialLog)) 
     }
 }
 
+if ($Resolution -notmatch '^\d{3,4}x\d{3,4}$') {
+    [Console]::Error.WriteLine(('ERROR: Invalid -Resolution format (expected WxH e.g. 1280x800): ' + $Resolution))
+    exit 2
+}
+
 $driveFormat = if ($effectiveDiskMode -eq 'overlay') { 'qcow2' } else { 'raw' }
-$appendArgs = if ($Mode -eq 'gui') { 'root=/dev/vda rw rootwait console=tty0 console=ttyS0' } else { 'root=/dev/vda rw rootwait console=ttyS0' }
+$appendArgs = if ($Mode -eq 'gui') {
+    'root=/dev/vda rw rootwait console=ttyS0 console=tty0 video=' + $Resolution
+} else {
+    'root=/dev/vda rw rootwait console=ttyS0'
+}
+if (-not $VerboseBoot -and -not $EnableSmokeArg) {
+    $appendArgs = $appendArgs + ' quiet loglevel=3 systemd.show_status=auto'
+}
+if ($RecoveryConsole) {
+    $appendArgs = $appendArgs + ' cyberdeck.mode=console'
+}
 if ($EnableSmokeArg) {
     $appendArgs = $appendArgs + ' ' + $SmokeArg
 }
@@ -337,11 +356,26 @@ try {
     Copy-Item -LiteralPath $initrdSrc -Destination $initrdDst -Force
 
     if ($effectiveDiskMode -eq 'overlay') {
-        $driveDst = Join-Path $runDir 'rootfs-overlay.qcow2'
-        $imgArgs = @('create', '-f', 'qcow2', '-F', 'raw', '-b', $rootfsSrc, $driveDst)
-        & $qemuImgExe @imgArgs
-        if ($LASTEXITCODE -ne 0) {
-            throw ('qemu-img failed to create QCOW2 overlay (exit ' + $LASTEXITCODE + ').')
+        if (-not [string]::IsNullOrWhiteSpace($OverlayPath)) {
+            $driveDst = [System.IO.Path]::GetFullPath($OverlayPath)
+            $overlayParent = Split-Path -Path $driveDst -Parent
+            if (-not [string]::IsNullOrWhiteSpace($overlayParent) -and -not (Test-Path -LiteralPath $overlayParent)) {
+                [void](New-Item -ItemType Directory -Path $overlayParent -Force)
+            }
+            if (-not (Test-Path -LiteralPath $driveDst -PathType Leaf)) {
+                $imgArgs = @('create', '-f', 'qcow2', '-F', 'raw', '-b', $rootfsSrc, $driveDst)
+                & $qemuImgExe @imgArgs
+                if ($LASTEXITCODE -ne 0) {
+                    throw ('qemu-img failed to create persistent QCOW2 overlay (exit ' + $LASTEXITCODE + ').')
+                }
+            }
+        } else {
+            $driveDst = Join-Path $runDir 'rootfs-overlay.qcow2'
+            $imgArgs = @('create', '-f', 'qcow2', '-F', 'raw', '-b', $rootfsSrc, $driveDst)
+            & $qemuImgExe @imgArgs
+            if ($LASTEXITCODE -ne 0) {
+                throw ('qemu-img failed to create QCOW2 overlay (exit ' + $LASTEXITCODE + ').')
+            }
         }
     } else {
         $driveDst = Join-Path $runDir 'rootfs.ext4'

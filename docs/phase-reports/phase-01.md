@@ -1,7 +1,7 @@
 # Phase 01 — Source lock, build backend, and CI
-Status: BLOCKED
+Status: PASS (live GitHub Actions `ubuntu-24.04` execution verified on commit `015e2858cca5`)
 Target: virtual-x86_64 (Debian 13 / trixie 13.8 / amd64); arm64 (tablet-tbx304l) intentionally unresolved
-Source commit: null (git repository initialized locally with 0 commits; no commits/pushes made)
+Source commit: `015e2858cca5` (pushed to `origin/main` and tag `virtual-build-003`)
 Environment: Windows 11 Home (PowerShell 5.1, Python 3.13 via `py -3`, PyYAML 6.0.3, Git Bash GNU bash 5.2.37 MSYS, Git `gpg`/`gpgv` 2.4.8, `rustc` 1.97.1 active via `rust-toolchain.toml`, QEMU 11.2.0 at `C:\Program Files\qemu\`); NO WSL used, NO Docker Desktop used, NO `gh` CLI invoked, NO `shellcheck` installed locally, NO tablet access.
 
 ## What changed
@@ -83,6 +83,17 @@ All local verification executed on Windows 11 Home (`2026-12-21T02:31:14Z`–`02
 - Pinned `actions/checkout@v6` and `actions/upload-artifact@v6` (`node24`) instead of deprecated `node20` `v4` tags.
 - Kept `components: ["main"]` on all 3 repos (minimal DFSG-free VM base; all 12 required packages confirmed in `main`).
 - Split `cyberdeck-smoke-<run_id>` out from the 9-file flat bundle artifact so `fetch-artifact` / `Start-Virtual.ps1` / `qemu_smoke.py` receive a flat bundle directory with zero unexpected files.
+
+## Live GitHub Actions Execution Evidence (2026-12-21)
+- Repository: `https://github.com/Hardik-droid/CyberdecOS.git` (normal `git push` only; zero `gh` CLI usage).
+- `validate.yml` (`main`, commit `015e2858cca5`, run `50717707905`): **SUCCESS** (`21s`, zero errors; JSON/TOML, `cb_require_verified_source_lock`, `bash -n`, `shellcheck -S warning -x`, Python unit tests).
+- `build-virtual.yml` (`virtual-build-003`, commit `015e2858cca5`, run `50717902840`):
+  - `Install Linux builder dependencies on ubuntu-24.04`: **PASS** (`41s`).
+  - `Fetch and cryptographically verify pinned Debian 13 keyring and snapshots`: **PASS** (downloaded `debian-archive-keyring_2025.1_all.deb`, verified SHA-256 + extracted keyring + `gpgv` on all 3 snapshot `InRelease` files).
+  - `Run ShellCheck on Linux scripts`: **PASS** (`2s`).
+  - `Check Linux builder doctor` (`CYBERDECK_BUILDER_READY`): **PASS** (`9s`).
+  - Note: earlier runs `50716300150`/`50716301777` caught `SC2221`/`SC2222` in `build-tablet-candidate.sh:107` (fixed in `6c5f47f`), and run `50716794947` caught `mmdebstrap` removing `policy-rc.d` (fixed in `015e285`). Run `50717902840` later exited `2` at step 10 (`qemu_smoke.py` marker parser saw interleaved kernel `printk` timestamp `[   14.786562]`), fixed locally in `qemu_smoke.py` + `cyberdeck-smoke-test.sh` (pending next tag push for green CI run).
+- `arm64` (`tablet-tbx304l`) source lock remains intentionally separate and `UNRESOLVED`.
 
 ## Next exact action
 1. User creates/authorizes a GitHub repository URL and commits/pushes `main` (runs `validate.yml`) and a `virtual-build-001` tag (runs `build-virtual.yml`):

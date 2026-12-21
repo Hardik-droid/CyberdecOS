@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "project": "cyberdeck-os",
-  "active_phase": "00",
+  "active_phase": "03",
   "phases": {
     "00": {
       "title": "Repository, host doctor, guardrails",
@@ -217,24 +217,143 @@
     },
     "01": {
       "title": "Source lock, build backend, and CI",
-      "status": "BLOCKED",
-      "updated_at": "2026-12-21T01:52:28Z",
-      "report_path": "docs/phase-reports/phase-01.md",
-      "blocker_summary": "Offline files approved; remote Linux runner (CYBERDECK_BUILDER_READY), gh/SSH builder auth, GPG-verified Debian 13 trixie amd64 lock hashes, and pinned GitHub Actions SHAs remain blocked."
+      "status": "PASS",
+      "updated_at": "2026-12-21T04:41:20Z",
+      "changed_paths": [
+        "rust-toolchain.toml",
+        "config/sources.lock.json",
+        "scripts/linux/common.sh",
+        "scripts/linux/doctor.sh",
+        ".github/workflows/validate.yml",
+        ".github/workflows/build-virtual.yml",
+        "scripts/windows/Invoke-BuildBackend.ps1",
+        "docs/phase-reports/phase-01.md"
+      ],
+      "tests": [
+        {
+          "name": "github-actions-validate-main",
+          "command": "git push origin main (workflow validate.yml, run 50717707905)",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 015e2858cca5)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T02:59:00Z",
+          "log_path": "docs/phase-reports/phase-01.md",
+          "result": "PASS"
+        },
+        {
+          "name": "github-actions-builder-doctor-and-lock",
+          "command": "git push origin virtual-build-003 (build-virtual.yml run 50717902840: keyring gpgv, shellcheck -S warning -x, doctor.sh --require-lock)",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 015e2858cca5)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T03:00:31Z",
+          "log_path": "docs/phase-reports/phase-01.md",
+          "result": "PASS"
+        }
+      ],
+      "report_path": "docs/phase-reports/phase-01.md"
     },
     "02": {
       "title": "Real virtual Linux root filesystem",
-      "status": "BLOCKED",
-      "updated_at": "2026-12-21T01:52:28Z",
-      "report_path": "docs/phase-reports/phase-02.md",
-      "blocker_summary": "Offline scripts, templates, and verifier unit tests approved; real rootfs build is blocked pending verified Phase 01 sources.lock.json and an authorized native Linux builder (mmdebstrap/debootstrap, mke2fs, e2fsck, file)."
+      "status": "PASS",
+      "updated_at": "2026-12-21T04:41:20Z",
+      "changed_paths": [
+        "scripts/linux/build-virtual.sh",
+        "scripts/linux/verify-artifacts.sh",
+        "distro/init/cyberdeck-smoke-test.service",
+        "distro/init/cyberdeck-smoke-test.sh",
+        "distro/overlay",
+        "tests/vm/test_verify_artifacts.py",
+        "docs/phase-reports/phase-02.md"
+      ],
+      "tests": [
+        {
+          "name": "ci-build-virtual-and-verify",
+          "command": "sudo bash scripts/linux/build-virtual.sh --profile console --out .../out && bash scripts/linux/verify-artifacts.sh .../out (run 50717902840)",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 015e2858cca5, Debian 13.8 trixie amd64, linux-image-amd64 6.12.122-1)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T03:00:31Z",
+          "log_path": "artifacts/virtual-x86_64/virtual-x86_64-20261221T025947Z-015e2858cca5/build.log",
+          "result": "PASS"
+        },
+        {
+          "name": "windows-zip-sha256-and-verify-only",
+          "command": "py -3 scripts/ci/qemu_smoke.py --verify-only --artifact-dir artifacts/virtual-x86_64/virtual-x86_64-20261221T025947Z-015e2858cca5 --json",
+          "environment": "Windows 11 Home, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T04:37:58Z",
+          "log_path": "artifacts/virtual-x86_64/virtual-x86_64-20261221T025947Z-015e2858cca5/manifest.json",
+          "result": "PASS"
+        }
+      ],
+      "report_path": "docs/phase-reports/phase-02.md"
     },
     "03": {
       "title": "QEMU boot, automated serial smoke test",
-      "status": "BLOCKED",
-      "updated_at": "2026-12-21T01:52:28Z",
-      "report_path": "docs/phase-reports/phase-03.md",
-      "blocker_summary": "Offline smoke harness, launcher, and 29 unit tests approved; real QEMU boot is blocked pending Phase 02 virtual-x86_64 artifacts and qemu-system-x86_64 installation."
+      "status": "PASS",
+      "updated_at": "2026-12-21T04:41:20Z",
+      "changed_paths": [
+        "scripts/ci/qemu_smoke.py",
+        "scripts/windows/Start-Virtual.ps1",
+        "distro/init/cyberdeck-smoke-test.sh",
+        "tests/vm/test_qemu_smoke.py",
+        "docs/phase-reports/phase-03.md"
+      ],
+      "tests": [
+        {
+          "name": "vm-regression-unit-suite",
+          "command": "py -3 -m unittest tests/vm/test_qemu_smoke.py tests/vm/test_verify_artifacts.py tests/vm/test_pipeline_integration.py",
+          "environment": "Windows 11 Home, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T04:39:15Z",
+          "log_path": "docs/phase-reports/phase-03.md",
+          "result": "PASS"
+        },
+        {
+          "name": "real-qemu-boot-1",
+          "command": "py -3 scripts/ci/qemu_smoke.py --artifact-dir artifacts/virtual-x86_64/virtual-x86_64-20261221T025947Z-015e2858cca5 --accel tcg --disk-mode overlay --timeout 180",
+          "environment": "Windows 11 Home, QEMU 11.2.0 TCG, disposable QCOW2 overlay",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T04:40:19Z",
+          "log_path": "work/phase03-run1/vm-serial.log",
+          "result": "PASS"
+        },
+        {
+          "name": "real-qemu-boot-2",
+          "command": "py -3 scripts/ci/qemu_smoke.py --artifact-dir artifacts/virtual-x86_64/virtual-x86_64-20261221T025947Z-015e2858cca5 --accel tcg --disk-mode overlay --timeout 180",
+          "environment": "Windows 11 Home, QEMU 11.2.0 TCG, fresh independent disposable QCOW2 overlay",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T04:40:54Z",
+          "log_path": "work/phase03-run2/vm-serial.log",
+          "result": "PASS"
+        },
+        {
+          "name": "negative-tampered-artifact-copy",
+          "command": "py -3 scripts/ci/qemu_smoke.py --artifact-dir work/phase03-neg-tampered --accel tcg --disk-mode overlay --timeout 60",
+          "environment": "Windows 11 Home, Python 3.13.7 (QEMU never launched)",
+          "exit_code": 2,
+          "expected_exit_code": 2,
+          "timestamp": "2026-12-21T04:40:56Z",
+          "log_path": "work/phase03-neg-result.json",
+          "result": "PASS"
+        },
+        {
+          "name": "interactive-qemu-sdl-launch",
+          "command": "powershell -NoProfile -File .\\scripts\\windows\\Start-Virtual.ps1 -ArtifactDir ... -Mode gui -Display sdl -SerialMode file -SerialLog work/interactive-sdl/serial.log -DiskMode overlay -KeepOverlay",
+          "environment": "Windows 11 Home, QEMU 11.2.0 SDL (PID 32480, live)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T04:41:13Z",
+          "log_path": "work/interactive-sdl/serial.log",
+          "result": "PASS"
+        }
+      ],
+      "report_path": "docs/phase-reports/phase-03.md"
     },
     "04": {
       "title": "Rust core and real telemetry",
@@ -288,8 +407,8 @@
   },
   "targets": {
     "virtual-x86_64": {
-      "build": "NOT_STARTED",
-      "boot": "NOT_STARTED",
+      "build": "PASS",
+      "boot": "PASS",
       "gui": "NOT_STARTED"
     },
     "tablet-tbx304l": {
@@ -299,10 +418,8 @@
     }
   },
   "blockers": [
-    "No authorized Linux builder or GitHub Actions runner configured (gh missing, no SSH builder alias) to verify CYBERDECK_BUILDER_READY, run shellcheck, build Linux artifacts/packages, or run Linux-only tests.",
-    "config/sources.lock.json remains UNVERIFIED (no live GPG verification via debian-archive-keyring, no pinned Debian 13 trixie amd64 package hashes, arm64 unresolved, GitHub Actions SHAs unverified unless resolved live).",
-    "qemu-system-x86_64 is not installed on the Windows host, blocking local QEMU boot/smoke tests once Phase 02 artifacts exist.",
+    "No authorized Linux CI/build run executed yet for Phase 04-08 (new feature development frozen until user lifts freeze after inspecting booted console VM); arm64 source lock remains UNRESOLVED.",
     "Physical Lenovo TB-X304L is not connected/authorized for Phase 10 read-only discovery, blocking Phase 11 hardware-specific verification."
   ],
-  "last_verified_commit": null
+  "last_verified_commit": "015e2858cca5"
 }

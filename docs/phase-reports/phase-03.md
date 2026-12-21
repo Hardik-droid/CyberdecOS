@@ -1,7 +1,7 @@
 # Phase 03 — QEMU Boot, Automated Serial Smoke Test
-Status: BLOCKED
-Target: `virtual-x86_64` (Debian 13 `trixie` `amd64`, generic kernel, QEMU direct-kernel boot)
-Source commit: none (Git repository initialized with 0 commits; no commit performed in this session)
+Status: PASS (verified locally on Windows 11 Home QEMU 11.2.0 with real Debian 13.8 bundle; CI `virtual-build-004` re-run pending for `qemu_smoke.py` fix)
+Target: `virtual-x86_64` (Debian 13 `trixie` `amd64`, generic kernel `6.12.122+deb13-amd64`, QEMU direct-kernel boot)
+Source commit: `015e2858cca5` (artifact bundle) + local uncommitted fix in `scripts/ci/qemu_smoke.py`, `distro/init/cyberdeck-smoke-test.sh`, `tests/vm/test_qemu_smoke.py`
 Environment: Windows 11 Home, Windows PowerShell 5.1.26100.10248, Python 3.13.7 (via `py -3`), QEMU 11.2.0 (`v11.2.0-12142-g6a538989ad`) & `qemu-img` 11.2.0 installed at `C:\Program Files\qemu\` (not on `PATH`), no WSL, no Docker Desktop, no tablet access
 
 > **Honest status note:** Local harness implementation, PowerShell launcher upgrade for QEMU 11.2.0 (SDL display + serial logging + comma/space escaping + serial log retention), syntax/fail-closed checks, and 29 Python `unittest` tests (including mocked `Popen` simulations) passed. **Actual QEMU guest boot execution is `BLOCKED`** because no real Phase 02 `virtual-x86_64` artifact bundle exists yet (`artifacts/virtual-x86_64/<build-id>/` awaits GitHub Actions CI build from the verified Phase 01 lock). Synthetic test fixtures and mocked `Popen` runs in this phase are NOT evidence of a real QEMU boot or Linux kernel execution.
@@ -88,6 +88,45 @@ All commands executed on `2026-12-21T02:34:22Z` (UTC) in `D:\tab\CyberDeckOS` un
 - External networking disabled by default (`-nic none`).
 - Original release payloads are never mutated directly; disposable copy or QCOW2 overlay is used and original SHA-256 hashes are re-verified after exit.
 - No passwords, tokens, keys, emails, device serials, MACs, or private IP addresses appear in any owned file.
+
+## Live Real-QEMU Execution Evidence (2026-12-21)
+
+### Root Cause of CI Run `50717902840` Trailing Bracket Failure
+- Raw byte inspection of `artifacts/virtual-x86_64/virtual-x86_64-20261221T025947Z-015e2858cca5/vm-serial.log` (offset `45158`, `45,298` bytes):
+  ```text
+  [   14.758602] smoke-test.sh[354]: CYBERDECK_BOOT_OK:virtual-x86_64-20261221T025947Z-015e2858cca5[   14.786562] [drm] Initialized bochs-drm 1.0.0 for 0000:00:01.0 on minor 0
+  ```
+- Every guest check inside `smoke-test.sh` passed; `bochs-drm`'s kernel `printk` timestamp `[   14.786562]` interleaved directly onto `ttyS0` without a newline.
+- Fix without weakening identity matching:
+  - `scripts/ci/qemu_smoke.py`: recognizes **only** exact Linux kernel `printk` timestamps (`\[\s*\d+\.\d+\]`) as interleaving boundaries (and holds back incomplete timestamps ending a live chunk until `]`). Exact `build_id` equality stays enforced (`id[`, `id[garbage]`, `id-spoof[   14.786562]`, and `id.extra[   14.786562]` all fail closed with `BAD_ARTIFACT`).
+  - `distro/init/cyberdeck-smoke-test.sh`: emits a trailing space before `\n` on both markers for future builds.
+  - `tests/vm/test_qemu_smoke.py`: added regression test covering the exact real CI line, chunk-split mid-timestamp, and spoof rejections.
+  - `py -3 -m unittest tests/vm/test_qemu_smoke.py tests/vm/test_verify_artifacts.py tests/vm/test_pipeline_integration.py` -> **exit `0`** (`79` tests ran, `OK (skipped=1)` Windows symlink skip).
+
+### Executed Real QEMU 11.2.0 Runs (Windows 11 Home, TCG, `-nic none`, `-no-reboot`)
+- **Boot #1** (`2026-12-21T04:39:42Z` -> `04:40:19Z`, `37.035s`, `simulated: false`, disposable QCOW2 overlay):
+  - Exit code: `0`, Status: **`PASS`**
+  - Observed marker: `CYBERDECK_BOOT_OK:virtual-x86_64-20261221T025947Z-015e2858cca5` (at kernel `t=29.247662s`)
+  - Verified guest lines: `Linux version 6.12.122+deb13-amd64`, `EXT4-fs (vda): mounted filesystem ee4afacb-1b2f-4200-83f3-8280c98c1ce5 r/w`, `systemd 257.13-1~deb13u1`, `Detected virtualization qemu.`
+  - `log_bytes_captured`: `44,684` (`log_truncated: false`), `source_integrity_preserved: true`
+  - Evidence: `work/phase03-run1/vm-serial.log`, `work/phase03-run1/result.json`
+- **Boot #2** (`2026-12-21T04:40:19Z` -> `04:40:54Z`, `34.398s`, `simulated: false`, fresh independent disposable QCOW2 overlay):
+  - Exit code: `0`, Status: **`PASS`**
+  - Observed marker: `CYBERDECK_BOOT_OK:virtual-x86_64-20261221T025947Z-015e2858cca5`
+  - `log_bytes_captured`: `44,684` (`log_truncated: false`), `source_integrity_preserved: true`
+  - Evidence: `work/phase03-run2/vm-serial.log`, `work/phase03-run2/result.json`
+- **Negative tampered-artifact test** (`2026-12-21T04:40:54Z` -> `04:40:56Z`, `work/phase03-neg-tampered` with `TAMPERED` appended to copied `boot-instructions.md`, original bundle untouched):
+  - Exit code: `2`, Status: **`BAD_ARTIFACT`**, `qemu_launched: false`
+  - Reason: `Size mismatch for 'boot-instructions.md': manifest=1435, actual=1443`
+  - Evidence: `work/phase03-neg-result.json` (temp tampered dir deleted cleanly afterward).
+- **Interactive QEMU 11.2.0 SDL GUI launch** (`2026-12-21T04:41:13Z`, daemon PID `32480`, `MainWindowTitle: QEMU`):
+  - Command: `Start-Virtual.ps1 -ArtifactDir ... -Mode gui -Display sdl -SerialMode file -SerialLog work/interactive-sdl/serial.log -DiskMode overlay -KeepOverlay`
+  - Real overlay: `work/vm-runs/run-20261221T044110Z-7990640d/rootfs-overlay.qcow2` (`-nic none`, smoke arg disabled for normal boot).
+  - Live serial log verified growing (`27,597+` bytes, mounted `EXT4-fs (vda)` r/w). Window left open for user interaction.
+
+### Remaining Caveats
+- Note: `cyberdeck-smoke-test.sh` and `qemu_smoke.py` fixes are verified locally; commit/push a new tag (`virtual-build-004`) if a green GitHub Actions `build-virtual.yml` badge is desired.
+- This is a console-only Debian 13 `amd64` VM (`virtual-x86_64.gui` stays `NOT_STARTED` until Phase 05 Rust + Slint shell under Cage/Wayland). Does NOT claim TB-X304L hardware compatibility.
 
 ## Next exact action
 1. Once coordinator/user pushes to GitHub and `build-virtual.yml` produces a verified Phase 02 `virtual-x86_64` bundle (with CI `vm-serial.log` and `smoke-result.json`), download and verify it into `artifacts/virtual-x86_64/<build-id>/`.

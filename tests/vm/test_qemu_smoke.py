@@ -513,6 +513,68 @@ class TestMockedSubprocessLauncher(unittest.TestCase):
             self.assertEqual(result["status"], qemu_smoke.STATUS_PASS)
             self.assertTrue(procs[0].terminated)
 
+    def test_printk_timestamp_interleaving_preserves_exact_build_id(self) -> None:
+        expected = "virtual-x86_64-20261221T025947Z-015e2858cca5"
+        # Exact interleaved line observed in run 50717902840 vm-serial.log.
+        interleaved = (
+            f"[   14.758602] smoke-test.sh[354]: CYBERDECK_BOOT_OK:{expected}"
+            "[   14.786562] [drm] Initialized bochs-drm 1.0.0 for 0000:00:01.0 on minor 0\r\n"
+        )
+        ok_eof = qemu_smoke.classify_serial_output(interleaved, expected, stream_eof=True)
+        self.assertEqual(ok_eof.status, qemu_smoke.STATUS_PASS)
+        self.assertEqual(ok_eof.observed_build_id, expected)
+        ok_live = qemu_smoke.classify_serial_output(interleaved, expected, stream_eof=False)
+        self.assertEqual(ok_live.status, qemu_smoke.STATUS_PASS)
+        self.assertEqual(ok_live.observed_build_id, expected)
+
+        # Negative cases MUST still fail closed (zero weakening of build_id matching).
+        for bad_line, bad_id in (
+            (f"CYBERDECK_BOOT_OK:{expected}[\r\n", f"{expected}["),
+            (f"CYBERDECK_BOOT_OK:{expected}[garbage]\r\n", f"{expected}[garbage]"),
+            (f"CYBERDECK_BOOT_OK:{expected}-spoof[   14.786562] drm\r\n", f"{expected}-spoof"),
+            (f"CYBERDECK_BOOT_OK:{expected}.extra[   14.786562] drm\r\n", f"{expected}.extra"),
+        ):
+            res = qemu_smoke.classify_serial_output(bad_line, expected, stream_eof=True)
+            self.assertEqual(res.status, qemu_smoke.STATUS_BAD_ARTIFACT, msg=bad_line)
+            self.assertEqual(res.observed_build_id, bad_id, msg=bad_line)
+
+        # Split-chunk mid-timestamp must not fire early in live streaming.
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = _create_valid_bundle(Path(tmp), build_id=expected)
+            procs: list[_FakeQemuProcess] = []
+
+            def fake_popen(cmd, **kwargs):  # noqa: ARG001
+                proc = _FakeQemuProcess(
+                    [
+                        f"CYBERDECK_BOOT_OK:{expected}[   14.7".encode("utf-8"),
+                        b"86562] [drm] Initialized bochs-drm\r\n",
+                    ],
+                    block_forever=True,
+                )
+                procs.append(proc)
+                return proc
+
+            code, result = qemu_smoke.run_smoke_test(
+                artifact_dir=bundle,
+                qemu_bin=sys.executable,
+                disk_mode="copy",
+                popen_factory=fake_popen,
+                simulated=True,
+            )
+            self.assertEqual(code, qemu_smoke.EXIT_PASS)
+            self.assertEqual(result["status"], qemu_smoke.STATUS_PASS)
+            self.assertEqual(result["observed_build_id"], expected)
+            self.assertTrue(procs[0].terminated)
+
+        # Guest fail marker interleaved with printk timestamp is also parsed cleanly.
+        fail_res = qemu_smoke.classify_serial_output(
+            "CYBERDECK_BOOT_FAIL:udevd_not_active[   14.786562] kernel msg\r\n",
+            expected,
+            stream_eof=False,
+        )
+        self.assertEqual(fail_res.status, qemu_smoke.STATUS_EARLY_EXIT)
+        self.assertIn("udevd_not_active", fail_res.reason)
+
     def test_simulated_guest_fail_marker_stops_early(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bundle = _create_valid_bundle(Path(tmp), build_id="sim-fail-01")

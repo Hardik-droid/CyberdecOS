@@ -11,7 +11,7 @@ SCRATCH_FILE=""
 
 fail() {
     local reason="$1"
-    printf 'CYBERDECK_BOOT_FAIL:%s\n' "${reason}"
+    printf 'CYBERDECK_BOOT_FAIL:%s \n' "${reason}"
     exit 1
 }
 
@@ -121,4 +121,4 @@ readback="$(< "${SCRATCH_FILE}")"
 [[ "${readback}" == "ok" ]] || fail "tmp_readback_mismatch"
 
 # All checks passed.
-printf 'CYBERDECK_BOOT_OK:%s\n' "${BUILD_ID}"
+printf 'CYBERDECK_BOOT_OK:%s \n' "${BUILD_ID}"

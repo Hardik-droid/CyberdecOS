@@ -23,6 +23,8 @@ PROFILE=""
 OUT_DIR=""
 LOCK_FILE="${REPO_ROOT}/config/sources.lock.json"
 KEYRING_OVERRIDE=""
+CYBERDECK_DEB=""
+SHELL_BIN=""
 WORKSPACE_BASE="${CYBERDECK_WORK_DIR:-${REPO_ROOT}/work}"
 BUILD_ID=""
 IMAGE_SIZE_MB=""
@@ -96,18 +98,20 @@ trap cd_cleanup EXIT
 
 usage() {
     cat >&2 <<'EOF'
-Usage: bash scripts/linux/build-virtual.sh --profile console --out <explicit-output-directory> [options]
+Usage: bash scripts/linux/build-virtual.sh --profile console|desktop --out <explicit-output-directory> [options]
 
 Options:
-  --profile console        Build profile (only 'console' is implemented in Phase 02)
-  --out <dir>              Explicit empty/new output directory for artifact bundle
-  --lock <file>            Path to sources.lock.json (default: config/sources.lock.json)
-  --keyring <file>         Optional Debian archive keyring path (must match lock keyring_sha256)
-  --workspace <dir>        Native Linux workspace dir for staging (default: work/)
-  --build-id <id>          Explicit build ID ([A-Za-z0-9._-]+); otherwise computed
-  --image-size-mb <MB>     Optional ext4 image size override (must fit measured rootfs + headroom)
-  --dry-run                Validate arguments, environment, and lock file without building
-  -h, --help               Show this help
+  --profile console|desktop  Build profile ('console' minimal recovery, 'desktop' Cage+Slint+PipeWire)
+  --out <dir>                Explicit empty/new output directory for artifact bundle
+  --lock <file>              Path to sources.lock.json (default: config/sources.lock.json)
+  --keyring <file>           Optional Debian archive keyring path (must match lock keyring_sha256)
+  --cyberdeck-deb <file>     Path to built amd64 cyberdeck-telemetry .deb (required for desktop)
+  --shell-bin <file>         Path to built x86_64 cyberdeck-shell binary (required for desktop)
+  --workspace <dir>          Native Linux workspace dir for staging (default: work/)
+  --build-id <id>            Explicit build ID ([A-Za-z0-9][A-Za-z0-9._-]{0,127}); otherwise computed
+  --image-size-mb <MB>       Optional ext4 image size override (must fit measured rootfs + headroom)
+  --dry-run                  Validate arguments, environment, and lock file without building
+  -h, --help                 Show this help
 EOF
 }
 
@@ -131,6 +135,16 @@ while [[ $# -gt 0 ]]; do
         --keyring)
             [[ $# -ge 2 ]] || cd_die "Missing value for --keyring"
             KEYRING_OVERRIDE="$2"
+            shift 2
+            ;;
+        --cyberdeck-deb)
+            [[ $# -ge 2 ]] || cd_die "Missing value for --cyberdeck-deb"
+            CYBERDECK_DEB="$2"
+            shift 2
+            ;;
+        --shell-bin)
+            [[ $# -ge 2 ]] || cd_die "Missing value for --shell-bin"
+            SHELL_BIN="$2"
             shift 2
             ;;
         --workspace)
@@ -162,8 +176,13 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[[ "${PROFILE}" == "console" ]] || cd_die "Only --profile console is implemented in Phase 02 (got: '${PROFILE}')."
+[[ "${PROFILE}" == "console" || "${PROFILE}" == "desktop" ]] || cd_die "Supported profiles are 'console' and 'desktop' (got: '${PROFILE}')."
 [[ -n "${OUT_DIR}" ]] || cd_die "Missing required --out <explicit-output-directory>."
+
+if [[ "${PROFILE}" == "desktop" ]]; then
+    [[ -n "${CYBERDECK_DEB}" && -f "${CYBERDECK_DEB}" ]] || cd_die "Desktop profile requires --cyberdeck-deb <existing .deb file>."
+    [[ -n "${SHELL_BIN}" && -f "${SHELL_BIN}" ]] || cd_die "Desktop profile requires --shell-bin <existing cyberdeck-shell binary>."
+fi
 
 if [[ -n "${BUILD_ID}" && ! "${BUILD_ID}" =~ ^[A-Za-z0-9._-]+$ ]]; then
     cd_die "Invalid --build-id format: '${BUILD_ID}'"
@@ -356,6 +375,21 @@ for pkg in required_pkgs:
         fail(f"invalid packages.{pkg}.sha256")
     pkg_map[pkg] = ver
 
+# Required desktop packages (only validated/installed when --profile desktop).
+desktop_pkg_map = {}
+raw_desktop_pkgs = arch_block.get("desktop_packages")
+if isinstance(raw_desktop_pkgs, dict):
+    for dname, dentry in raw_desktop_pkgs.items():
+        if not isinstance(dentry, dict):
+            fail(f"desktop_packages.{dname} must be an object")
+        find_verified_status(dentry)
+        dver = dentry.get("version")
+        check_no_placeholder(dver, f"desktop_packages.{dname}.version")
+        dsha = dentry.get("sha256")
+        if not isinstance(dsha, str) or not re.fullmatch(r"[0-9a-f]{64}", dsha) or len(set(dsha)) == 1:
+            fail(f"invalid desktop_packages.{dname}.sha256")
+        desktop_pkg_map[dname] = dver
+
 print(json.dumps({
     "lock_sha256": lock_sha256,
     "mirror_url": mirror_url,
@@ -365,6 +399,7 @@ print(json.dumps({
     "keyring_sha256": keyring_sha,
     "repositories": repos,
     "packages": pkg_map,
+    "desktop_packages": desktop_pkg_map,
 }))
 PY
 )" || cd_die "Source lock verification failed (refusing to build from unverified sources)."
@@ -399,7 +434,7 @@ else
 fi
 
 # Verify required host Linux build tools.
-for tool in git sha256sum mke2fs e2fsck file tar find du cp ln chmod chown chroot truncate awk cut mktemp realpath dpkg-query mount umount mountpoint; do
+for tool in git sha256sum mke2fs e2fsck file tar find du cp ln chmod chown chroot truncate awk cut mktemp realpath dpkg-query dpkg-deb mount umount mountpoint; do
     command -v "${tool}" >/dev/null 2>&1 || cd_die "Required build tool missing: ${tool}"
 done
 
@@ -568,6 +603,31 @@ install_temp_resolv_conf() {
     RESOLV_CONF_MODIFIED=1
 }
 
+# Install pinned desktop packages (Cage, Wayland, PipeWire, WirePlumber, foot, fonts, grim, procps, wlr-randr)
+# ONLY when --profile desktop is selected. Zero GNOME, KDE, or Electron packages.
+if [[ "${PROFILE}" == "desktop" ]]; then
+    readarray -t DESKTOP_SPECS < <(python3 - "${LOCK_INFO_JSON}" <<'PY'
+import json
+import sys
+info = json.loads(sys.argv[1])
+dp = info.get("desktop_packages") or {}
+if not dp:
+    raise SystemExit("desktop_packages missing from verified config/sources.lock.json")
+for pkg in sorted(dp):
+    print(f"{pkg}={dp[pkg]}")
+PY
+)
+    [[ ${#DESKTOP_SPECS[@]} -gt 0 ]] || cd_die "No pinned desktop packages found in lock."
+    cd_log "Installing pinned minimal desktop packages (${#DESKTOP_SPECS[@]}): ${DESKTOP_SPECS[*]}"
+    if [[ "${#APT_VALID_UNTIL_OPTS[@]}" -gt 0 ]]; then
+        DEBIAN_FRONTEND=noninteractive cd_chroot \
+            apt-get "${APT_VALID_UNTIL_OPTS[@]}" install -y --no-install-recommends "${DESKTOP_SPECS[@]}" >> "${LOG_FILE}" 2>&1
+    else
+        DEBIAN_FRONTEND=noninteractive cd_chroot \
+            apt-get install -y --no-install-recommends "${DESKTOP_SPECS[@]}" >> "${LOG_FILE}" 2>&1
+    fi
+fi
+
 restore_guest_resolv_conf() {
     if [[ "${RESOLV_CONF_MODIFIED}" -ne 1 ]]; then
         return 0
@@ -607,6 +667,31 @@ else
         apt-get update >> "${LOG_FILE}" 2>&1
     DEBIAN_FRONTEND=noninteractive cd_chroot \
         apt-get install -y --no-install-recommends "${PINNED_SPECS[@]}" >> "${LOG_FILE}" 2>&1
+fi
+
+# Install pinned desktop packages (Cage, Wayland, PipeWire, WirePlumber, foot, fonts, grim, procps, wlr-randr)
+# ONLY when --profile desktop is selected. Zero GNOME, KDE, or Electron packages.
+if [[ "${PROFILE}" == "desktop" ]]; then
+    readarray -t DESKTOP_SPECS < <(python3 - "${LOCK_INFO_JSON}" <<'PY'
+import json
+import sys
+info = json.loads(sys.argv[1])
+dp = info.get("desktop_packages") or {}
+if not dp:
+    raise SystemExit("desktop_packages missing from verified config/sources.lock.json")
+for pkg in sorted(dp):
+    print(f"{pkg}={dp[pkg]}")
+PY
+)
+    [[ ${#DESKTOP_SPECS[@]} -gt 0 ]] || cd_die "No pinned desktop packages found in lock."
+    cd_log "Installing pinned minimal desktop packages (${#DESKTOP_SPECS[@]}): ${DESKTOP_SPECS[*]}"
+    if [[ "${#APT_VALID_UNTIL_OPTS[@]}" -gt 0 ]]; then
+        DEBIAN_FRONTEND=noninteractive cd_chroot \
+            apt-get "${APT_VALID_UNTIL_OPTS[@]}" install -y --no-install-recommends "${DESKTOP_SPECS[@]}" >> "${LOG_FILE}" 2>&1
+    else
+        DEBIAN_FRONTEND=noninteractive cd_chroot \
+            apt-get install -y --no-install-recommends "${DESKTOP_SPECS[@]}" >> "${LOG_FILE}" 2>&1
+    fi
 fi
 
 restore_guest_resolv_conf
@@ -750,6 +835,12 @@ ln -sfn /lib/systemd/system/serial-getty@.service \
 chmod 0444 "${ROOTFS_STAGE}/etc/machine-id"
 rm -f -- "${ROOTFS_STAGE}/var/lib/dbus/machine-id"
 
+# Quiet interactive kernel console (retains all diagnostic logs in dmesg & journald).
+mkdir -p -- "${ROOTFS_STAGE}/etc/sysctl.d"
+cp -- "${REPO_ROOT}/distro/overlay/etc/sysctl.d/10-cyberdeck-quiet-console.conf" \
+      "${ROOTFS_STAGE}/etc/sysctl.d/10-cyberdeck-quiet-console.conf"
+chmod 0644 "${ROOTFS_STAGE}/etc/sysctl.d/10-cyberdeck-quiet-console.conf"
+
 # Verify user management tools exist inside the guest before creating 'cyber'.
 for acct_cmd in id useradd passwd; do
     cd_chroot sh -c 'command -v "$1" >/dev/null 2>&1' -- "${acct_cmd}" \
@@ -762,17 +853,79 @@ if ! cd_chroot id cyber >/dev/null 2>&1; then
 fi
 cd_chroot passwd -l cyber >> "${LOG_FILE}" 2>&1
 
-# Install cmdline-gated smoke-test oneshot unit (skipped unless cyberdeck.smoke=1).
+# Install interactive first-boot password setup service (tty1, skipped under cyberdeck.smoke=1).
 mkdir -p -- "${ROOTFS_STAGE}/usr/local/lib/cyberdeck"
-cp -- "${REPO_ROOT}/distro/init/cyberdeck-smoke-test.sh" \
-      "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/smoke-test.sh"
-chmod 0755 "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/smoke-test.sh"
-cp -- "${REPO_ROOT}/distro/init/cyberdeck-smoke-test.service" \
-      "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-smoke-test.service"
-chmod 0644 "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-smoke-test.service"
+cp -- "${REPO_ROOT}/distro/init/cyberdeck-firstboot-password.sh" \
+      "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/firstboot-password.sh"
+chmod 0755 "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/firstboot-password.sh"
+cp -- "${REPO_ROOT}/distro/init/cyberdeck-firstboot-password.service" \
+      "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-firstboot-password.service"
+chmod 0644 "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-firstboot-password.service"
 mkdir -p -- "${ROOTFS_STAGE}/etc/systemd/system/multi-user.target.wants"
-ln -sfn /etc/systemd/system/cyberdeck-smoke-test.service \
-    "${ROOTFS_STAGE}/etc/systemd/system/multi-user.target.wants/cyberdeck-smoke-test.service"
+ln -sfn /etc/systemd/system/cyberdeck-firstboot-password.service \
+    "${ROOTFS_STAGE}/etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service"
+
+if [[ "${PROFILE}" == "desktop" ]]; then
+    # Verify provided cyberdeck-telemetry .deb and cyberdeck-shell ELF target amd64/x86_64.
+    DEB_ARCH="$(dpkg-deb -f "${CYBERDECK_DEB}" Architecture)"
+    [[ "${DEB_ARCH}" == "amd64" ]] || cd_die "Expected amd64 .deb, got '${DEB_ARCH}'"
+    SHELL_FILE_INFO="$(file -b -- "${SHELL_BIN}")"
+    [[ "${SHELL_FILE_INFO}" == *"ELF 64-bit"* && "${SHELL_FILE_INFO}" == *"x86-64"* ]] \
+        || cd_die "Expected x86-64 ELF for --shell-bin, got: ${SHELL_FILE_INFO}"
+
+    # Install cyberdeck-telemetry package (cyberdeckd + cyberdeckctl + systemd unit + cyberdeck user/group).
+    cp -- "${CYBERDECK_DEB}" "${ROOTFS_STAGE}/tmp/cyberdeck-telemetry.deb"
+    cd_chroot dpkg -i /tmp/cyberdeck-telemetry.deb >> "${LOG_FILE}" 2>&1
+    rm -f -- "${ROOTFS_STAGE}/tmp/cyberdeck-telemetry.deb"
+    ln -sfn /lib/systemd/system/cyberdeck-daemon.service \
+        "${ROOTFS_STAGE}/etc/systemd/system/multi-user.target.wants/cyberdeck-daemon.service"
+
+    # Add non-root 'cyber' to cyberdeck IPC group and available seat/media groups.
+    for grp in cyberdeck video input render audio; do
+        if cd_chroot getent group "${grp}" >/dev/null 2>&1; then
+            cd_chroot usermod -aG "${grp}" cyber >> "${LOG_FILE}" 2>&1
+        fi
+    done
+
+    # Install native Rust + Slint shell binary and display-safe Cage session launcher.
+    cp -- "${SHELL_BIN}" "${ROOTFS_STAGE}/usr/bin/cyberdeck-shell"
+    chmod 0755 "${ROOTFS_STAGE}/usr/bin/cyberdeck-shell"
+    mkdir -p -- "${ROOTFS_STAGE}/usr/local/bin" "${ROOTFS_STAGE}/etc/profile.d"
+    cp -- "${REPO_ROOT}/distro/overlay/usr/local/bin/cyberdeck-session" \
+          "${ROOTFS_STAGE}/usr/local/bin/cyberdeck-session"
+    chmod 0755 "${ROOTFS_STAGE}/usr/local/bin/cyberdeck-session"
+    cp -- "${REPO_ROOT}/distro/overlay/etc/profile.d/cyberdeck-session.sh" \
+          "${ROOTFS_STAGE}/etc/profile.d/cyberdeck-session.sh"
+    chmod 0644 "${ROOTFS_STAGE}/etc/profile.d/cyberdeck-session.sh"
+
+    # Verify runtime shared libraries resolve inside the Debian 13 guest rootfs.
+    for guest_bin in /usr/bin/cyberdeckd /usr/bin/cyberdeckctl /usr/bin/cyberdeck-shell; do
+        ldd_out="$(cd_chroot ldd "${guest_bin}" 2>&1)" || cd_die "ldd failed for ${guest_bin}: ${ldd_out}"
+        printf '%s\n' "${ldd_out}" | grep -q 'not found' \
+            && cd_die "Missing shared library in guest for ${guest_bin}: ${ldd_out}"
+        cd_log "Verified guest ldd for ${guest_bin}"
+    done
+
+    # Install cmdline-gated desktop smoke unit (Phase 04 + 05 checks, skipped unless cyberdeck.smoke=1).
+    cp -- "${REPO_ROOT}/distro/init/cyberdeck-desktop-smoke.sh" \
+          "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/desktop-smoke.sh"
+    chmod 0755 "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/desktop-smoke.sh"
+    cp -- "${REPO_ROOT}/distro/init/cyberdeck-desktop-smoke.service" \
+          "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-desktop-smoke.service"
+    chmod 0644 "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-desktop-smoke.service"
+    ln -sfn /etc/systemd/system/cyberdeck-desktop-smoke.service \
+        "${ROOTFS_STAGE}/etc/systemd/system/multi-user.target.wants/cyberdeck-desktop-smoke.service"
+else
+    # Install cmdline-gated console smoke-test oneshot unit (skipped unless cyberdeck.smoke=1).
+    cp -- "${REPO_ROOT}/distro/init/cyberdeck-smoke-test.sh" \
+          "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/smoke-test.sh"
+    chmod 0755 "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/smoke-test.sh"
+    cp -- "${REPO_ROOT}/distro/init/cyberdeck-smoke-test.service" \
+          "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-smoke-test.service"
+    chmod 0644 "${ROOTFS_STAGE}/etc/systemd/system/cyberdeck-smoke-test.service"
+    ln -sfn /etc/systemd/system/cyberdeck-smoke-test.service \
+        "${ROOTFS_STAGE}/etc/systemd/system/multi-user.target.wants/cyberdeck-smoke-test.service"
+fi
 
 # Verify smoke-test runtime tools exist inside the guest (bash, mountpoint, findmnt, systemctl, dpkg, mktemp, uname).
 for smoke_cmd in bash mountpoint findmnt systemctl dpkg mktemp uname; do
@@ -804,6 +957,31 @@ done
 TRACKED_MOUNTS=()
 
 # Guarantee guest /etc/resolv.conf is restored/cleaned before packaging even if a future step edits it.
+# Install pinned desktop packages (Cage, Wayland, PipeWire, WirePlumber, foot, fonts, grim, procps, wlr-randr)
+# ONLY when --profile desktop is selected. Zero GNOME, KDE, or Electron packages.
+if [[ "${PROFILE}" == "desktop" ]]; then
+    readarray -t DESKTOP_SPECS < <(python3 - "${LOCK_INFO_JSON}" <<'PY'
+import json
+import sys
+info = json.loads(sys.argv[1])
+dp = info.get("desktop_packages") or {}
+if not dp:
+    raise SystemExit("desktop_packages missing from verified config/sources.lock.json")
+for pkg in sorted(dp):
+    print(f"{pkg}={dp[pkg]}")
+PY
+)
+    [[ ${#DESKTOP_SPECS[@]} -gt 0 ]] || cd_die "No pinned desktop packages found in lock."
+    cd_log "Installing pinned minimal desktop packages (${#DESKTOP_SPECS[@]}): ${DESKTOP_SPECS[*]}"
+    if [[ "${#APT_VALID_UNTIL_OPTS[@]}" -gt 0 ]]; then
+        DEBIAN_FRONTEND=noninteractive cd_chroot \
+            apt-get "${APT_VALID_UNTIL_OPTS[@]}" install -y --no-install-recommends "${DESKTOP_SPECS[@]}" >> "${LOG_FILE}" 2>&1
+    else
+        DEBIAN_FRONTEND=noninteractive cd_chroot \
+            apt-get install -y --no-install-recommends "${DESKTOP_SPECS[@]}" >> "${LOG_FILE}" 2>&1
+    fi
+fi
+
 restore_guest_resolv_conf
 rm -f -- "${ROOTFS_STAGE}/usr/sbin/policy-rc.d"
 shopt -s nullglob

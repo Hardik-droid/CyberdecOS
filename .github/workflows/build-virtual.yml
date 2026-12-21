@@ -1,12 +1,15 @@
 name: build-virtual
 
-# Pure-Git trigger (push tags matching virtual-build-*) plus manual workflow_dispatch.
-# Minimal read-only permissions. Uses the EXACT same Linux scripts as local/remote builds.
-# NEVER performs tablet operations, flashing, or automatic publication.
+# Pure-Git triggers:
+#   - virtual-build-* tags build the minimal console recovery edition
+#   - desktop-build-* tags run Phase 04 Rust tests/deb + Phase 05 Wayland/Slint desktop build
+# Manual workflow_dispatch allows selecting console or desktop.
+# Minimal read-only permissions. NEVER performs tablet operations or flashing.
 on:
   push:
     tags:
       - "virtual-build-*"
+      - "desktop-build-*"
   workflow_dispatch:
     inputs:
       target:
@@ -23,6 +26,7 @@ on:
         default: console
         options:
           - console
+          - desktop
       stage:
         description: "Execution stage"
         type: choice
@@ -62,11 +66,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Validate sanitized inputs
+      - name: Resolve and validate sanitized inputs
+        id: cfg
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
           INPUT_TARGET: ${{ inputs.target || 'virtual-x86_64' }}
-          INPUT_PROFILE: ${{ inputs.profile || 'console' }}
+          INPUT_PROFILE: ${{ inputs.profile || '' }}
           INPUT_STAGE: ${{ inputs.stage || 'build-and-smoke' }}
           INPUT_BUILD_ID: ${{ inputs.build_id || '' }}
           INPUT_TIMEOUT: ${{ inputs.timeout_seconds || '180' }}
@@ -74,8 +81,16 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/linux/common.sh
+          resolved_profile="${INPUT_PROFILE}"
+          if [[ -z "${resolved_profile}" ]]; then
+            if [[ "${EVENT_NAME}" == "push" && "${REF_NAME}" == desktop-build-* ]]; then
+              resolved_profile="desktop"
+            else
+              resolved_profile="console"
+            fi
+          fi
           [[ "${INPUT_TARGET}" == "virtual-x86_64" ]] || cb_die "Unsupported target: ${INPUT_TARGET}"
-          [[ "${INPUT_PROFILE}" == "console" ]] || cb_die "Unsupported profile: ${INPUT_PROFILE}"
+          [[ "${resolved_profile}" == "console" || "${resolved_profile}" == "desktop" ]] || cb_die "Unsupported profile: ${resolved_profile}"
           case "${INPUT_STAGE}" in
             doctor|build|build-and-smoke) ;;
             *) cb_die "Unsupported stage: ${INPUT_STAGE}" ;;
@@ -84,8 +99,10 @@ jobs:
             cb_require_id "build_id" "${INPUT_BUILD_ID}"
           fi
           cb_require_positive_int "timeout_seconds" "${INPUT_TIMEOUT}" 30 600
-          mkdir -p "${BUILD_ROOT}/work" "${BUILD_ROOT}/out" "${BUILD_ROOT}/keyring"
-          cb_log "Inputs validated: target=${INPUT_TARGET} profile=${INPUT_PROFILE} stage=${INPUT_STAGE} timeout=${INPUT_TIMEOUT}s"
+          mkdir -p "${BUILD_ROOT}/work" "${BUILD_ROOT}/out" "${BUILD_ROOT}/keyring" "${BUILD_ROOT}/pkgs"
+          printf 'profile=%s\n' "${resolved_profile}" >> "${GITHUB_OUTPUT}"
+          printf 'stage=%s\n' "${INPUT_STAGE}" >> "${GITHUB_OUTPUT}"
+          cb_log "Inputs validated: target=${INPUT_TARGET} profile=${resolved_profile} stage=${INPUT_STAGE} timeout=${INPUT_TIMEOUT}s"
 
       - name: Install Linux builder dependencies on ubuntu-24.04
         shell: bash
@@ -105,7 +122,90 @@ jobs:
             python3 \
             util-linux \
             dpkg \
-            git
+            git \
+            binutils \
+            pkg-config \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libfontconfig1-dev \
+            libfreetype-dev
+
+      - name: Phase 04 & 05 Rust build, Linux IPC tests, ELF check, and .deb packaging
+        if: ${{ steps.cfg.outputs.profile == 'desktop' && steps.cfg.outputs.stage != 'doctor' }}
+        shell: bash
+        env:
+          BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
+          RUST_TARGET: x86_64-unknown-linux-gnu
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            echo "ERROR: rustup not pre-installed on runner" >&2
+            exit 1
+          fi
+          rustup toolchain install 1.97.1 --profile minimal --component rustfmt --component clippy
+          rustup target add "${RUST_TARGET}" --toolchain 1.97.1
+          rustc --version
+          cargo --version
+
+          # Phase 04 workspace: fmt, clippy, unit + Linux Unix-socket integration tests, release build.
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+          cargo build --release --workspace --locked --target "${RUST_TARGET}"
+
+          DAEMON_BIN="target/${RUST_TARGET}/release/cyberdeckd"
+          CTL_BIN="target/${RUST_TARGET}/release/cyberdeckctl"
+          file "${DAEMON_BIN}" "${CTL_BIN}"
+          readelf -d "${DAEMON_BIN}" "${CTL_BIN}" | grep -E 'NEEDED|SONAME' || true
+          ldd "${DAEMON_BIN}" "${CTL_BIN}"
+
+          # Package cyberdeck-telemetry_0.1.0_amd64.deb using the repo's postinst/prerm/postrm & systemd unit.
+          PKG_STAGE="${BUILD_ROOT}/pkgs/cyberdeck-telemetry_0.1.0_amd64"
+          rm -rf -- "${PKG_STAGE}"
+          mkdir -p "${PKG_STAGE}/DEBIAN" \
+                   "${PKG_STAGE}/usr/bin" \
+                   "${PKG_STAGE}/lib/systemd/system"
+          install -m 0755 "${DAEMON_BIN}" "${PKG_STAGE}/usr/bin/cyberdeckd"
+          install -m 0755 "${CTL_BIN}" "${PKG_STAGE}/usr/bin/cyberdeckctl"
+          install -m 0644 distro/packages/cyberdeck-daemon.service "${PKG_STAGE}/lib/systemd/system/cyberdeck-daemon.service"
+
+          INSTALLED_KB="$(du -sk -- "${PKG_STAGE}/usr" "${PKG_STAGE}/lib" | awk '{s+=$1} END {print s}')"
+          cat > "${PKG_STAGE}/DEBIAN/control" <<CTRL
+          Package: cyberdeck-telemetry
+          Version: 0.1.0
+          Section: admin
+          Priority: optional
+          Architecture: amd64
+          Installed-Size: ${INSTALLED_KB}
+          Depends: libc6, passwd
+          Recommends: systemd
+          Maintainer: CyberDeck OS Packaging
+          Description: CyberDeck OS unprivileged telemetry daemon and CLI
+           Minimal native Rust telemetry service (cyberdeckd) and client (cyberdeckctl)
+           serving protocol v1 NDJSON over /run/cyberdeck/control.sock.
+          CTRL
+          install -m 0755 distro/packages/debian/postinst "${PKG_STAGE}/DEBIAN/postinst"
+          install -m 0755 distro/packages/debian/prerm "${PKG_STAGE}/DEBIAN/prerm"
+          install -m 0755 distro/packages/debian/postrm "${PKG_STAGE}/DEBIAN/postrm"
+          dpkg-deb --build --root-owner-group "${PKG_STAGE}" "${BUILD_ROOT}/pkgs/cyberdeck-telemetry_0.1.0_amd64.deb"
+          dpkg-deb -I "${BUILD_ROOT}/pkgs/cyberdeck-telemetry_0.1.0_amd64.deb"
+          dpkg-deb -c "${BUILD_ROOT}/pkgs/cyberdeck-telemetry_0.1.0_amd64.deb"
+
+          if command -v systemd-analyze >/dev/null 2>&1; then
+            systemd-analyze verify distro/packages/cyberdeck-daemon.service || true
+          fi
+
+          # Phase 05 standalone Rust + Slint Wayland shell (software renderer, zero X11/GNOME/KDE/Electron).
+          cargo fmt --manifest-path crates/shell/Cargo.toml --all -- --check
+          cargo clippy --manifest-path crates/shell/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path crates/shell/Cargo.toml --locked
+          cargo build --manifest-path crates/shell/Cargo.toml --release --locked --target "${RUST_TARGET}"
+
+          SHELL_BIN="crates/shell/target/${RUST_TARGET}/release/cyberdeck-shell"
+          file "${SHELL_BIN}"
+          readelf -d "${SHELL_BIN}" | grep -E 'NEEDED|SONAME' || true
+          ldd "${SHELL_BIN}"
+          install -m 0755 "${SHELL_BIN}" "${BUILD_ROOT}/pkgs/cyberdeck-shell"
 
       - name: Fetch and cryptographically verify pinned Debian 13 keyring and snapshots
         shell: bash
@@ -203,13 +303,16 @@ jobs:
         if: ${{ github.event_name == 'push' || inputs.stage == 'build' || inputs.stage == 'build-and-smoke' }}
         shell: bash
         env:
-          INPUT_PROFILE: ${{ inputs.profile || 'console' }}
+          INPUT_PROFILE: ${{ steps.cfg.outputs.profile }}
           INPUT_BUILD_ID: ${{ inputs.build_id || '' }}
           BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
         run: |
           set -euo pipefail
           KEYRING_FILE="${BUILD_ROOT}/keyring/debian-archive-keyring.gpg"
           args=(--profile "${INPUT_PROFILE}" --out "${BUILD_ROOT}/out" --workspace "${BUILD_ROOT}/work" --keyring "${KEYRING_FILE}")
+          if [[ "${INPUT_PROFILE}" == "desktop" ]]; then
+            args+=(--cyberdeck-deb "${BUILD_ROOT}/pkgs/cyberdeck-telemetry_0.1.0_amd64.deb" --shell-bin "${BUILD_ROOT}/pkgs/cyberdeck-shell")
+          fi
           if [[ -n "${INPUT_BUILD_ID}" ]]; then
             args+=(--build-id "${INPUT_BUILD_ID}")
           fi
@@ -240,6 +343,35 @@ jobs:
             --serial-log "${BUILD_ROOT}/out/vm-serial.log" \
             --json-out "${BUILD_ROOT}/smoke-result.json"
 
+      - name: Extract genuine desktop screenshot and metrics from serial log
+        if: ${{ always() && steps.cfg.outputs.profile == 'desktop' }}
+        shell: bash
+        env:
+          BUILD_ROOT: ${{ runner.temp }}/cyberdeck-build
+        run: |
+          set -euo pipefail
+          python3 - "${BUILD_ROOT}/out/vm-serial.log" "${BUILD_ROOT}" <<'PY'
+          import base64, json, re, sys
+          from pathlib import Path
+          log_path, out_root = Path(sys.argv[1]), Path(sys.argv[2])
+          if not log_path.is_file():
+              print("No vm-serial.log present.")
+              raise SystemExit(0)
+          text = log_path.read_text(encoding="utf-8", errors="replace")
+          m = re.search(r"CYBERDECK_METRICS:(\{[^\r\n]+?\})", text)
+          if m:
+              data = json.loads(m.group(1))
+              (out_root / "desktop-metrics.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+              print("METRICS:", json.dumps(data))
+          s = re.search(r"CYBERDECK_SCREENSHOT_B64_BEGIN\r?\n(.*?)\r?\nCYBERDECK_SCREENSHOT_B64_END", text, re.S)
+          if s:
+              b64 = re.sub(r"[^A-Za-z0-9+/=]", "", s.group(1))
+              png = base64.b64decode(b64)
+              if png.startswith(b"\x89PNG\r\n\x1a\n"):
+                  (out_root / "desktop-1280x800.png").write_bytes(png)
+                  print(f"SCREENSHOT_EXTRACTED: {len(png)} bytes")
+          PY
+
       - name: Ensure output ownership for artifact upload
         if: ${{ always() }}
         shell: bash
@@ -256,7 +388,7 @@ jobs:
         if: ${{ always() && (github.event_name == 'push' || inputs.stage != 'doctor') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: cyberdeck-${{ inputs.target || 'virtual-x86_64' }}-${{ inputs.profile || 'console' }}-${{ github.run_id }}
+          name: cyberdeck-${{ inputs.target || 'virtual-x86_64' }}-${{ steps.cfg.outputs.profile || 'console' }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/cyberdeck-build/out/kernel
             ${{ runner.temp }}/cyberdeck-build/out/initramfs
@@ -275,6 +407,9 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cyberdeck-smoke-${{ github.run_id }}
-          path: ${{ runner.temp }}/cyberdeck-build/smoke-result.json
+          path: |
+            ${{ runner.temp }}/cyberdeck-build/smoke-result.json
+            ${{ runner.temp }}/cyberdeck-build/desktop-metrics.json
+            ${{ runner.temp }}/cyberdeck-build/desktop-1280x800.png
           if-no-files-found: warn
           retention-days: 14

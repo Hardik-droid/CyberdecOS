@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# CyberDeck OS user-session launcher for Cage + Slint shell + PipeWire.
+# Runs strictly as the logged-in non-root user on tty1.
+# Display-safe fallback: caps unexpected restarts (3 in 60s) and returns cleanly
+# to the local terminal session. Recovery console stays available on tty2
+# (Ctrl+Alt+F2) or via kernel cmdline cyberdeck.mode=console.
+set -euo pipefail
+
+if (( EUID == 0 )); then
+    printf 'cyberdeck-session: refusing to run graphical shell as root.\n' >&2
+    exit 1
+fi
+
+if ! command -v cage >/dev/null 2>&1 || [[ ! -x /usr/bin/cyberdeck-shell ]]; then
+    printf 'cyberdeck-session: cage or /usr/bin/cyberdeck-shell missing; staying on console.\n' >&2
+    exit 0
+fi
+
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+if [[ ! -d "${XDG_RUNTIME_DIR}" ]]; then
+    printf 'cyberdeck-session: XDG_RUNTIME_DIR (%s) missing; check libpam-systemd / logind.\n' "${XDG_RUNTIME_DIR}" >&2
+    exit 1
+fi
+
+STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/cyberdeck"
+mkdir -p -- "${STATE_DIR}"
+chmod 0700 "${STATE_DIR}"
+LOG_FILE="${STATE_DIR}/session.log"
+
+# Cap session log size (keep previous run only).
+if [[ -f "${LOG_FILE}" ]]; then
+    log_bytes="$(wc -c < "${LOG_FILE}" 2>/dev/null || printf '0')"
+    if (( log_bytes > 524288 )); then
+        mv -f -- "${LOG_FILE}" "${LOG_FILE}.prev"
+    fi
+fi
+
+# Best-effort user media services (PipeWire + WirePlumber) when user systemd exists.
+if command -v systemctl >/dev/null 2>&1 && systemctl --user status >/dev/null 2>&1; then
+    systemctl --user start pipewire.socket pipewire.service wireplumber.service >> "${LOG_FILE}" 2>&1 || true
+fi
+
+export WLR_RENDERER="${WLR_RENDERER:-pixman}"
+export WLR_BACKENDS="${WLR_BACKENDS:-drm,libinput}"
+export SLINT_BACKEND="${SLINT_BACKEND:-winit-software}"
+export XDG_SESSION_TYPE="wayland"
+export XDG_CURRENT_DESKTOP="CyberDeck"
+
+MAX_RESTARTS=3
+RESET_WINDOW=60
+FAIL_COUNT=0
+LAST_FAIL_TS=0
+
+while true; do
+    printf '[%s] Launching Cage + cyberdeck-shell (WLR_RENDERER=%s SLINT_BACKEND=%s)\n' \
+        "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "${WLR_RENDERER}" "${SLINT_BACKEND}" >> "${LOG_FILE}"
+
+    set +e
+    cage -s -- /usr/bin/cyberdeck-shell >> "${LOG_FILE}" 2>&1
+    rc=$?
+    set -e
+
+    printf '[%s] cyberdeck-shell session exited (rc=%d)\n' \
+        "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "${rc}" >> "${LOG_FILE}"
+
+    # Clean exit (e.g., Exit Shell button) returns immediately to local terminal.
+    if (( rc == 0 )); then
+        printf 'CyberDeck shell exited cleanly. Returning to terminal (run cyberdeck-session to relaunch).\n'
+        exit 0
+    fi
+
+    NOW_TS="$(date +%s)"
+    if (( LAST_FAIL_TS > 0 && NOW_TS - LAST_FAIL_TS >= RESET_WINDOW )); then
+        FAIL_COUNT=0
+    fi
+    LAST_FAIL_TS="${NOW_TS}"
+    FAIL_COUNT=$((FAIL_COUNT + 1))
+
+    if (( FAIL_COUNT > MAX_RESTARTS )); then
+        printf 'CyberDeck shell exited abnormally %d times in %ds. Falling back to console.\n' \
+            "${FAIL_COUNT}" "${RESET_WINDOW}" >&2
+        printf 'Inspect %s for details.\n' "${LOG_FILE}" >&2
+        exit "${rc}"
+    fi
+
+    BACKOFF=$((FAIL_COUNT * 2))
+    printf 'CyberDeck shell exited (rc=%d); retrying in %ds (%d/%d)...\n' \
+        "${rc}" "${BACKOFF}" "${FAIL_COUNT}" "${MAX_RESTARTS}" >&2
+    sleep "${BACKOFF}"
+done

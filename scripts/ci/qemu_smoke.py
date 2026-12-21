@@ -91,10 +91,25 @@ _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _BUILD_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SMOKE_ARG_RE = re.compile(r"^[A-Za-z0-9._=-]{1,128}$")
 _SHA256_LINE_RE = re.compile(r"^([0-9a-f]{64}) [ *](.+)$")
-_BOOT_OK_RE = re.compile(r"CYBERDECK_BOOT_OK:([^\r\n\s\x1b]+)")
-_BOOT_OK_LIVE_RE = re.compile(r"CYBERDECK_BOOT_OK:([^\r\n\s\x1b]+)(?=[\r\n\s\x1b])")
-_BOOT_FAIL_RE = re.compile(r"CYBERDECK_BOOT_FAIL:([^\r\n\s\x1b]+)")
-_BOOT_FAIL_LIVE_RE = re.compile(r"CYBERDECK_BOOT_FAIL:([^\r\n\s\x1b]+)(?=[\r\n\s\x1b])")
+_PRINTK_TS = r"\[\s*\d+\.\d+\]"
+_INCOMPLETE_PRINTK_TS_RE = re.compile(r"^\[\s*\d*(?:\.\d*)?$")
+_MARKER_END = rf"(?:[\r\n\s\x1b]|{_PRINTK_TS})"
+_BOOT_OK_RE = re.compile(rf"CYBERDECK_BOOT_OK:([^\r\n\s\x1b]+?)(?=$|{_MARKER_END})")
+_BOOT_OK_LIVE_RE = re.compile(rf"CYBERDECK_BOOT_OK:([^\r\n\s\x1b]+?)(?={_MARKER_END})")
+_BOOT_FAIL_RE = re.compile(rf"CYBERDECK_BOOT_FAIL:([^\r\n\s\x1b]+?)(?=$|{_MARKER_END})")
+_BOOT_FAIL_LIVE_RE = re.compile(rf"CYBERDECK_BOOT_FAIL:([^\r\n\s\x1b]+?)(?={_MARKER_END})")
+
+
+def _extract_markers(pattern: re.Pattern[str], text: str, *, stream_eof: bool) -> list[str]:
+    found: list[str] = []
+    for match in pattern.finditer(text):
+        token = match.group(1)
+        if not stream_eof and token.endswith("["):
+            rest = text[match.end() - 1 :]
+            if _INCOMPLETE_PRINTK_TS_RE.match(rest):
+                continue
+        found.append(token)
+    return found
 
 _KERNEL_PANIC_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"Kernel panic\s*-\s*not syncing", re.IGNORECASE),
@@ -556,15 +571,15 @@ def classify_serial_output(
         return Classification(STATUS_EMERGENCY_SHELL, f"Detected emergency shell indicator: {shell_hit!r}")
 
     fail_re = _BOOT_FAIL_RE if stream_eof else _BOOT_FAIL_LIVE_RE
-    fail_match = fail_re.search(text)
-    if fail_match is not None:
+    fail_markers = _extract_markers(fail_re, text, stream_eof=stream_eof)
+    if fail_markers:
         return Classification(
             STATUS_EARLY_EXIT,
-            f"Guest smoke check reported failure: {fail_match.group(1)}",
+            f"Guest smoke check reported failure: {fail_markers[0]}",
         )
 
     ok_re = _BOOT_OK_RE if stream_eof else _BOOT_OK_LIVE_RE
-    markers = [m.group(1) for m in ok_re.finditer(text)]
+    markers = _extract_markers(ok_re, text, stream_eof=stream_eof)
     if markers:
         for observed in markers:
             if observed != expected_build_id:
