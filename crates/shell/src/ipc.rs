@@ -160,9 +160,8 @@ where
     let mut seq: u64 = 0;
     let mut attempt: u32 = 0;
 
+    on_event(IpcEvent::Loading);
     loop {
-        on_event(IpcEvent::Loading);
-
         let socket_path = match resolve_socket_path() {
             Ok(path) => path,
             Err(reason) => {

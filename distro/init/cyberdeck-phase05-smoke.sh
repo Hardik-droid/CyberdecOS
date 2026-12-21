@@ -272,10 +272,9 @@ if [[ -S "${XDG_RUNTIME_DIR}/pipewire-0" ]]; then
         PW_NODES="$(timeout 5 pw-cli ls Node 2>/dev/null || true)"
         printf '%s\n%s\n' '--- pw-cli ls Node ---' "${PW_NODES}" >> "${PW_LOG}"
     fi
-    silence_pcm="${WORK_DIR}/silence.pcm"
-    head -c 48000 /dev/zero > "${silence_pcm}"
+    test_wave=/usr/local/lib/cyberdeck/stream-test.wav
     if command -v pw-play >/dev/null 2>&1; then
-        if timeout 10 pw-play --target cyberdeck_test --rate 48000 --channels 1 --format s16 - < "${silence_pcm}" >> "${PW_LOG}" 2>&1; then
+        if timeout 10 pw-play --target cyberdeck_test "${test_wave}" >> "${PW_LOG}" 2>&1; then
             PW_STATUS="STREAM_OK_PW_PLAY"
         elif [[ -n "${PW_NODES}" ]]; then
             PW_STATUS="NODE_UP_PLAY_FAILED"
@@ -283,7 +282,7 @@ if [[ -S "${XDG_RUNTIME_DIR}/pipewire-0" ]]; then
             PW_STATUS="SOCKET_UP_NO_NODE"
         fi
     elif command -v pw-cat >/dev/null 2>&1; then
-        if timeout 10 pw-cat --playback --target cyberdeck_test --rate 48000 --channels 1 --format s16 - < "${silence_pcm}" >> "${PW_LOG}" 2>&1; then
+        if timeout 10 pw-cat --playback --target cyberdeck_test "${test_wave}" >> "${PW_LOG}" 2>&1; then
             PW_STATUS="STREAM_OK_PW_CAT"
         elif [[ -n "${PW_NODES}" ]]; then
             PW_STATUS="NODE_UP_CAT_FAILED"
@@ -299,7 +298,6 @@ if [[ -S "${XDG_RUNTIME_DIR}/pipewire-0" ]]; then
     else
         PW_STATUS="SOCKET_UP_CLI_ABSENT"
     fi
-    rm -f -- "${silence_pcm}"
 elif command -v pipewire >/dev/null 2>&1; then
     PW_STATUS="PIPEWIRE_PRESENT_NO_SOCKET"
 fi

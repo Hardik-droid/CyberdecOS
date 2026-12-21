@@ -769,6 +769,11 @@ for rel in \
     chmod 0644 "${dst}"
 done
 
+if [[ "${PROFILE}" == "desktop" ]]; then
+    sed -i 's/console profile/desktop profile/g' "${ROOTFS_STAGE}/etc/issue" "${ROOTFS_STAGE}/etc/issue.net"
+    sed -i 's/console baseline/Wayland desktop/g' "${ROOTFS_STAGE}/etc/motd"
+fi
+
 # Verify Debian 13 identity was preserved.
 grep -q '^ID=debian$' "${ROOTFS_STAGE}/etc/os-release" || cd_die "/etc/os-release missing ID=debian"
 grep -qE '^VERSION_ID="?13"?$' "${ROOTFS_STAGE}/etc/os-release" || cd_die "/etc/os-release missing VERSION_ID=13"
@@ -948,6 +953,16 @@ if [[ "${PROFILE}" == "desktop" ]]; then
         cd_die "Missing shared library in guest for /usr/bin/cyberdeck-shell: ${ldd_out}"
     fi
     cd_log "Verified guest ldd for /usr/bin/cyberdeck-shell"
+
+    # Generate a half-second WAV on the builder. The VM needs no Python runtime.
+    python3 - "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/stream-test.wav" <<'PY'
+import sys
+import wave
+with wave.open(sys.argv[1], "wb") as output:
+    output.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+    output.writeframes(bytes(48000))
+PY
+    chmod 0644 "${ROOTFS_STAGE}/usr/local/lib/cyberdeck/stream-test.wav"
 
     # Install cmdline-gated Phase 05 desktop smoke unit (cyberdeck.phase05_smoke=1).
     cp -- "${REPO_ROOT}/distro/init/cyberdeck-phase05-smoke.sh" \
