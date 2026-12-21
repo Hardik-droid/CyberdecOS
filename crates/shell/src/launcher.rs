@@ -28,9 +28,9 @@ pub struct AppSpec {
 }
 
 impl AppSpec {
-    /// Built-in Phase 06 shell views (`files`, `network`, `settings`) open inline.
+    /// Built-in Phase 06/07 shell views (`files`, `network`, `settings`, `gaming`) open inline.
     pub fn is_builtin_view(&self) -> bool {
-        matches!(self.id, "files" | "network" | "settings")
+        matches!(self.id, "files" | "network" | "settings" | "gaming")
     }
 }
 

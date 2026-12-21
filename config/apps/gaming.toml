@@ -1,0 +1,21 @@
+# Application descriptor for Phase 07 Gaming module (schema_version = 1).
+# CLI args align with crates/shell/src/cli.rs (--view overview|settings|network|files|gaming).
+# Execution uses fixed exec_path + args array (no shell).
+
+schema_version = 1
+id = "gaming"
+name = "Gaming"
+description = "CyberDeck OS gaming library and RetroArch/Moonlight launcher view (user-supplied legal media only)."
+exec_path = "/usr/bin/cyberdeck-shell"
+args = ["--view", "gaming"]
+categories = ["gaming", "system"]
+architectures = ["x86_64", "aarch64"]
+icon = "applications-games"
+working_dir_policy = "none"
+
+[availability]
+status = "candidate_unverified"
+verification_required = "Verify RetroArch/libretro cores and legal homebrew test launch in Phase 07 VM."
+candidate_package = "cyberdeck-shell"
+requires_session = true
+run_as_root = false

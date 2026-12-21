@@ -6,6 +6,7 @@
 
 pub mod cli;
 pub mod files;
+pub mod gaming;
 pub mod ipc;
 pub mod launcher;
 pub mod network;
@@ -469,6 +470,118 @@ mod tests {
             let status = std::process::Command::new("/bin/false").status().unwrap();
             assert!(!status.success());
         }
+    }
+
+    #[test]
+    fn phase07_gaming_library_boundary_missing_duplicate_and_argv_safety() {
+        use crate::gaming::{
+            atomic_save_library, build_retroarch_argv, detect_input_devices, filter_entries,
+            load_library, parse_and_validate_library, probe_moonlight_status, resolve_game_entry,
+            validate_rom_subpath, EntryStatus, GameEntry, GameFilter, GameLibrary,
+        };
+
+        let tmp = std::env::temp_dir().join(format!("cd_gaming_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let roms = tmp.join("roms");
+        let saves = tmp.join("saves");
+        std::fs::create_dir_all(&roms).unwrap();
+        std::fs::create_dir_all(&saves).unwrap();
+
+        let demo_gb = roms.join("homebrew.gb");
+        std::fs::write(&demo_gb, b"GB_HOMEBREW_FIXTURE").unwrap();
+        let bad_ext = roms.join("readme.txt");
+        std::fs::write(&bad_ext, b"not a rom").unwrap();
+
+        assert!(validate_rom_subpath(&roms, "../escape.gb").is_err());
+        assert!(validate_rom_subpath(&roms, "/etc/passwd").is_err());
+        assert!(validate_rom_subpath(&roms, "a\\b.gb").is_err());
+
+        #[cfg(unix)]
+        {
+            let outside = tmp.join("outside.gb");
+            std::fs::write(&outside, b"OUTSIDE").unwrap();
+            let link = roms.join("escape_link.gb");
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            assert!(validate_rom_subpath(&roms, "escape_link.gb").is_err());
+        }
+
+        let lib = GameLibrary {
+            schema_version: 1,
+            library_root: roms.display().to_string(),
+            saves_dir: saves.display().to_string(),
+            entries: vec![
+                GameEntry {
+                    id: "homebrew-demo".to_string(),
+                    title: "Homebrew Demo".to_string(),
+                    relative_path: "homebrew.gb".to_string(),
+                    core_id: "libretro-gambatte".to_string(),
+                    favorite: true,
+                    last_played_unix_ms: Some(1_700_000_000_000),
+                    cover_art_relative_path: None,
+                },
+                GameEntry {
+                    id: "deleted-rom".to_string(),
+                    title: "Deleted ROM".to_string(),
+                    relative_path: "missing.gb".to_string(),
+                    core_id: "libretro-gambatte".to_string(),
+                    favorite: false,
+                    last_played_unix_ms: None,
+                    cover_art_relative_path: None,
+                },
+                GameEntry {
+                    id: "bad-ext".to_string(),
+                    title: "Text File".to_string(),
+                    relative_path: "readme.txt".to_string(),
+                    core_id: "libretro-gambatte".to_string(),
+                    favorite: false,
+                    last_played_unix_ms: None,
+                    cover_art_relative_path: None,
+                },
+            ],
+        };
+
+        let idx_path = tmp.join("games.toml");
+        atomic_save_library(&idx_path, &lib).unwrap();
+        let reloaded = load_library(&idx_path).unwrap();
+        assert_eq!(reloaded.entries.len(), 3);
+
+        let dup_toml = "schema_version = 1\nlibrary_root = \"/tmp\"\nsaves_dir = \"/tmp/s\"\n\
+                        [[entries]]\nid = \"dup\"\ntitle = \"A\"\nrelative_path = \"a.gb\"\ncore_id = \"libretro-gambatte\"\n\
+                        [[entries]]\nid = \"dup\"\ntitle = \"B\"\nrelative_path = \"b.gb\"\ncore_id = \"libretro-gambatte\"\n";
+        assert!(parse_and_validate_library(dup_toml).is_err());
+
+        let r0 = resolve_game_entry(&reloaded, &reloaded.entries[0]);
+        assert!(matches!(
+            r0.status,
+            EntryStatus::Ready | EntryStatus::CoreUnavailable
+        ));
+        let r1 = resolve_game_entry(&reloaded, &reloaded.entries[1]);
+        assert_eq!(r1.status, EntryStatus::Missing);
+        let r2 = resolve_game_entry(&reloaded, &reloaded.entries[2]);
+        assert_eq!(r2.status, EntryStatus::UnsupportedExtension);
+
+        let all = vec![r0, r1, r2];
+        assert_eq!(filter_entries(&all, GameFilter::Favorites).len(), 1);
+        assert_eq!(filter_entries(&all, GameFilter::Recent).len(), 1);
+
+        let argv = build_retroarch_argv(
+            std::path::Path::new("/usr/lib/x86_64-linux-gnu/libretro/gambatte_libretro.so"),
+            &demo_gb,
+        )
+        .unwrap();
+        assert_eq!(argv[0], "-L");
+        assert_eq!(argv[2], "--");
+
+        let _ = detect_input_devices();
+        let _ = probe_moonlight_status();
+        assert_eq!(
+            parse_args(["--view", "gaming"]),
+            Ok(CliAction::Run {
+                view: ShellView::Gaming
+            })
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

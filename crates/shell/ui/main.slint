@@ -11,8 +11,9 @@ import { DetailPanel } from "detail_panel.slint";
 import { FilesPanel, FileRowData } from "files_panel.slint";
 import { NetworkPanel } from "network_panel.slint";
 import { SettingsPanel } from "settings_panel.slint";
+import { GamingPanel, GameRowData } from "gaming_panel.slint";
 
-export { AppEntryData, NetworkEntryData, FileRowData }
+export { AppEntryData, NetworkEntryData, FileRowData, GameRowData }
 
 export component CyberDeckShell inherits Window {
     title: "CyberDeck OS Shell";
@@ -68,6 +69,13 @@ export component CyberDeckShell inherits Window {
     in property <bool> cfg-can-reboot: false;
     in property <bool> cfg-can-poweroff: false;
     in property <string> cfg-power-detail: "";
+    in-out property <string> game-active-filter: "all";
+    in property <string> game-library-root: "";
+    in property <string> game-status-text: "";
+    in property <[GameRowData]> game-entries;
+    in property <string> game-input-summary: "No physical controller detected";
+    in property <bool> game-moonlight-installed: false;
+    in property <string> game-moonlight-detail: "";
 
     callback app-selected(int);
     callback app-activated(int);
@@ -85,6 +93,10 @@ export component CyberDeckShell inherits Window {
     callback cfg-save();
     callback cfg-reload();
     callback cfg-confirm-power(string);
+    callback game-filter-changed(string);
+    callback game-launch(int);
+    callback game-toggle-favorite(int);
+    callback game-reload();
     callback back-to-overview();
 
     property <bool> is-compact: root.width < 1140px;
@@ -250,6 +262,29 @@ export component CyberDeckShell inherits Window {
                     save-settings => { root.cfg-save(); }
                     reload-settings => { root.cfg-reload(); }
                     confirm-power(act) => { root.cfg-confirm-power(act); }
+                    back-overview => { root.back-to-overview(); }
+                }
+            }
+
+            if root.active-view == "gaming" : VerticalLayout {
+                vertical-stretch: 1;
+                padding: Theme.space-lg;
+                GamingPanel {
+                    vertical-stretch: 1;
+                    active-filter: root.game-active-filter;
+                    library-root: root.game-library-root;
+                    status-text: root.game-status-text;
+                    games: root.game-entries;
+                    input-devices-summary: root.game-input-summary;
+                    moonlight-installed: root.game-moonlight-installed;
+                    moonlight-detail: root.game-moonlight-detail;
+                    filter-changed(f) => {
+                        root.game-active-filter = f;
+                        root.game-filter-changed(f);
+                    }
+                    launch-game(idx) => { root.game-launch(idx); }
+                    toggle-favorite(idx) => { root.game-toggle-favorite(idx); }
+                    reload-library => { root.game-reload(); }
                     back-overview => { root.back-to-overview(); }
                 }
             }

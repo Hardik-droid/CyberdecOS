@@ -1,6 +1,22 @@
-# Phase 07 — Gaming Module (Profile & Spec Prep)
-Status: BLOCKED
-Target: `virtual-x86_64` (primary), `tablet-tbx304l` (secondary, unverified / no hardware access)
+# Phase 07 — Gaming Module
+Status: BLOCKED (Rust gaming library, RetroArch fixed-argv launcher, Slint GamingPanel, Debian 13 snapshot package probe, and host tests PASS; live QEMU RetroArch + legal homebrew ROM test, physical controller, and Moonlight/Sunshine streaming remain pending CI/VM verification)
+Target: `virtual-x86_64` (`phase07-gaming` branch, built on `rollback-phase06-v1` `d7a1570b4f55`), `tablet-tbx304l` (`NOT_STARTED`, untouched)
+
+## Phase 07 Implementation (`2026-12-21T18:25:00Z`)
+- **Gaming Library & Launcher (`crates/shell/src/gaming.rs`):**
+  - Implemented versioned `games.toml` (`schema_version = 1`) parser, validator, and atomic save (`tmp` + `sync_all` + `0o600` + `rename`).
+  - Enforced `library_root` boundary via `fs::canonicalize`, rejecting `..` traversal, absolute paths, drive prefixes, NUL bytes, and Linux symlink escapes.
+  - Handled missing/deleted ROMs (`MISSING`), unsupported extensions (`UNSUPPORTED`), unavailable cores (`CORE N/A`), and duplicate IDs.
+  - Added trusted core allowlist (`libretro-gambatte`, `libretro-nestopia`, `libretro-snes9x`, `libretro-mgba`) and fixed-argv RetroArch launcher (`-L <core_so> -- <rom_path>`, zero shell wrapping, non-root, records exit code & duration).
+  - Added real `/sys/class/input/event*/device/name` reader and honest `moonlight-qt` binary probe + unvalidated streaming presets (`low_480p`, `med_720p`, `high_1080p`, `validated = false`).
+- **Slint UI & CLI (`crates/shell/ui/gaming_panel.slint`, `main.slint`, `cli.rs`, `config/apps/gaming.toml`):**
+  - Added `GamingPanel` (`All | Favorites | Recent` filters, fallback cover badge, `Fav`, `Launch`, input devices, honest Moonlight status) and `--view gaming`.
+- **Debian 13 (`trixie`) Snapshot Probe (`20261220T204557Z`, `main/binary-amd64`):**
+  - Available in `main`: `retroarch` (`1.20.0+dfsg-2+b1`), `libretro-core-info` (`1.20.0-1`), `libretro-gambatte` (`0.5.0+git20160522+dfsg1-3`), `libretro-mgba` (`0.10.5+dfsg-1`), `libretro-nestopia` (`1.53.0+20250119.git5b56b6b-1`), `evtest` (`1:1.35-1`).
+  - Absent from `main` (`NOT_IN_MAIN`): `libretro-snes9x`, `moonlight-qt` (kept honestly `UNAVAILABLE` unless built/sourced separately).
+- **Host Verification:** `cargo clippy --manifest-path crates/shell/Cargo.toml --all-targets --locked -- -D warnings` (`0`), `cargo test --manifest-path crates/shell/Cargo.toml --locked` (`16/16 PASS`), `py -3 -m unittest tests/fixtures/apps/test_app_configs.py` (`32/32 PASS`, `skipped=1` Windows symlink).
+
+## Earlier prep report (historical)
 Source commit: none (repository has 0 commits; no commits made)
 Environment: Windows 11 Home, Windows PowerShell 5.1, Python 3.13.7 (`py -3`), no WSL, no Docker Desktop, no QEMU/Linux builder, no tablet access
 

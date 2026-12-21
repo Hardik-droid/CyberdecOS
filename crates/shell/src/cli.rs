@@ -1,6 +1,6 @@
 //! Strict CLI argument parser for `cyberdeck-shell`.
 //!
-//! Supports `--view overview|settings|network|files` (or `--view=<value>`) and `--help`/`-h`.
+//! Supports `--view overview|settings|network|files|gaming` (or `--view=<value>`) and `--help`/`-h`.
 //! Unknown flags, duplicate options, missing values, and unexpected positional arguments
 //! are rejected explicitly with a non-zero exit code. Zero shell execution.
 
@@ -14,6 +14,7 @@ pub enum ShellView {
     Settings,
     Network,
     Files,
+    Gaming,
 }
 
 impl ShellView {
@@ -24,6 +25,7 @@ impl ShellView {
             "settings" => Ok(Self::Settings),
             "network" => Ok(Self::Network),
             "files" => Ok(Self::Files),
+            "gaming" => Ok(Self::Gaming),
             other => Err(CliError::InvalidViewValue(other.to_owned())),
         }
     }
@@ -35,6 +37,7 @@ impl ShellView {
             Self::Settings => Some("settings"),
             Self::Network => Some("network"),
             Self::Files => Some("files"),
+            Self::Gaming => Some("gaming"),
         }
     }
 
@@ -45,6 +48,7 @@ impl ShellView {
             Self::Settings => "Settings",
             Self::Network => "Network",
             Self::Files => "Files",
+            Self::Gaming => "Gaming",
         }
     }
 }
@@ -69,12 +73,12 @@ impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingViewValue => f.write_str(
-                "missing value for --view (expected overview, settings, network, or files)",
+                "missing value for --view (expected overview, settings, network, files, or gaming)",
             ),
             Self::InvalidViewValue(val) => {
                 write!(
                     f,
-                    "invalid --view value '{val}' (expected overview, settings, network, or files)"
+                    "invalid --view value '{val}' (expected overview, settings, network, files, or gaming)"
                 )
             }
             Self::DuplicateViewFlag => f.write_str("--view may only be specified once"),
@@ -87,10 +91,10 @@ impl std::error::Error for CliError {}
 
 /// Usage text printed on `--help`/`-h` or after invalid CLI input.
 pub fn usage_text() -> &'static str {
-    "Usage: cyberdeck-shell [--view overview|settings|network|files] [--help]\n\
+    "Usage: cyberdeck-shell [--view overview|settings|network|files|gaming] [--help]\n\
 \n\
 Options:\n\
-  --view <view>   Select initial shell focus: overview (default), settings, network, or files.\n\
+  --view <view>   Select initial shell focus: overview (default), settings, network, files, or gaming.\n\
   -h, --help      Print this help text and exit 0.\n"
 }
 

@@ -68,7 +68,7 @@ class TestBaselineRepositoryFiles(unittest.TestCase):
         errors, apps = VAC.validate_descriptors_dir(APPS_DIR)
         self.assertEqual(errors, [])
         ids = {app["id"] for app in apps}
-        self.assertEqual(ids, {"terminal", "files", "settings", "network"})
+        self.assertEqual(ids, {"terminal", "files", "settings", "network", "gaming"})
         for app in apps:
             self.assertEqual(app["availability"]["status"], "candidate_unverified")
             self.assertIs(app["availability"]["run_as_root"], False)
@@ -283,7 +283,7 @@ class TestSettingsValidationAndAtomicWrite(unittest.TestCase):
         cli_rs = REPO_ROOT / "crates" / "shell" / "src" / "cli.rs"
         self.assertTrue(cli_rs.is_file(), "Expected crates/shell/src/cli.rs for cross-check")
         cli_text = cli_rs.read_text(encoding="utf-8")
-        parsed_views = set(re.findall(r'"(overview|settings|network|files)"\s*=>\s*Ok\(', cli_text))
+        parsed_views = set(re.findall(r'"(overview|settings|network|files|gaming)"\s*=>\s*Ok\(', cli_text))
         self.assertEqual(parsed_views, set(VAC.VALID_SHELL_VIEWS))
 
         errors, apps = VAC.validate_descriptors_dir(APPS_DIR)
@@ -316,7 +316,7 @@ class TestSettingsValidationAndAtomicWrite(unittest.TestCase):
             ["--view"],
             ["--view", ""],
             ["--view", "--help"],
-            ["--view", "gaming"],
+            ["--view", "bogus"],
             ["--view="],
             ["--view=bogus"],
             ["--view", "settings", "--view", "network"],
@@ -448,7 +448,7 @@ class TestValidatorCLI(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertIs(payload["ok"], True)
-        self.assertEqual(len(payload["apps"]), 4)
+        self.assertEqual(len(payload["apps"]), 5)
         self.assertIs(payload["literal_arg_demo"]["shell_used"], False)
         self.assertEqual(
             payload["provider_contracts"]["runtime_status"],

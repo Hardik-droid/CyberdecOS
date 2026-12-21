@@ -1,0 +1,203 @@
+import { Theme } from "theme.slint";
+
+export struct GameRowData {
+    id: string,
+    title: string,
+    core-id: string,
+    status-label: string,
+    is-ready: bool,
+    favorite: bool,
+    detail: string,
+}
+
+export component GamingPanel inherits Rectangle {
+    in property <string> active-filter: "all";
+    in property <string> library-root: "";
+    in property <string> status-text: "";
+    in property <[GameRowData]> games;
+    in-out property <int> selected-game-index: 0;
+    in property <string> input-devices-summary: "No physical controller detected";
+    in property <bool> moonlight-installed: false;
+    in property <string> moonlight-detail: "";
+    in-out property <string> selected-stream-profile: "low_480p";
+
+    callback filter-changed(string);
+    callback game-selected(int);
+    callback launch-game(int);
+    callback toggle-favorite(int);
+    callback reload-library();
+    callback back-overview();
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 4px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: "Gaming Library";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                height: 44px; min-width: 72px;
+                background: root.active-filter == "all" ? Theme.accent : Theme.surface-raised;
+                border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                Text { text: "All"; color: root.active-filter == "all" ? Theme.text-on-accent : Theme.text; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.filter-changed("all"); } }
+            }
+            Rectangle {
+                height: 44px; min-width: 92px;
+                background: root.active-filter == "favorites" ? Theme.accent : Theme.surface-raised;
+                border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                Text { text: "Favorites"; color: root.active-filter == "favorites" ? Theme.text-on-accent : Theme.text; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.filter-changed("favorites"); } }
+            }
+            Rectangle {
+                height: 44px; min-width: 82px;
+                background: root.active-filter == "recent" ? Theme.accent : Theme.surface-raised;
+                border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                Text { text: "Recent"; color: root.active-filter == "recent" ? Theme.text-on-accent : Theme.text; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.filter-changed("recent"); } }
+            }
+            Rectangle {
+                height: 44px; min-width: 84px;
+                background: Theme.surface-raised;
+                border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                Text { text: "Reload"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.reload-library(); } }
+            }
+            Rectangle {
+                height: 44px; min-width: 100px;
+                background: Theme.surface-raised;
+                border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                Text { text: "Overview"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.back-overview(); } }
+            }
+        }
+
+        Rectangle {
+            height: 34px;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 3px;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                Text { text: "Library root: " + root.library-root; color: Theme.text-muted; font-size: 11px; vertical-alignment: center; overflow: elide; }
+            }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: games.length * 52px;
+            VerticalLayout {
+                spacing: 4px;
+                if root.games.length == 0 : Rectangle {
+                    height: 64px;
+                    background: Theme.bg;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: 3px;
+                    Text {
+                        text: "No user-supplied entries in games.toml. Add legal homebrew ROMs to your library_root.";
+                        color: Theme.text-muted;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                for game[idx] in root.games : Rectangle {
+                    height: 48px;
+                    background: idx == root.selected-game-index ? Theme.surface-active : Theme.surface-raised;
+                    border-width: idx == root.selected-game-index ? 2px : 1px;
+                    border-color: idx == root.selected-game-index ? Theme.accent : Theme.border;
+                    border-radius: 3px;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        Rectangle {
+                            width: 32px; height: 32px;
+                            background: Theme.bg;
+                            border-width: 1px; border-color: Theme.border; border-radius: 2px;
+                            Text { text: game.favorite ? "*" : "G"; color: game.favorite ? Theme.accent : Theme.text-muted; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text { text: game.title; color: Theme.text; font-size: 13px; font-weight: 600; overflow: elide; }
+                            Text { text: game.core-id + " | " + game.detail; color: Theme.text-muted; font-size: 11px; overflow: elide; }
+                        }
+                        Text {
+                            text: game.status-label;
+                            color: game.is-ready ? Theme.accent : Theme.warning;
+                            font-size: 11px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Rectangle {
+                            height: 36px; min-width: 56px;
+                            background: Theme.bg; border-width: 1px; border-color: Theme.border-control; border-radius: 3px;
+                            Text { text: game.favorite ? "Unfav" : "Fav"; color: Theme.text; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.toggle-favorite(idx); } }
+                        }
+                        Rectangle {
+                            height: 36px; min-width: 72px;
+                            background: game.is-ready ? Theme.accent : Theme.bg;
+                            border-width: game.is-ready ? 0px : 1px;
+                            border-color: Theme.border;
+                            border-radius: 3px;
+                            Text { text: "Launch"; color: game.is-ready ? Theme.text-on-accent : Theme.text-muted; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.selected-game-index = idx; root.launch-game(idx); } }
+                        }
+                    }
+                    TouchArea {
+                        clicked => { root.selected-game-index = idx; root.game-selected(idx); }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 82px;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 3px;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 4px;
+                Text { text: "Input Devices: " + root.input-devices-summary; color: Theme.text-muted; font-size: 11px; overflow: elide; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Remote Streaming (Moonlight):"; color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                    Text {
+                        text: root.moonlight-installed ? "CLIENT READY" : "UNAVAILABLE";
+                        color: root.moonlight-installed ? Theme.accent : Theme.warning;
+                        font-size: 12px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Text { text: "Preset: " + root.selected-stream-profile + " (unvalidated)"; color: Theme.text-muted; font-size: 11px; vertical-alignment: center; }
+                }
+                Text { text: root.moonlight-detail; color: Theme.text-muted; font-size: 11px; overflow: elide; }
+            }
+        }
+
+        if root.status-text != "" : Text {
+            text: root.status-text;
+            color: Theme.warning;
+            font-size: 12px;
+        }
+    }
+}

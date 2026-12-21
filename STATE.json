@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "project": "cyberdeck-os",
-  "active_phase": "06",
+  "active_phase": "07",
   "phases": {
     "00": {
       "title": "Repository, host doctor, guardrails",
@@ -622,9 +622,31 @@
     "07": {
       "title": "Gaming module",
       "status": "BLOCKED",
-      "updated_at": "2026-12-21T01:52:28Z",
+      "updated_at": "2026-12-21T18:25:00Z",
       "report_path": "docs/phase-reports/phase-07.md",
-      "blocker_summary": "Optional profile and spec approved; package locking, VM runtime, emulator/core verification, legal test media, controller testing, and streaming client integration are blocked pending Phases 01 and 06."
+      "blocker_summary": "Phase 07 Rust Gaming library, RetroArch fixed-argv launcher, Slint GamingPanel, and 16/16 Rust + 32/32 Python host tests PASS; Debian 13 trixie snapshot verified retroarch/gambatte/mgba/nestopia/evtest (moonlight-qt and libretro-snes9x NOT_IN_MAIN). Live QEMU RetroArch + legal homebrew ROM test, physical controller, and Moonlight/Sunshine streaming remain pending CI/VM verification.",
+      "tests": [
+        {
+          "name": "phase07-rust-clippy-and-tests",
+          "command": "cargo fmt --manifest-path crates/shell/Cargo.toml; cargo clippy --manifest-path crates/shell/Cargo.toml --all-targets --locked -- -D warnings; cargo test --manifest-path crates/shell/Cargo.toml --locked",
+          "environment": "Windows 11 Home, rustc 1.97.1",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T18:24:54Z",
+          "log_path": "docs/phase-reports/phase-07.md",
+          "result": "PASS"
+        },
+        {
+          "name": "phase07-debian13-snapshot-pkg-probe",
+          "command": "py -3 inline snapshot.debian.org trixie/main Packages.xz probe",
+          "environment": "Windows 11 Home, Python 3.13.7, snapshot 20261220T204557Z",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T18:20:45Z",
+          "log_path": "docs/phase-reports/phase-07.md",
+          "result": "PASS"
+        }
+      ]
     },
     "08": {
       "title": "Security, developer, and home lab modules",

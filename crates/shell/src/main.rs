@@ -8,6 +8,11 @@ use cyberdeck_shell::cli::{parse_args, usage_text, CliAction, ShellView};
 use cyberdeck_shell::files::{
     list_directory, resolve_user_home, validate_managed_subpath, DirEntryInfo,
 };
+use cyberdeck_shell::gaming::{
+    atomic_save_library, detect_input_devices, filter_entries, load_library,
+    probe_moonlight_status, resolve_game_entry, resolve_library_index_path,
+    resolve_retroarch_binary, GameFilter, GameLibrary, ResolvedGameEntry,
+};
 use cyberdeck_shell::ipc::{configured_endpoint_label, IpcEvent, IpcWorker};
 use cyberdeck_shell::launcher::{default_app_specs, resolve_app, spawn_app, ResolvedApp};
 use cyberdeck_shell::network::probe_network_provider;
@@ -90,6 +95,15 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
     }
     let cfg_state = Arc::new(Mutex::new(initial_settings));
 
+    let game_lib_path = resolve_library_index_path();
+    let initial_games = game_lib_path
+        .as_deref()
+        .and_then(|p| load_library(p).ok())
+        .unwrap_or_else(cyberdeck_shell::gaming::default_user_library);
+    let game_lib = Arc::new(Mutex::new(initial_games));
+    let game_filter = Arc::new(Mutex::new(GameFilter::All));
+    let game_resolved: Arc<Mutex<Vec<ResolvedGameEntry>>> = Arc::new(Mutex::new(Vec::new()));
+
     {
         let guard = state.lock().unwrap_or_else(|e| e.into_inner());
         sync_ui(&ui, &guard);
@@ -108,12 +122,15 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
                 "Invalid settings.toml (using defaults): {err}"
             )));
         }
+        let lib = game_lib.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        refresh_gaming_ui(&ui, &lib, GameFilter::All, &game_resolved);
     }
     let start_view = match view {
         ShellView::Overview => "overview",
         ShellView::Files => "files",
         ShellView::Network => "network",
         ShellView::Settings => "settings",
+        ShellView::Gaming => "gaming",
     };
     ui.set_active_view(SharedString::from(start_view));
 
@@ -173,6 +190,9 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
         let current_entries = Arc::clone(&current_entries);
         let cfg_state = Arc::clone(&cfg_state);
         let settings_path_act = settings_path.clone();
+        let game_lib_act = Arc::clone(&game_lib);
+        let game_filter_act = Arc::clone(&game_filter);
+        let game_resolved_act = Arc::clone(&game_resolved);
         ui.on_app_activated(move |index| {
             let Some(ui) = ui_weak.upgrade() else {
                 return;
@@ -208,6 +228,15 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
                         let cfg = cfg_state.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         refresh_settings_ui(&ui, &cfg, settings_path_act.as_deref());
                         ui.set_active_view(SharedString::from("settings"));
+                    }
+                    "gaming" => {
+                        let lib = game_lib_act
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .clone();
+                        let flt = *game_filter_act.lock().unwrap_or_else(|e| e.into_inner());
+                        refresh_gaming_ui(&ui, &lib, flt, &game_resolved_act);
+                        ui.set_active_view(SharedString::from("gaming"));
                     }
                     _ => {}
                 }
@@ -602,6 +631,139 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Phase 07 Gaming view callbacks.
+    {
+        let ui_weak = ui.as_weak();
+        let game_lib = Arc::clone(&game_lib);
+        let game_filter = Arc::clone(&game_filter);
+        let game_resolved = Arc::clone(&game_resolved);
+        ui.on_game_filter_changed(move |f| {
+            if let Some(ui) = ui_weak.upgrade() {
+                let flt = match f.as_str() {
+                    "favorites" => GameFilter::Favorites,
+                    "recent" => GameFilter::Recent,
+                    _ => GameFilter::All,
+                };
+                *game_filter.lock().unwrap_or_else(|e| e.into_inner()) = flt;
+                let lib = game_lib.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                refresh_gaming_ui(&ui, &lib, flt, &game_resolved);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let game_lib = Arc::clone(&game_lib);
+        let game_filter = Arc::clone(&game_filter);
+        let game_resolved = Arc::clone(&game_resolved);
+        let game_lib_path_reload = game_lib_path.clone();
+        ui.on_game_reload(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                if let Some(p) = game_lib_path_reload.as_deref() {
+                    match load_library(p) {
+                        Ok(loaded) => {
+                            *game_lib.lock().unwrap_or_else(|e| e.into_inner()) = loaded.clone();
+                            let flt = *game_filter.lock().unwrap_or_else(|e| e.into_inner());
+                            refresh_gaming_ui(&ui, &loaded, flt, &game_resolved);
+                            ui.set_game_status_text(SharedString::from("Reloaded games.toml."));
+                        }
+                        Err(err) => ui.set_game_status_text(SharedString::from(err.to_string())),
+                    }
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let game_lib = Arc::clone(&game_lib);
+        let game_filter = Arc::clone(&game_filter);
+        let game_resolved = Arc::clone(&game_resolved);
+        let game_lib_path_fav = game_lib_path.clone();
+        ui.on_game_toggle_favorite(move |idx| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let Ok(i) = usize::try_from(idx) else { return };
+            let target_id = {
+                let list = game_resolved.lock().unwrap_or_else(|e| e.into_inner());
+                list.get(i).map(|r| r.entry.id.clone())
+            };
+            if let Some(id) = target_id {
+                let updated = {
+                    let mut lib = game_lib.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(e) = lib.entries.iter_mut().find(|x| x.id == id) {
+                        e.favorite = !e.favorite;
+                    }
+                    lib.clone()
+                };
+                if let Some(p) = game_lib_path_fav.as_deref() {
+                    let _ = atomic_save_library(p, &updated);
+                }
+                let flt = *game_filter.lock().unwrap_or_else(|e| e.into_inner());
+                refresh_gaming_ui(&ui, &updated, flt, &game_resolved);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let game_lib = Arc::clone(&game_lib);
+        let game_resolved = Arc::clone(&game_resolved);
+        ui.on_game_launch(move |idx| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let Ok(i) = usize::try_from(idx) else { return };
+            let item = {
+                let list = game_resolved.lock().unwrap_or_else(|e| e.into_inner());
+                list.get(i).cloned()
+            };
+            let Some(entry) = item else { return };
+            let (Some(rom), Some(core_so), Some(ra_bin)) = (
+                entry.rom_path,
+                entry.core_so_path,
+                resolve_retroarch_binary(),
+            ) else {
+                ui.set_game_status_text(SharedString::from(entry.detail));
+                return;
+            };
+            let saves_dir = {
+                let lib = game_lib.lock().unwrap_or_else(|e| e.into_inner());
+                std::path::PathBuf::from(&lib.saves_dir)
+            };
+            let Ok(argv) = cyberdeck_shell::gaming::build_retroarch_argv(&core_so, &rom) else {
+                return;
+            };
+            let _ = std::fs::create_dir_all(&saves_dir);
+            match Command::new(&ra_bin)
+                .args(&argv)
+                .current_dir(&saves_dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                Ok(mut child) => {
+                    ui.set_game_status_text(SharedString::from(format!(
+                        "Launched {} via RetroArch (pid {}).",
+                        entry.entry.title,
+                        child.id()
+                    )));
+                    let ui_weak2 = ui_weak.clone();
+                    let title = entry.entry.title.clone();
+                    let started = std::time::Instant::now();
+                    let _ = thread::spawn(move || {
+                        let code = child.wait().ok().and_then(|s| s.code());
+                        let secs = started.elapsed().as_secs();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_weak2.upgrade() {
+                                ui.set_game_status_text(SharedString::from(format!(
+                                    "{title} exited (code {:?}, {secs}s).",
+                                    code
+                                )));
+                            }
+                        });
+                    });
+                }
+                Err(err) => ui.set_game_status_text(SharedString::from(err.to_string())),
+            }
+        });
+    }
+
     // Explicit Retry/Refresh control (top bar button or R key).
     {
         let ipc_tx_trigger = Arc::new(Mutex::new(Some(ipc_worker)));
@@ -721,6 +883,47 @@ fn refresh_settings_ui(
     ui.set_cfg_can_reboot(pwr.can_reboot && cfg.allow_reboot);
     ui.set_cfg_can_poweroff(pwr.can_poweroff && cfg.allow_poweroff);
     ui.set_cfg_power_detail(SharedString::from(pwr.detail));
+}
+
+fn refresh_gaming_ui(
+    ui: &CyberDeckShell,
+    lib: &GameLibrary,
+    filter: GameFilter,
+    resolved_store: &Arc<Mutex<Vec<ResolvedGameEntry>>>,
+) {
+    let all: Vec<ResolvedGameEntry> = lib
+        .entries
+        .iter()
+        .map(|e| resolve_game_entry(lib, e))
+        .collect();
+    let filtered = filter_entries(&all, filter);
+    let rows: Vec<GameRowData> = filtered
+        .iter()
+        .map(|r| GameRowData {
+            id: SharedString::from(r.entry.id.as_str()),
+            title: SharedString::from(r.entry.title.as_str()),
+            core_id: SharedString::from(r.entry.core_id.as_str()),
+            status_label: SharedString::from(r.status.label()),
+            is_ready: r.status == cyberdeck_shell::gaming::EntryStatus::Ready,
+            favorite: r.entry.favorite,
+            detail: SharedString::from(r.detail.as_str()),
+        })
+        .collect();
+    *resolved_store.lock().unwrap_or_else(|e| e.into_inner()) = filtered;
+    ui.set_game_library_root(SharedString::from(lib.library_root.as_str()));
+    ui.set_game_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+
+    let inputs = detect_input_devices();
+    let input_summary = if inputs.is_empty() {
+        "No physical controller detected".to_owned()
+    } else {
+        inputs.join(", ")
+    };
+    ui.set_game_input_summary(SharedString::from(input_summary));
+
+    let ml = probe_moonlight_status();
+    ui.set_game_moonlight_installed(ml.installed);
+    ui.set_game_moonlight_detail(SharedString::from(ml.detail));
 }
 
 fn sync_ui(ui: &CyberDeckShell, state: &ShellState) {
