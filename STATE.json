@@ -358,9 +358,29 @@
     "04": {
       "title": "Rust core and real telemetry",
       "status": "PASS",
-      "updated_at": "2026-12-21T05:29:03Z",
+      "updated_at": "2026-12-21T11:53:29Z",
       "report_path": "docs/phase-reports/phase-04.md",
       "tests": [
+        {
+          "name": "ci-phase04-console-and-deb",
+          "command": "GitHub Actions build-virtual (tag virtual-build-008, run 50787392049, job phase04-console): Linux Rust fmt/clippy/test/build + build-telemetry-deb.sh + build-virtual.sh --profile console + qemu_smoke.py CYBERDECK_PHASE04_OK",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 677c2c1a248a, Debian 13 trixie amd64, QEMU TCG 2 vCPUs, 2048 MiB)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T11:12:41Z",
+          "log_path": "work/ci-run-50787392049/phase04/phase04-smoke-result.json",
+          "result": "PASS"
+        },
+        {
+          "name": "windows-console-recovery-smoke",
+          "command": "py -3 scripts/ci/qemu_smoke.py --artifact-dir artifacts/virtual-x86_64/virtual-x86_64-20261221T111046Z-677c2c1a248a --marker-prefix CYBERDECK_BOOT_OK",
+          "environment": "Windows 11 Home, QEMU 11.2.0 TCG, disposable QCOW2 overlay",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T11:36:42Z",
+          "log_path": "work/local-console-recovery/result.json",
+          "result": "PASS"
+        },
         {
           "name": "socket-suite-restart-and-idle",
           "command": "python work/local04/next.py",
@@ -400,16 +420,55 @@
           "timestamp": "2026-12-21T05:26:31Z",
           "log_path": "work/local04/launcher.log",
           "result": "PASS"
+        },
+        {
+          "name": "virtual-build-008-phase-04",
+          "command": "build-virtual.yml at virtual-build-008",
+          "environment": "GitHub Actions ubuntu-24.04, Debian 13 amd64 guest, QEMU TCG",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T11:53:29Z",
+          "log_path": "https://github.com/Hardik-droid/CyberdecOS/actions/runs/50787392049/job/156728805897",
+          "result": "PASS"
         }
       ]
     },
     "05": {
       "title": "Virtual desktop and real native GUI",
-      "status": "BLOCKED",
-      "updated_at": "2026-12-21T05:57:34Z",
+      "status": "PASS",
+      "updated_at": "2026-12-21T11:53:29Z",
       "report_path": "docs/phase-reports/phase-05.md",
-      "blocker_summary": "Live Linux IPC worker recovery passed in QEMU. Updated Slint GUI needs Linux dependencies and a full desktop build. Local DNS unavailable. Visual inspection and desktop measurements pending.",
       "tests": [
+        {
+          "name": "ci-phase05-desktop-1280x800",
+          "command": "GitHub Actions build-virtual (tag virtual-build-008, run 50787392049, job phase05-desktop): Linux Rust/Slint build + build-virtual.sh --profile desktop + qemu_smoke.py CYBERDECK_PHASE05_OK --graphics-device virtio-vga --capture-screendump",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 677c2c1a248a, Debian 13 trixie amd64, QEMU TCG 2 vCPUs, 2048 MiB, virtio-vga 1280x800)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T11:24:09Z",
+          "log_path": "work/ci-run-50787392049/phase05/reports/phase05-smoke-result.json",
+          "result": "PASS"
+        },
+        {
+          "name": "windows-phase05-desktop-1280x800-and-screendump",
+          "command": "py -3 scripts/ci/qemu_smoke.py --artifact-dir artifacts/virtual-x86_64/virtual-x86_64-20261221T112143Z-677c2c1a248a --smoke-arg cyberdeck.phase05_smoke=1 --marker-prefix CYBERDECK_PHASE05_OK --graphics-device virtio-vga --capture-screendump work/local-phase05/desktop-1280x800.ppm",
+          "environment": "Windows 11 Home, QEMU 11.2.0 TCG, 2 vCPUs, 2048 MiB, virtio-vga 1280x800, disposable QCOW2 overlay",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T11:35:59Z",
+          "log_path": "work/local-phase05/result.json",
+          "result": "PASS"
+        },
+        {
+          "name": "interactive-qemu-sdl-desktop-launch",
+          "command": "powershell -NoProfile -File .\\scripts\\windows\\Start-Virtual.ps1 -ArtifactDir artifacts\\virtual-x86_64\\virtual-x86_64-20261221T112143Z-677c2c1a248a -Mode gui -Display sdl -GraphicsDevice virtio-vga -SerialMode file -SerialLog work\\desktop-sdl\\serial.log -DiskMode overlay -KeepOverlay",
+          "environment": "Windows 11 Home, QEMU 11.2.0 SDL (live window)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T11:36:56Z",
+          "log_path": "work/desktop-sdl/serial.log",
+          "result": "PASS"
+        },
         {
           "name": "session-pipeline",
           "command": "python tests/vm/test_pipeline_integration.py TestWave3Phase04Phase05AndSessionParity",
@@ -489,6 +548,26 @@
           "timestamp": "2026-12-21T05:55:30Z",
           "log_path": "work/local05/clippy.log",
           "result": "PASS"
+        },
+        {
+          "name": "virtual-build-008-phase-05",
+          "command": "build-virtual.yml at virtual-build-008",
+          "environment": "GitHub Actions ubuntu-24.04, Debian 13 amd64 guest, QEMU TCG",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T11:53:29Z",
+          "log_path": "https://github.com/Hardik-droid/CyberdecOS/actions/runs/50787392049/job/156730822662",
+          "result": "PASS"
+        },
+        {
+          "name": "interactive-wayland-terminal",
+          "command": "python work/local05/term.py term008 artifacts/virtual-x86_64/desktop-008",
+          "environment": "Windows QEMU TCG, 2048 MiB, 2 vCPUs, virtio-vga 1280x800, disposable snapshot",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-21T11:32:32Z",
+          "log_path": "work/local05/term008/serial.log",
+          "result": "PASS"
         }
       ]
     },
@@ -532,7 +611,7 @@
     "virtual-x86_64": {
       "build": "PASS",
       "boot": "PASS",
-      "gui": "NOT_STARTED"
+      "gui": "PASS"
     },
     "tablet-tbx304l": {
       "build": "NOT_STARTED",
@@ -541,8 +620,7 @@
     }
   },
   "blockers": [
-    "No authorized Linux CI/build run executed yet for Phase 04-08 (new feature development frozen until user lifts freeze after inspecting booted console VM); arm64 source lock remains UNRESOLVED.",
-    "Physical Lenovo TB-X304L is not connected/authorized for Phase 10 read-only discovery, blocking Phase 11 hardware-specific verification."
+    "Physical Lenovo TB-X304L is not connected/authorized for Phase 10 read-only discovery, blocking Phase 11 hardware-specific verification; arm64 source lock remains UNRESOLVED."
   ],
-  "last_verified_commit": "015e2858cca5"
+  "last_verified_commit": "677c2c1a248a"
 }

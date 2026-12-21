@@ -1,5 +1,12 @@
 # Phase 04 Report — Rust Core and Real Telemetry
 
+## Clean Linux CI & Local Recovery Verification — PASS
+
+- **GitHub Actions Run:** `50787392049` (`virtual-build-008`, commit `677c2c1a248a`, job `phase04-console`, `3m 24s`, `2026-12-21T11:12:41Z`)
+- **Console Artifact:** `artifacts/virtual-x86_64/virtual-x86_64-20261221T111046Z-677c2c1a248a` (`cyberdeck-virtual-x86_64-console-50787392049.zip`, `321,940,526` B)
+- **Debian Package:** `cyberdeck-telemetry_0.1.0_amd64.deb` (`403,892` B, built cleanly via `scripts/linux/build-telemetry-deb.sh` with `dpkg-shlibdeps` and `systemd-analyze verify`)
+- **Verified Smoke Markers:** `CYBERDECK_PHASE04_OK:virtual-x86_64-20261221T111046Z-677c2c1a248a` (CI `31.06s`, `45,495` B serial log) and local Windows 11 QEMU 11.2.0 console recovery boot (`CYBERDECK_BOOT_OK:virtual-x86_64-20261221T111046Z-677c2c1a248a`, `35s`, `source_integrity_preserved: true`).
+
 ## Local QEMU verification — PASS
 
 The development artifact at `artifacts/virtual-x86_64/console-dev04` derives from the original Phase 03 bundle. Rust debug binaries were cross-linked using rust-lld, the guest libraries and a temporary startup object. The Debian guest packaged them with dpkg-deb and installed the service. This verifies the development runtime. The release packaging workflow still needs a clean Linux build.

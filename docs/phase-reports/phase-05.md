@@ -1,6 +1,37 @@
 # Phase 05 Report: Virtual Desktop and Native Rust + Slint Shell
 
-## Desktop integration — BLOCKED
+## Desktop Integration & Live 1280x800 Verification — PASS
+
+- **GitHub Actions Run:** `50787392049` (`virtual-build-008`, commit `677c2c1a248a`, job `phase05-desktop`, `11m 31s`, `2026-12-21T11:24:09Z`)
+- **Desktop Artifact:** `artifacts/virtual-x86_64/virtual-x86_64-20261221T112143Z-677c2c1a248a` (`cyberdeck-virtual-x86_64-desktop-50787392049.zip`, `444,114,153` B)
+- **Console Recovery Edition Preserved:** `artifacts/virtual-x86_64/virtual-x86_64-20261221T111046Z-677c2c1a248a` (`321,940,526` B)
+
+### Verified Functionality (CI + Local Windows 11 Home QEMU 11.2.0)
+- **Wayland + Slint Shell on DRM:** `cage` + `WLR_RENDERER=pixman` + `SLINT_BACKEND=winit-software` launched as non-root `cyber` on `virtio-vga` at native `1280x800` (`74.994 Hz` via `wlr-randr`, `PHASE05_BACKEND:drm`).
+- **Terminal & Launcher:** `foot` launched and exited cleanly inside Cage (`PHASE05_FOOT_CLIENT:OK`); `Terminal` tile reports `READY`; unimplemented Phase 06–08 modules honestly report `OPTIONAL` or `UNAVAILABLE`.
+- **PipeWire Audio:** `pipewire` + `wireplumber` + `pw-play` verified with a disposable null audio sink (`PHASE05_PIPEWIRE:STREAM_OK_PW_PLAY`; QEMU runs without virtual sound hardware).
+- **Daemon Disconnect & Automatic Reconnection:** Stopping and restarting `cyberdeck-daemon.service` triggered real UI state transitions `CYBERDECK_UI_IPC:LIVE` -> `RETRY` -> `LIVE` (`PHASE05_DAEMON_RESTART_SURVIVED:OK`).
+- **Visual Inspection:** Real `1280x800` `grim` PNG (`94,244` B) and QMP hardware framebuffer screendumps (`work/ci-run-50787392049/phase05/qmp-1280x800.png`, `work/local-phase05/desktop-1280x800.png`) inspected directly — zero clipping, crisp industrial dark layout, readable contrast, live `CPU`/`RAM`/`UP` telemetry, `Unknown` battery/temp.
+- **Interactive SDL Window:** Launched live in QEMU 11.2.0 SDL (`work/desktop-sdl/serial.log`) for user interaction.
+
+### Measured Guest Performance (Real Measurements, 2 vCPUs / 2048 MiB QEMU TCG)
+
+| Metric | GitHub Actions (`50787392049`) | Local Windows 11 QEMU 11.2.0 |
+| --- | --- | --- |
+| Guest uptime at sample | `52.31s` (`CYBERDECK_PHASE05_OK` at `54.81s`, QMP `60.76s`) | `62.51s` (`task-621` `78s` total) |
+| Guest CPU (10s idle sample) | `5.44%` | `5.16%` |
+| Guest RAM used (`MemTotal - MemAvailable`) | `232,356 KiB` (`226.9 MiB` / `2,020,940 KiB` total) | `231,676 KiB` (`226.2 MiB`) |
+| `cyberdeck-shell` RSS (`VmRSS`) | `24,160 KiB` (`23.6 MiB`) | `24,164 KiB` (`23.6 MiB`) |
+| `cage` RSS (`VmRSS`) | `16,812 KiB` (`16.4 MiB`) | `16,712 KiB` (`16.3 MiB`) |
+| `cyberdeckd` RSS (`VmRSS`) | `2,524 KiB` (`2.5 MiB`) | `2,468 KiB` (`2.4 MiB`) |
+| Desktop artifact archive size | `444,114,153 B` (`423.5 MiB` zip) | `444,114,153 B` (`423.5 MiB` zip) |
+
+### Honest Disclosures & Scope Boundaries
+- Frame rate / frame-time consistency, interactive mouse/touch click-through, and application launch latency were not benchmarked automatically (no synthetic numbers invented); the interactive SDL window is open for manual inspection.
+- `-ConfigureDevLogin` interactive password setup requires live `Read-Host` input from the user and was not pre-seeded with any default password.
+- `Settings`, `Network`, and `Files` interactive views remain `UNAVAILABLE` until Phase 06.
+
+## Earlier blocked report (historical)
 
 Phase 04 passed locally. The standalone Windows Slint build and 11 tests passed. The desktop profile starts Cage and the software-rendered Slint client for cyber after interactive tty1 login. Serial and other TTYs remain recovery paths. The smoke gate now requires DRM, a PipeWire stream and a 1280×800 QEMU capture in CI. It samples guest CPU over ten seconds and records guest memory and shell RSS. Headless fallback can provide diagnostics only.
 

@@ -5,17 +5,21 @@ This guide covers Windows-native QEMU direct-kernel boot and automated serial sm
 > **Important: Not a standalone ISO.**
 > The `virtual-x86_64` bundle (`kernel`, `initramfs`, `rootfs.ext4`, plus metadata files) uses **QEMU direct Linux boot** (`boot_method: "qemu-direct-linux"`, `standalone_iso: false`). It is **not** a standalone bootable ISO or partitioned BIOS/UEFI disk image, and it must **never** be flashed or booted on the Lenovo TB-X304L tablet.
 
-## Local recovery build
+## Verified Desktop & Console Recovery Bundles (`virtual-build-008`, `677c2c1a248a`)
 
-Run from the repository root on Windows with QEMU, Git for Windows OpenSSL and Python 3 installed.
+Run from `D:\tab\CyberDeckOS` on Windows 11 Home with QEMU 11.2.0, Git for Windows OpenSSL, and Python 3 installed.
+
+Launch the **1280x800 Wayland/Slint Desktop** in an interactive SDL window with a user-supplied development password for `cyber`:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\Start-Virtual.ps1 -ArtifactDir .\artifacts\virtual-x86_64\console-dev04 -Mode gui -Display sdl -ConfigureDevLogin -ConsoleRecovery -SerialMode file
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\Start-Virtual.ps1 -ArtifactDir .\artifacts\virtual-x86_64\virtual-x86_64-20261221T112143Z-677c2c1a248a -Mode gui -Display sdl -GraphicsDevice virtio-vga -ConfigureDevLogin -SerialMode file -SerialLog .\work\desktop-sdl\serial.log
 ```
+
+To boot the desktop bundle directly into **console recovery mode** (`cyberdeck.console=1`, skipping auto-launch of Cage/Slint on `tty1`), add `-ConsoleRecovery`. To launch the dedicated **minimal console recovery edition** (`virtual-x86_64-20261221T111046Z-677c2c1a248a`), pass that artifact directory with `-Mode console` or `-Mode gui -Display sdl`.
 
 Enter a unique development password twice in PowerShell, then sign in as `cyber` in QEMU. The VM receives the password hash on a temporary read-only disk. The default disposable overlay discards account changes after shutdown. Omit `-ConfigureDevLogin` for the guest tty1 password setup. Keep retained overlays private because they contain the password hash.
 
-This local development build opens a framebuffer console. Add `-VerboseConsole` for verbose diagnostics or inspect `journalctl -k -b` from a privileged recovery session. The desktop profile requires a separately built desktop bundle. On that profile omit `-ConsoleRecovery` to start the Wayland shell after tty1 login. Tty2 and serial remain consoles.
+Add `-VerboseConsole` for verbose kernel/systemd console diagnostics or inspect `journalctl -k -b` from a privileged recovery session. Tty2 (`Ctrl+Alt+F2`) and serial remain consoles.
 
 ---
 
