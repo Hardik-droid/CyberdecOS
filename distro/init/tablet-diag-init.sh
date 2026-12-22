@@ -216,6 +216,73 @@ diag_log_consoles() {
     done
 }
 
+diag_log_display_and_input() {
+    for fb_dir in /sys/class/graphics/fb*; do
+        [ -d "${fb_dir}" ] || continue
+        fb_name="${fb_dir##*/}"
+        fb_mode="$(diag_read_sanitized_single_line "${fb_dir}/virtual_size")"
+        diag_emit "framebuffer: ${fb_name} virtual_size=${fb_mode}"
+    done
+    for drm_dir in /sys/class/drm/card*; do
+        [ -d "${drm_dir}" ] || continue
+        drm_name="${drm_dir##*/}"
+        drm_status="$(diag_read_sanitized_single_line "${drm_dir}/status")"
+        diag_emit "drm: ${drm_name} status=${drm_status}"
+    done
+    if [ -r /proc/bus/input/devices ]; then
+        while IFS= read -r in_line || [ -n "${in_line}" ]; do
+            case "${in_line}" in
+                N:\ Name=*|H:\ Handlers=*)
+                    diag_emit "input: ${in_line}"
+                    ;;
+            esac
+        done < /proc/bus/input/devices
+    fi
+}
+
+diag_log_usb_power_thermal() {
+    found_udc=0
+    for udc_dir in /sys/class/udc/*; do
+        [ -d "${udc_dir}" ] || continue
+        found_udc=1
+        udc_name="${udc_dir##*/}"
+        udc_state="$(diag_read_sanitized_single_line "${udc_dir}/state")"
+        diag_emit "usb_udc: ${udc_name} state=${udc_state}"
+    done
+    if [ "${found_udc}" -eq 0 ]; then
+        diag_emit "usb_udc: NONE_DETECTED"
+    fi
+    for ps_dir in /sys/class/power_supply/*; do
+        [ -d "${ps_dir}" ] || continue
+        ps_name="${ps_dir##*/}"
+        ps_type="$(diag_read_sanitized_single_line "${ps_dir}/type")"
+        ps_cap="$(diag_read_sanitized_single_line "${ps_dir}/capacity")"
+        ps_stat="$(diag_read_sanitized_single_line "${ps_dir}/status")"
+        diag_emit "power_supply: ${ps_name} type=${ps_type} capacity=${ps_cap} status=${ps_stat}"
+    done
+    for th_dir in /sys/class/thermal/thermal_zone*; do
+        [ -d "${th_dir}" ] || continue
+        th_name="${th_dir##*/}"
+        th_type="$(diag_read_sanitized_single_line "${th_dir}/type")"
+        th_temp="$(diag_read_sanitized_single_line "${th_dir}/temp")"
+        diag_emit "thermal: ${th_name} type=${th_type} temp_mc=${th_temp}"
+    done
+}
+
+diag_log_dmesg_tail() {
+    if ! command -v dmesg >/dev/null 2>&1; then
+        diag_emit "dmesg: UNAVAILABLE"
+        return 0
+    fi
+    if command -v tail >/dev/null 2>&1 && command -v sed >/dev/null 2>&1; then
+        dmesg 2>/dev/null | tail -n 40 | sed 's/\([Ss][Ee][Rr][Ii][Aa][Ll][Nn][Oo]=\)[^ ]*/\1REDACTED/g; s/\(macaddr=\)[^ ]*/\1REDACTED/g' | while IFS= read -r dm_line || [ -n "${dm_line}" ]; do
+            diag_emit "dmesg: ${dm_line}"
+        done
+    else
+        diag_emit "dmesg: SKIPPED_MISSING_TAIL_OR_SED"
+    fi
+}
+
 diag_log_mounts() {
     if [ ! -r /proc/mounts ]; then
         diag_emit "proc_mounts: UNAVAILABLE"
@@ -268,8 +335,11 @@ main() {
     diag_log_meminfo
     diag_log_cpuinfo_safe
     diag_log_consoles
+    diag_log_display_and_input
+    diag_log_usb_power_thermal
     diag_log_block_devices_readonly
     diag_log_mounts
+    diag_log_dmesg_tail
 
     diag_emit "CYBERDECK_DIAG_COMPLETE"
     diag_emit "No block devices were mounted or modified. Initiating safe halt."

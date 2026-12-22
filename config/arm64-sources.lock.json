@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "architecture": "arm64",
+  "debian_suite": "trixie",
+  "verification_status": "VERIFIED",
+  "note": "Architecture-specific ARM64 dependency and upstream kernel lock (kept separate from amd64 config/sources.lock.json).",
+  "keyring": {
+    "package": "debian-archive-keyring",
+    "version": "2025.1",
+    "deb_url": "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb",
+    "deb_sha256": "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac",
+    "keyring_gpg_sha256": "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
+  },
+  "debian_snapshots": {
+    "base": {
+      "timestamp": "20261220T204557Z",
+      "url": "https://snapshot.debian.org/archive/debian/20261220T204557Z",
+      "packages_xz_size_bytes": 9614816,
+      "packages_xz_sha256": "5b9a010e6730e4019e90fcb81c92ad59f061955890d691b7d111637d3f8d3dab"
+    },
+    "security": {
+      "timestamp": "20261220T231429Z",
+      "url": "https://snapshot.debian.org/archive/debian-security/20261220T231429Z",
+      "packages_xz_size_bytes": 333116,
+      "packages_xz_sha256": "0f0e93aad6be0493820b55af9b9cbc14993f9f17b11f38ba6208fc0bab4ca78c"
+    }
+  },
+  "virtual_arm64_kernel": {
+    "package": "linux-image-arm64",
+    "version": "6.12.122-1",
+    "suite": "trixie-security",
+    "snapshot": "20261220T231429Z",
+    "sha256": "d0a9fb891341e3bae40b6238084e0bdc68ff64fc666f57f54afe168a148620c3"
+  },
+  "tablet_tbx304l_upstream": {
+    "kernel_repo": "https://github.com/msm89x7-mainline/linux",
+    "kernel_branch": "msm89x7/7.1.3",
+    "kernel_commit": "ff52314fba7f37c54a1d859572ead3784be6e241",
+    "defconfig": "msm8916_defconfig",
+    "dts_path": "arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304x.dts",
+    "dtb_target": "qcom/msm8917-lenovo-tbx304x.dtb",
+    "panel_drivers": [
+      "DRM_PANEL_LENOVO_TBX304X_JD9364_BOE",
+      "DRM_PANEL_LENOVO_TBX304X_NT35521S_BOE",
+      "DRM_PANEL_LENOVO_TBX304X_NT35521S"
+    ],
+    "lk2nd_repo": "https://github.com/msm8916-mainline/lk2nd",
+    "lk2nd_commit": "de1b35f4bf19b2ea47339fa30e2fd54ca4d0cfca",
+    "android_device_repo": "https://github.com/lenovo-devs/android_device_lenovo_TBX304",
+    "android_device_commit": "8672d5cbffbe4556f1e6183eeaaf0156e372ce6a",
+    "android_kernel_repo": "https://github.com/lenovo-devs/android_kernel_lenovo_msm8953",
+    "android_kernel_commit": "331772c6dd08d087cfa2e50ad69185f11bc5f47d",
+    "twrp_highwaystar_commit": "c8f98a62e7dd87cbee44cf66010641208bca29e4",
+    "twrp_sevenmaxs_commit": "e7f80449ca8a43f18bdc3775d242dedf116aa7d4",
+    "allow_flash": false
+  }
+}

@@ -1,0 +1,388 @@
+name: build-phase12-arm64
+
+# Phase 12 ARM64 Build & TB-X304L Diagnostic Boot Image Workflow
+# Triggered strictly by virtual-build-p12-* tags or manual workflow_dispatch.
+# NEVER performs fastboot boot, fastboot flash, erasing, or tablet writes.
+on:
+  push:
+    tags:
+      - "virtual-build-p12-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-phase12-arm64-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  virtual-arm64:
+    name: Phase 12B/C Generic ARM64 QEMU virt Build & Boot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install ARM64 cross-build, mmdebstrap, and QEMU dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
+            binutils-aarch64-linux-gnu mmdebstrap qemu-system-arm qemu-user-static \
+            binfmt-support pkg-config e2fsprogs cpio gzip file curl ca-certificates gpgv
+          if [ -d /proc/sys/fs/binfmt_misc ] && [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            sudo update-binfmts --enable qemu-aarch64 || true
+          fi
+          ls -la /proc/sys/fs/binfmt_misc/qemu-aarch64 || true
+
+      - name: Install Rust 1.97.1 with aarch64-unknown-linux-gnu target
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+          rustup target add aarch64-unknown-linux-gnu
+
+      - name: Cross-compile cyberdeckd & cyberdeckctl for aarch64-unknown-linux-gnu
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+          cargo build --release --locked --workspace --target aarch64-unknown-linux-gnu
+          mkdir -p out-arm64/reports
+          for bin in cyberdeckd cyberdeckctl; do
+            p="target/aarch64-unknown-linux-gnu/release/${bin}"
+            file "${p}" | tee -a out-arm64/reports/arm64-elf-audit.txt
+            aarch64-linux-gnu-readelf -h -l -d "${p}" >> out-arm64/reports/arm64-elf-audit.txt
+            cp "${p}" "out-arm64/${bin}"
+          done
+          aarch64-linux-gnu-readelf -h out-arm64/cyberdeckd | grep -q "AArch64"
+          aarch64-linux-gnu-readelf -h out-arm64/cyberdeckctl | grep -q "AArch64"
+          aarch64-linux-gnu-readelf -l out-arm64/cyberdeckd | grep -q "ld-linux-aarch64.so.1"
+
+      - name: Fetch verified Debian 13 keyring & build generic ARM64 rootfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYRING_DEB="/tmp/debian-archive-keyring_2025.1_all.deb"
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb" -o "${KEYRING_DEB}"
+          echo "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac  ${KEYRING_DEB}" | sha256sum -c -
+          mkdir -p /tmp/cd-keyring
+          dpkg-deb -x "${KEYRING_DEB}" /tmp/cd-keyring
+          KEYRING_GPG="/tmp/cd-keyring/usr/share/keyrings/debian-archive-keyring.gpg"
+          echo "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017  ${KEYRING_GPG}" | sha256sum -c -
+
+          ROOTFS="/tmp/arm64-rootfs"
+          sudo rm -rf "${ROOTFS}"
+          sudo mmdebstrap --arch=arm64 --variant=minbase \
+            --aptopt='Acquire::Check-Valid-Until "false"' \
+            --keyring="${KEYRING_GPG}" \
+            --include=linux-image-arm64,systemd-sysv,udev,dbus,initramfs-tools,e2fsprogs,coreutils,procps \
+            trixie "${ROOTFS}" \
+            "deb [signed-by=${KEYRING_GPG}] https://snapshot.debian.org/archive/debian/20261220T204557Z trixie main" \
+            "deb [signed-by=${KEYRING_GPG}] https://snapshot.debian.org/archive/debian/20261220T204557Z trixie-updates main" \
+            "deb [signed-by=${KEYRING_GPG}] https://snapshot.debian.org/archive/debian-security/20261220T231429Z trixie-security main"
+
+          sudo install -m 0755 out-arm64/cyberdeckd "${ROOTFS}/usr/bin/cyberdeckd"
+          sudo install -m 0755 out-arm64/cyberdeckctl "${ROOTFS}/usr/bin/cyberdeckctl"
+          sudo install -m 0644 distro/packages/cyberdeck-daemon.service "${ROOTFS}/etc/systemd/system/cyberdeck-daemon.service"
+          sudo chroot "${ROOTFS}" sh -c 'getent group cyberdeck >/dev/null || groupadd --system cyberdeck'
+          sudo chroot "${ROOTFS}" useradd --system --gid cyberdeck --home-dir /nonexistent --shell /usr/sbin/nologin --no-create-home cyberdeck || true
+          sudo chroot "${ROOTFS}" useradd -m -s /bin/bash -G cyberdeck cyber || true
+          sudo chroot "${ROOTFS}" passwd -l root || true
+          sudo chroot "${ROOTFS}" passwd -l cyber || true
+          sudo ln -sfn /etc/systemd/system/cyberdeck-daemon.service "${ROOTFS}/etc/systemd/system/multi-user.target.wants/cyberdeck-daemon.service"
+
+          # Add minimal cmdline-gated ARM64 QEMU smoke unit (waits for socket, powers off cleanly)
+          sudo tee "${ROOTFS}/usr/local/bin/arm64-smoke.sh" >/dev/null <<'SH'
+          #!/bin/bash
+          set -euo pipefail
+          ARCH="$(uname -m)"
+          [ "${ARCH}" = "aarch64" ] || { echo "CYBERDECK_ARM64_QEMU_FAIL:arch_${ARCH}"; exit 1; }
+          for _ in $(seq 1 30); do
+            [ -S /run/cyberdeck/control.sock ] && break
+            sleep 0.5
+          done
+          cyberdeckctl --socket /run/cyberdeck/control.sock ping >/dev/null 2>&1 || { echo "CYBERDECK_ARM64_QEMU_FAIL:ipc_ping"; exit 1; }
+          VER="$(cyberdeckctl --socket /run/cyberdeck/control.sock version --json)"
+          echo "ARM64_VERSION:${VER}"
+          SNAP="$(cyberdeckctl --socket /run/cyberdeck/control.sock status --json)"
+          echo "ARM64_SNAPSHOT:${SNAP}"
+          echo "CYBERDECK_ARM64_QEMU_OK:${ARCH}"
+          sync
+          systemctl poweroff || poweroff -f || true
+          SH
+          sudo chmod 0755 "${ROOTFS}/usr/local/bin/arm64-smoke.sh"
+          sudo tee "${ROOTFS}/etc/systemd/system/cyberdeck-arm64-smoke.service" >/dev/null <<'UNIT'
+          [Unit]
+          Description=CyberDeck ARM64 QEMU virt smoke
+          ConditionKernelCommandLine=cyberdeck.arm64_smoke=1
+          After=cyberdeck-daemon.service
+          Wants=cyberdeck-daemon.service
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/arm64-smoke.sh
+          StandardOutput=journal+console
+          StandardError=journal+console
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          sudo ln -sfn /etc/systemd/system/cyberdeck-arm64-smoke.service "${ROOTFS}/etc/systemd/system/multi-user.target.wants/cyberdeck-arm64-smoke.service"
+
+          echo "cyberdeck-virtual-arm64" | sudo tee "${ROOTFS}/etc/hostname" >/dev/null
+          sudo cp "${ROOTFS}"/boot/vmlinuz-* out-arm64/vmlinuz-arm64
+          sudo cp "${ROOTFS}"/boot/initrd.img-* out-arm64/initrd-arm64
+          sudo chmod 0644 out-arm64/vmlinuz-arm64 out-arm64/initrd-arm64
+          sudo mke2fs -d "${ROOTFS}" -t ext4 -L cyberdeck-arm64 -m 1 out-arm64/rootfs-arm64.ext4 1024M
+          sudo chown "$(id -u):$(id -g)" out-arm64/vmlinuz-arm64 out-arm64/initrd-arm64 out-arm64/rootfs-arm64.ext4
+          gzip -1 -c out-arm64/rootfs-arm64.ext4 > out-arm64/rootfs-arm64.ext4.gz
+          (cd out-arm64 && sha256sum vmlinuz-arm64 initrd-arm64 rootfs-arm64.ext4 rootfs-arm64.ext4.gz cyberdeckd cyberdeckctl > SHA256SUMS)
+
+      - name: Cross-compile cyberdeck-shell (Slint Wayland) for aarch64-unknown-linux-gnu
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Reuse the pinned Debian 13 arm64 rootfs (after packing runtime ext4) as a cross-sysroot
+          # so runtime rootfs-arm64.ext4 remains minimal while cyberdeck-shell links against Debian 13 arm64 ABIs.
+          SYSROOT="/tmp/arm64-rootfs"
+          sudo mount -t proc proc "${SYSROOT}/proc" || true
+          sudo mount --bind /dev "${SYSROOT}/dev" || true
+          sudo chroot "${SYSROOT}" sh -c 'DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libfontconfig1-dev pkgconf'
+          sudo umount "${SYSROOT}/dev" || true
+          sudo umount "${SYSROOT}/proc" || true
+
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_SYSROOT_DIR="${SYSROOT}"
+          export PKG_CONFIG_PATH="${SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=--sysroot=${SYSROOT}"
+
+          cargo build --release --manifest-path crates/shell/Cargo.toml --locked --target aarch64-unknown-linux-gnu
+          SHELL_BIN="crates/shell/target/aarch64-unknown-linux-gnu/release/cyberdeck-shell"
+          file "${SHELL_BIN}" | tee -a out-arm64/reports/arm64-elf-audit.txt
+          aarch64-linux-gnu-readelf -h -l -d "${SHELL_BIN}" >> out-arm64/reports/arm64-elf-audit.txt
+          aarch64-linux-gnu-readelf -h "${SHELL_BIN}" | grep -q "AArch64"
+          aarch64-linux-gnu-readelf -l "${SHELL_BIN}" | grep -q "ld-linux-aarch64.so.1"
+          cp "${SHELL_BIN}" out-arm64/cyberdeck-shell
+          (cd out-arm64 && sha256sum cyberdeck-shell >> SHA256SUMS)
+
+      - name: Boot generic ARM64 image in QEMU virt & verify IPC
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp out-arm64/rootfs-arm64.ext4 /tmp/arm64-test.ext4
+          timeout 180 qemu-system-aarch64 \
+            -machine virt -cpu cortex-a53 -m 1024 -smp 2 \
+            -kernel out-arm64/vmlinuz-arm64 \
+            -initrd out-arm64/initrd-arm64 \
+            -drive file=/tmp/arm64-test.ext4,format=raw,if=virtio \
+            -append "root=/dev/vda rw rootwait console=ttyAMA0 cyberdeck.arm64_smoke=1" \
+            -nographic -nic none -no-reboot | tee out-arm64/reports/qemu-arm64-serial.log || true
+          grep -q "CYBERDECK_ARM64_QEMU_OK:aarch64" out-arm64/reports/qemu-arm64-serial.log
+
+      - name: Upload generic ARM64 artifact bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-virtual-arm64-${{ github.run_id }}
+          path: |
+            out-arm64/vmlinuz-arm64
+            out-arm64/initrd-arm64
+            out-arm64/rootfs-arm64.ext4.gz
+            out-arm64/cyberdeckd
+            out-arm64/cyberdeckctl
+            out-arm64/cyberdeck-shell
+            out-arm64/SHA256SUMS
+            out-arm64/reports/
+          if-no-files-found: error
+          retention-days: 14
+
+  tablet-tbx304l-diag:
+    name: Phase 12D/E/F TB-X304L MSM8917 Kernel, DTB & Diag boot.img
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install ARM64 kernel cross-compiler & tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu bc bison flex \
+            libssl-dev libelf-dev device-tree-compiler cpio gzip curl xz-utils \
+            python3 file dpkg
+
+      - name: Fetch pinned msm89x7-mainline/linux (ff52314fba7f37c54a1d859572ead3784be6e241)
+        shell: bash
+        run: |
+          set -euo pipefail
+          PINNED_SHA="ff52314fba7f37c54a1d859572ead3784be6e241"
+          mkdir -p /tmp/linux-msm89x7
+          cd /tmp/linux-msm89x7
+          git init
+          git remote add origin https://github.com/msm89x7-mainline/linux.git
+          git fetch --depth 1 origin "${PINNED_SHA}"
+          git checkout --detach FETCH_HEAD
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          [ "${ACTUAL_SHA}" = "${PINNED_SHA}" ]
+
+      - name: Cross-compile Image.gz & msm8917-lenovo-tbx304x.dtb
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out-tablet/reports
+          KSRC="/tmp/linux-msm89x7"
+          KBUILD="/tmp/kbuild-tbx304l"
+          mkdir -p "${KBUILD}"
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- msm8916_defconfig
+          KCONFIG_CONFIG="${KBUILD}/.config" "${KSRC}/scripts/kconfig/merge_config.sh" -m -O "${KBUILD}" \
+            "${KBUILD}/.config" "${PWD}/device/lenovo-tbx304l/kernel/cyberdeck-diag.fragment.conf"
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" \
+            Image.gz qcom/msm8917-lenovo-tbx304x.dtb
+
+          cp "${KBUILD}/arch/arm64/boot/Image.gz" out-tablet/Image.gz
+          cp "${KBUILD}/arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304x.dtb" out-tablet/msm8917-lenovo-tbx304x.dtb
+          cat out-tablet/Image.gz out-tablet/msm8917-lenovo-tbx304x.dtb > out-tablet/Image.gz-dtb
+
+          # Audit built-in (=y) vs module (=m) vs unset for required MSM8917 options
+          {
+            echo "# TB-X304L Kernel Config Audit (msm89x7-mainline/linux @ ff52314fba7f)"
+            echo "# Built-in count (=y): $(grep -c '=y$' "${KBUILD}/.config" || true)"
+            echo "# Module count (=m): $(grep -c '=m$' "${KBUILD}/.config" || true)"
+            for opt in CONFIG_ARM64 CONFIG_ARCH_QCOM CONFIG_OF CONFIG_BLK_DEV_INITRD CONFIG_RD_GZIP \
+              CONFIG_DEVTMPFS CONFIG_DEVTMPFS_MOUNT CONFIG_PROC_FS CONFIG_SYSFS CONFIG_TMPFS \
+              CONFIG_PRINTK CONFIG_MAGIC_SYSRQ \
+              CONFIG_SERIAL_MSM CONFIG_SERIAL_MSM_CONSOLE CONFIG_MMC_SDHCI_MSM \
+              CONFIG_FB_SIMPLE CONFIG_DRM_MSM \
+              CONFIG_DRM_PANEL_LENOVO_TBX304X_JD9364_BOE \
+              CONFIG_DRM_PANEL_LENOVO_TBX304X_NT35521S_BOE \
+              CONFIG_DRM_PANEL_LENOVO_TBX304X_NT35521S \
+              CONFIG_INPUT_TOUCHSCREEN CONFIG_TOUCHSCREEN_GOODIX \
+              CONFIG_USB_CHIPIDEA CONFIG_USB_CHIPIDEA_UDC CONFIG_USB_CHIPIDEA_HOST \
+              CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_ECM \
+              CONFIG_BATTERY_QCOM_FG CONFIG_CHARGER_QCOM_SMBB CONFIG_QCOM_FG \
+              CONFIG_CHARGER_QCOM_SMB2 CONFIG_THERMAL CONFIG_QCOM_SPMI_TEMP_ALARM \
+              CONFIG_WCN36XX CONFIG_DRM_MSM_GPU_STATE CONFIG_EXT4_FS; do
+              grep -E "^${opt}=" "${KBUILD}/.config" || echo "# ${opt} is not set"
+            done
+          } | tee out-tablet/reports/config-audit.txt
+          cp "${KBUILD}/.config" out-tablet/reports/kernel.config
+
+      - name: Build RAM-only ARM64 diagnostic initramfs (busybox-static, zero RW mounts)
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="/tmp/diag-initramfs-root"
+          rm -rf "${STAGE}"
+          mkdir -p "${STAGE}"/{bin,sbin,etc,proc,sys,dev,run,tmp}
+
+          # Fetch verified Debian 13 arm64 busybox-static from pinned snapshot
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/dists/trixie/main/binary-arm64/Packages.xz" -o /tmp/arm64-pkgs.xz
+          BB_META="$(python3 - <<'PY'
+          import lzma
+          data = lzma.decompress(open('/tmp/arm64-pkgs.xz','rb').read()).decode('utf-8','replace')
+          cur = {}
+          for line in data.splitlines():
+              if not line.strip():
+                  if cur.get('Package') == 'busybox-static':
+                      print(cur['Filename'], cur['SHA256'])
+                      break
+                  cur = {}
+              elif ': ' in line and not line.startswith(' '):
+                  k, v = line.split(': ', 1)
+                  cur[k] = v.strip()
+          PY
+          )"
+          BB_FILE="${BB_META%% *}"
+          BB_SHA="${BB_META##* }"
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/${BB_FILE}" -o /tmp/busybox-static-arm64.deb
+          echo "${BB_SHA}  /tmp/busybox-static-arm64.deb" | sha256sum -c -
+          mkdir -p /tmp/bb-extract
+          dpkg-deb -x /tmp/busybox-static-arm64.deb /tmp/bb-extract
+          cp /tmp/bb-extract/usr/bin/busybox "${STAGE}/bin/busybox" 2>/dev/null || cp /tmp/bb-extract/bin/busybox "${STAGE}/bin/busybox"
+          chmod 0755 "${STAGE}/bin/busybox"
+          file "${STAGE}/bin/busybox" | grep -q "ARM aarch64"
+
+          # Symlink core diagnostic utilities to busybox (read-only; no telnetd/httpd/unauth shell!)
+          for applet in sh mount umount ls cat cp mkdir chmod tr grep head tail dmesg uname sleep poweroff halt reboot sync find readlink awk sed printf basename dirname wc sort cut; do
+            ln -sfn /bin/busybox "${STAGE}/bin/${applet}"
+          done
+          install -m 0755 distro/init/tablet-diag-init.sh "${STAGE}/init"
+
+          (cd "${STAGE}" && find . -print0 | sort -z | cpio --null -o -H newc | gzip -9) > out-tablet/diag-initramfs.cpio.gz
+          gzip -t out-tablet/diag-initramfs.cpio.gz
+          ls -lh out-tablet/diag-initramfs.cpio.gz
+
+      - name: Pack & independently verify cyberdeck-diag-tbx304l.img (Android boot.img v0)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/linux/android_bootimg.py pack \
+            --kernel out-tablet/Image.gz-dtb \
+            --ramdisk out-tablet/diag-initramfs.cpio.gz \
+            --out out-tablet/cyberdeck-diag-tbx304l.img \
+            --base 0x80000000 \
+            --pagesize 2048 \
+            --kernel-offset 0x00008000 \
+            --ramdisk-offset 0x01000000 \
+            --tags-offset 0x00000100 \
+            --cmdline "console=tty0 earlycon=msm_hsl_uart,0x78B0000 clk_ignore_unused pd_ignore_unused" \
+            --verify-json out-tablet/reports/bootimg-verify.json
+
+          (cd out-tablet && sha256sum Image.gz msm8917-lenovo-tbx304x.dtb Image.gz-dtb diag-initramfs.cpio.gz cyberdeck-diag-tbx304l.img > SHA256SUMS)
+          python3 - <<'PY'
+          import json, pathlib
+          verify = json.loads(pathlib.Path("out-tablet/reports/bootimg-verify.json").read_text(encoding="utf-8"))
+          manifest = {
+              "schema_version": 1,
+              "target": "tablet-tbx304l",
+              "arch": "arm64",
+              "kernel_repo": "https://github.com/msm89x7-mainline/linux",
+              "kernel_commit": "ff52314fba7f37c54a1d859572ead3784be6e241",
+              "dts": "arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304x.dts",
+              "boot_image": "cyberdeck-diag-tbx304l.img",
+              "boot_image_sha256": verify["image_sha256"],
+              "boot_image_bytes": verify["total_size_bytes"],
+              "within_64mib_limit": verify["within_64mib_limit"],
+              "allow_flash": False,
+              "hardware_boot": "NOT_STARTED",
+              "ram_only_diagnostic": True,
+          }
+          pathlib.Path("out-tablet/manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Upload TB-X304L diagnostic artifact bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-tablet-tbx304l-diag-${{ github.run_id }}
+          path: |
+            out-tablet/Image.gz
+            out-tablet/msm8917-lenovo-tbx304x.dtb
+            out-tablet/Image.gz-dtb
+            out-tablet/diag-initramfs.cpio.gz
+            out-tablet/cyberdeck-diag-tbx304l.img
+            out-tablet/SHA256SUMS
+            out-tablet/manifest.json
+            out-tablet/reports/
+          if-no-files-found: error
+          retention-days: 14

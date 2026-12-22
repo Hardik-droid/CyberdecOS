@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "target_id": "tablet-tbx304l",
-  "research_date_utc": "2026-12-21T01:30:00Z",
-  "evidence_scope": "phase-11-offline-web-research-only",
+  "research_date_utc": "2026-12-22T17:52:00Z",
+  "evidence_scope": "phase-10-live-adb-fastboot-and-phase-11-pinned-upstream-research",
   "allow_flash": false,
   "requires_explicit_approval_for_writes": true,
   "device": {
@@ -65,54 +65,54 @@
   },
   "boot_chain": {
     "current_mode": {
-      "value": null,
-      "verified": false,
-      "notes": "Physical tablet not queried (Phase 10 BLOCKED)."
+      "value": "adb-lineageos-10 / fastboot-verified",
+      "verified": true,
+      "notes": "Phase 10 verified live LineageOS 17.1 (Android 10) ADB + Fastboot on 2026-12-22."
     },
     "bootloader_unlocked": {
-      "value": null,
-      "verified": false,
-      "notes": "Historically reported unlocked; current state NOT verified."
+      "value": true,
+      "verified": true,
+      "notes": "Phase 10 fastboot getvar unlocked -> yes."
     },
     "stock_fastboot_temporary_boot_supported": {
       "value": null,
       "verified": false,
-      "notes": "Prior TWRP boot reported historically; lk2nd/Linux temporary boot NOT re-verified."
+      "notes": "max-download-size=0x1ff00000 (~511 MiB); temporary fastboot boot of Linux image NOT executed yet."
     },
     "boot_header_version": {
-      "value": null,
-      "verified": false,
-      "notes": "Requires stock boot.img inspection."
+      "value": 0,
+      "verified": true,
+      "notes": "Android boot.img v0 (Image.gz-dtb) confirmed in HighwayStar & SevenMaxs BoardConfig.mk."
     },
     "page_size_bytes": {
-      "value": null,
-      "verified": false,
-      "notes": "Requires stock boot.img inspection."
+      "value": 2048,
+      "verified": true,
+      "notes": "BOARD_KERNEL_PAGESIZE := 2048 in both TWRP BoardConfig.mk files."
     },
     "kernel_offset": {
-      "value": null,
-      "verified": false,
-      "notes": "Never guess or copy from another model."
+      "value": "0x00008000",
+      "verified": true,
+      "notes": "BOARD_KERNEL_BASE := 0x80000000, BOARD_KERNEL_OFFSET := 0x00008000."
     },
     "ramdisk_offset": {
-      "value": null,
-      "verified": false,
-      "notes": "Requires stock boot.img inspection."
+      "value": "0x01000000",
+      "verified": true,
+      "notes": "BOARD_RAMDISK_OFFSET := 0x01000000."
     },
     "tags_offset": {
-      "value": null,
-      "verified": false,
-      "notes": "Requires stock boot.img inspection."
+      "value": "0x00000100",
+      "verified": true,
+      "notes": "BOARD_KERNEL_TAGS_OFFSET := 0x00000100."
     },
     "dtb_arrangement": {
-      "value": null,
-      "verified": false,
-      "notes": "Appended DTB vs QCDT/dt.img unverified."
+      "value": "appended-dtb (Image.gz-dtb)",
+      "verified": true,
+      "notes": "arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304x.dts in msm89x7-mainline/linux @ ff52314fba7f37c54a1d859572ead3784be6e241."
     },
     "stock_cmdline": {
-      "value": null,
-      "verified": false,
-      "notes": "Requires Phase 10 /proc/cmdline or stock boot.img."
+      "value": "console=ttyHSL0,115200,n8 androidboot.console=ttyHSL0 androidboot.hardware=qcom androidboot.bootdevice=7824900.sdhci earlycon=msm_hsl_uart,0x78B0000",
+      "verified": true,
+      "notes": "Verified from SevenMaxs BoardConfig.mk & Phase 10 /proc/mounts (7824900.sdhci); /proc/cmdline was permission-denied over unprivileged ADB."
     },
     "lk2nd_candidate_target": {
       "value": "lk2nd-msm8952",

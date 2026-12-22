@@ -1,6 +1,49 @@
 # Phase 10 — Read-Only TB-X304L Hardware Discovery
-Status: BLOCKED
-Target: tablet-tbx304l
+Status: `PASS` (both live read-only ADB and Fastboot discovery `PASS`; zero writes, zero reboots, zero root escalation)
+Target: `tablet-tbx304l`
+Environment: Windows 11 Home, Windows PowerShell 5.1, `D:\tab\platform-tools-latest-windows\platform-tools\{adb.exe,fastboot.exe}`
+
+## Live Read-Only Fastboot Discovery (`2026-12-22T17:45:16Z`)
+- **Command:** `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\Collect-DeviceDiagnostics.ps1 -Mode Fastboot` (exit `0`)
+- **Sanitized output:** `diagnostics/phase10-20261222T174516Z/sanitized-diagnostics.txt` (`Total redacted: 0`)
+- **Verified Fastboot Variables:**
+  - `product`: `MSM8917`
+  - `unlocked`: **`yes`**
+  - `secure`: `yes`
+  - `variant`: `QRD eMMC`
+  - `max-download-size`: `0x1ff00000` (`535,822,336` B / ~`511 MiB`)
+  - `partition-size:boot`: `0x4000000` (`67,108,864` B / `64 MiB`)
+  - `partition-size:recovery`: `0x4000000` (`67,108,864` B / `64 MiB`)
+  - `partition-size:system`: `0x100000000` (`4,294,967,296` B / `4 GiB`, `ext4`)
+  - `partition-size:userdata`: `0x23f579e00` (`9,652,641,280` B / ~`8.99 GiB`, `ext4`)
+
+## Live Read-Only ADB Discovery (`2026-12-22T17:19:50Z`)
+- **Command:** `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\Collect-DeviceDiagnostics.ps1 -Mode Auto` (exit `0`)
+- **Sanitized output:** `diagnostics/phase10-20261222T171950Z/sanitized-diagnostics.txt` (`Total redacted: 0`; raw file kept local-only in gitignored `diagnostics/`)
+- **Verified Identity & Platform:**
+  - `ro.product.model`: `Lenovo TB-X304L`
+  - `ro.product.device`: `X304L`
+  - `ro.build.display.id`: `lineage_TBX304-userdebug 10 QQ3A.200805.001 eng.tomin.20210408.172254 test-keys` (**currently booted cleanly in Android 10 / LineageOS, NOT bootlooping**)
+  - `ro.product.cpu.abilist`: `arm64-v8a,armeabi-v7a,armeabi`
+  - `ro.board.platform`: `msm8937` / `Hardware`: `Qualcomm Technologies, Inc MSM8917` (4x Cortex-A53 `0xd03`)
+  - `uname -a`: `Linux localhost 3.18.140-perf-g2d1bc91f6d9d-dirty #3 SMP PREEMPT Thu Apr 8 17:25:09 +08 2021 aarch64`
+  - `MemTotal`: `1921200 kB` (~`1.83 GiB`), `SwapTotal`: `1048572 kB`
+- **Verified Block / Partition Mapping (`/dev/block/bootdevice/by-name`):**
+  - `boot` -> `/dev/block/mmcblk0p21`
+  - `recovery` -> `/dev/block/mmcblk0p22`
+  - `system` -> `/dev/block/mmcblk0p24`
+  - `cache` -> `/dev/block/mmcblk0p25`
+  - `userdata` -> `/dev/block/mmcblk0p48` (mounted via `/dev/block/dm-0` -> `/data`)
+  - Protected/radio/bootloader partitions (NEVER write): `modem` (`mmcblk0p1`), `sbl1` (`p4`), `tz` (`p8`), `aboot` (`p19`), `persist` (`p26`), `keymaster` (`p41`)
+- **Verified Subsystems:**
+  - Display: `/sys/class/graphics/fb0`, `fb1`
+  - Power supply: `battery` (`qpnp-smbcharger-16`), `bms` (`qpnp-fg-17`), `usb` (`78db000.usb`)
+  - Audio: `c051000.sound` (`card0`)
+  - Wi-Fi: `wlan0`, `p2p0` (`a000000.qcom,wcnss-wlan`)
+- **Permission-denied (unprivileged ADB shell, recorded honestly as `unknown`):** `/proc/partitions`, `/proc/cmdline`, `/proc/device-tree/model`, `/proc/device-tree/compatible`, `/proc/bus/input/devices`.
+- **Remaining read-only check before Phase 11/12:** Fastboot `getvar` (`unlocked`, `secure`, `max-download-size`, `partition-size:boot`, `partition-size:recovery`) — requires user to manually enter fastboot/bootloader mode and run `Collect-DeviceDiagnostics.ps1 -Mode Fastboot`.
+
+## Earlier offline prep report (historical)
 Source commit: null (uncommitted workspace; git has no commits yet)
 Environment: Windows 11 Home, Windows PowerShell 5.1 (NO WSL, NO Docker Desktop, NO tablet connected/queried)
 What changed:
