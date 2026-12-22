@@ -35,12 +35,28 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
-            binutils-aarch64-linux-gnu mmdebstrap qemu-system-arm qemu-user-static \
+            binutils-aarch64-linux-gnu mmdebstrap arch-test qemu-system-arm qemu-user-static \
             binfmt-support pkg-config e2fsprogs cpio gzip file curl ca-certificates gpgv
-          if [ -d /proc/sys/fs/binfmt_misc ] && [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
-            sudo update-binfmts --enable qemu-aarch64 || true
+          if [ ! -e /proc/sys/fs/binfmt_misc/register ]; then
+            sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
           fi
-          ls -la /proc/sys/fs/binfmt_misc/qemu-aarch64 || true
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            sudo update-binfmts --enable qemu-aarch64
+          fi
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            echo "ERROR: /proc/sys/fs/binfmt_misc/qemu-aarch64 is not registered." >&2
+            exit 1
+          fi
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
+          if ! grep -qx "enabled" /proc/sys/fs/binfmt_misc/qemu-aarch64; then
+            echo "ERROR: qemu-aarch64 binfmt entry is not enabled." >&2
+            exit 1
+          fi
+          if ! grep -q "^flags:.*F" /proc/sys/fs/binfmt_misc/qemu-aarch64; then
+            echo "ERROR: qemu-aarch64 binfmt entry is missing the fix-binary (F) flag." >&2
+            exit 1
+          fi
+          arch-test arm64
 
       - name: Install Rust 1.97.1 with aarch64-unknown-linux-gnu target
         shell: bash
@@ -81,20 +97,84 @@ jobs:
           curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb" -o "${KEYRING_DEB}"
           echo "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac  ${KEYRING_DEB}" | sha256sum -c -
           mkdir -p /tmp/cd-keyring
+          chmod 0755 /tmp/cd-keyring
           dpkg-deb -x "${KEYRING_DEB}" /tmp/cd-keyring
           KEYRING_GPG="/tmp/cd-keyring/usr/share/keyrings/debian-archive-keyring.gpg"
           echo "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017  ${KEYRING_GPG}" | sha256sum -c -
+          chmod 0644 "${KEYRING_GPG}"
 
           ROOTFS="/tmp/arm64-rootfs"
           sudo rm -rf "${ROOTFS}"
-          sudo mmdebstrap --arch=arm64 --variant=minbase \
-            --aptopt='Acquire::Check-Valid-Until "false"' \
+          # Verify ARM64 user-mode execution before mmdebstrap (fail closed, no --skip=check/qemu).
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            echo "ERROR: /proc/sys/fs/binfmt_misc/qemu-aarch64 is not registered." >&2
+            exit 1
+          fi
+          if ! grep -qx "enabled" /proc/sys/fs/binfmt_misc/qemu-aarch64; then
+            echo "ERROR: qemu-aarch64 binfmt entry is not enabled." >&2
+            cat /proc/sys/fs/binfmt_misc/qemu-aarch64 >&2
+            exit 1
+          fi
+          if ! grep -q "^flags:.*F" /proc/sys/fs/binfmt_misc/qemu-aarch64; then
+            echo "ERROR: qemu-aarch64 binfmt entry is missing the fix-binary (F) flag required for chroot." >&2
+            cat /proc/sys/fs/binfmt_misc/qemu-aarch64 >&2
+            exit 1
+          fi
+          arch-test arm64
+
+          # Stage 1: exact proven two-stage mmdebstrap pattern from scripts/linux/build-virtual.sh
+          sudo mmdebstrap \
+            --variant=minbase \
+            --architectures=arm64 \
+            --components=main \
+            --include=ca-certificates \
             --keyring="${KEYRING_GPG}" \
-            --include=linux-image-arm64,systemd-sysv,udev,dbus,initramfs-tools,e2fsprogs,coreutils,procps \
-            trixie "${ROOTFS}" \
-            "deb [signed-by=${KEYRING_GPG}] https://snapshot.debian.org/archive/debian/20261220T204557Z trixie main" \
-            "deb [signed-by=${KEYRING_GPG}] https://snapshot.debian.org/archive/debian/20261220T204557Z trixie-updates main" \
-            "deb [signed-by=${KEYRING_GPG}] https://snapshot.debian.org/archive/debian-security/20261220T231429Z trixie-security main"
+            --aptopt='Acquire::Check-Valid-Until "false"' \
+            --setup-hook='mkdir -p "$1/usr/sbin" && printf "#!/bin/sh\nexit 101\n" > "$1/usr/sbin/policy-rc.d" && chmod 0755 "$1/usr/sbin/policy-rc.d"' \
+            trixie \
+            "${ROOTFS}" \
+            "https://snapshot.debian.org/archive/debian/20261220T204557Z/" \
+            2>&1 | tee out-arm64/reports/mmdebstrap.log
+
+          # Stage 2: install keyring, in-guest APT sources, dereferenced resolv.conf, and runtime packages
+          cleanup_stage2() {
+            for mp in "${ROOTFS}/dev/pts" "${ROOTFS}/dev" "${ROOTFS}/sys" "${ROOTFS}/proc"; do
+              if mountpoint -q "${mp}" 2>/dev/null; then
+                sudo umount "${mp}" || true
+              fi
+            done
+          }
+          trap cleanup_stage2 EXIT
+
+          sudo mkdir -p "${ROOTFS}/usr/sbin" "${ROOTFS}/usr/share/keyrings" "${ROOTFS}/etc/apt"
+          printf '#!/bin/sh\nexit 101\n' | sudo tee "${ROOTFS}/usr/sbin/policy-rc.d" >/dev/null
+          sudo chmod 0755 "${ROOTFS}/usr/sbin/policy-rc.d"
+          sudo install -m 0644 "${KEYRING_GPG}" "${ROOTFS}/usr/share/keyrings/debian-archive-keyring.gpg"
+          sudo tee "${ROOTFS}/etc/apt/sources.list" >/dev/null <<'APT'
+          deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261220T204557Z/ trixie main
+          deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261220T204557Z/ trixie-updates main
+          deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20261220T231429Z/ trixie-security main
+          APT
+          sudo rm -f "${ROOTFS}/etc/resolv.conf"
+          sudo cp -L /etc/resolv.conf "${ROOTFS}/etc/resolv.conf"
+          sudo chmod 0644 "${ROOTFS}/etc/resolv.conf"
+
+          sudo mkdir -p "${ROOTFS}/proc" "${ROOTFS}/sys" "${ROOTFS}/dev/pts"
+          sudo mount -t proc proc "${ROOTFS}/proc"
+          sudo mount -t sysfs sysfs "${ROOTFS}/sys"
+          sudo mount --bind /dev "${ROOTFS}/dev"
+          sudo mount --bind /dev/pts "${ROOTFS}/dev/pts"
+
+          sudo chroot "${ROOTFS}" /usr/bin/uname -m | tee -a out-arm64/reports/arm64-elf-audit.txt
+          sudo chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            apt-get -o Acquire::Check-Valid-Until=false update
+          sudo chroot "${ROOTFS}" env DEBIAN_FRONTEND=noninteractive PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            apt-get -o Acquire::Check-Valid-Until=false install -y --no-install-recommends \
+            linux-image-arm64 systemd-sysv udev dbus initramfs-tools e2fsprogs coreutils procps
+
+          cleanup_stage2
+          trap - EXIT
+          sudo rm -f "${ROOTFS}/usr/sbin/policy-rc.d" "${ROOTFS}/etc/resolv.conf"
 
           sudo install -m 0755 out-arm64/cyberdeckd "${ROOTFS}/usr/bin/cyberdeckd"
           sudo install -m 0755 out-arm64/cyberdeckctl "${ROOTFS}/usr/bin/cyberdeckctl"
@@ -112,7 +192,7 @@ jobs:
           set -euo pipefail
           ARCH="$(uname -m)"
           [ "${ARCH}" = "aarch64" ] || { echo "CYBERDECK_ARM64_QEMU_FAIL:arch_${ARCH}"; exit 1; }
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 60); do
             [ -S /run/cyberdeck/control.sock ] && break
             sleep 0.5
           done
@@ -158,11 +238,25 @@ jobs:
           # Reuse the pinned Debian 13 arm64 rootfs (after packing runtime ext4) as a cross-sysroot
           # so runtime rootfs-arm64.ext4 remains minimal while cyberdeck-shell links against Debian 13 arm64 ABIs.
           SYSROOT="/tmp/arm64-rootfs"
-          sudo mount -t proc proc "${SYSROOT}/proc" || true
-          sudo mount --bind /dev "${SYSROOT}/dev" || true
-          sudo chroot "${SYSROOT}" sh -c 'DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libwayland-dev libxkbcommon-dev libfontconfig1-dev pkgconf'
-          sudo umount "${SYSROOT}/dev" || true
-          sudo umount "${SYSROOT}/proc" || true
+          cleanup_sysroot() {
+            for mp in "${SYSROOT}/dev/pts" "${SYSROOT}/dev" "${SYSROOT}/sys" "${SYSROOT}/proc"; do
+              if mountpoint -q "${mp}" 2>/dev/null; then
+                sudo umount "${mp}" || true
+              fi
+            done
+          }
+          trap cleanup_sysroot EXIT
+          sudo mkdir -p "${SYSROOT}/proc" "${SYSROOT}/sys" "${SYSROOT}/dev/pts"
+          sudo mount -t proc proc "${SYSROOT}/proc"
+          sudo mount -t sysfs sysfs "${SYSROOT}/sys"
+          sudo mount --bind /dev "${SYSROOT}/dev"
+          sudo mount --bind /dev/pts "${SYSROOT}/dev/pts"
+          sudo rm -f "${SYSROOT}/etc/resolv.conf"
+          sudo cp -L /etc/resolv.conf "${SYSROOT}/etc/resolv.conf"
+          sudo chmod 0644 "${SYSROOT}/etc/resolv.conf"
+          sudo chroot "${SYSROOT}" sh -c 'DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false update && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Check-Valid-Until=false install -y --no-install-recommends libwayland-dev libxkbcommon-dev libfontconfig1-dev pkgconf'
+          cleanup_sysroot
+          trap - EXIT
 
           export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
           export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
@@ -192,7 +286,11 @@ jobs:
             -drive file=/tmp/arm64-test.ext4,format=raw,if=virtio \
             -append "root=/dev/vda rw rootwait console=ttyAMA0 cyberdeck.arm64_smoke=1" \
             -nographic -nic none -no-reboot | tee out-arm64/reports/qemu-arm64-serial.log || true
-          grep -q "CYBERDECK_ARM64_QEMU_OK:aarch64" out-arm64/reports/qemu-arm64-serial.log
+          if ! grep -q "CYBERDECK_ARM64_QEMU_OK:aarch64" out-arm64/reports/qemu-arm64-serial.log; then
+            echo "ERROR: Expected CYBERDECK_ARM64_QEMU_OK:aarch64 marker not found. Serial log tail:" >&2
+            tail -n 100 out-arm64/reports/qemu-arm64-serial.log >&2 || true
+            exit 1
+          fi
 
       - name: Upload generic ARM64 artifact bundle
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
