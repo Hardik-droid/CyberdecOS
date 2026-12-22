@@ -21,6 +21,12 @@ LOG_FILE="/run/cyberdeck-diag.log"
 CONSOLE_OK=0
 RUN_OK=0
 FATAL_REASON=""
+USB_GADGET_DIR="/sys/kernel/config/usb_gadget/cyberdeck_diag"
+USB_UDC_NAME=""
+USB_GADGET_ACTIVE=0
+DIAG_TIMEOUT_DEFAULT=120
+DIAG_TIMEOUT_MIN=15
+DIAG_TIMEOUT_MAX=600
 
 diag_is_pid1() {
     if [ "$$" -eq 1 ]; then
@@ -294,6 +300,127 @@ diag_log_mounts() {
     done < /proc/mounts
 }
 
+diag_parse_timeout() {
+    timeout_val="${DIAG_TIMEOUT_DEFAULT}"
+    if [ -r /proc/cmdline ]; then
+        raw_cmd="$(diag_read_sanitized_single_line /proc/cmdline)"
+        for tok in ${raw_cmd}; do
+            case "${tok}" in
+                cyberdeck.diag_timeout=*)
+                    cand="${tok#cyberdeck.diag_timeout=}"
+                    case "${cand}" in
+                        ''|*[!0-9]*)
+                            diag_emit "diag_timeout: INVALID (${cand}); using default ${DIAG_TIMEOUT_DEFAULT}s"
+                            timeout_val="${DIAG_TIMEOUT_DEFAULT}"
+                            ;;
+                        *)
+                            if [ "${cand}" -lt "${DIAG_TIMEOUT_MIN}" ]; then
+                                diag_emit "diag_timeout: CLAMPED ${cand}s -> ${DIAG_TIMEOUT_MIN}s"
+                                timeout_val="${DIAG_TIMEOUT_MIN}"
+                            elif [ "${cand}" -gt "${DIAG_TIMEOUT_MAX}" ]; then
+                                diag_emit "diag_timeout: CLAMPED ${cand}s -> ${DIAG_TIMEOUT_MAX}s"
+                                timeout_val="${DIAG_TIMEOUT_MAX}"
+                            else
+                                timeout_val="${cand}"
+                            fi
+                            ;;
+                    esac
+                    ;;
+            esac
+        done
+    fi
+    DIAG_TIMEOUT="${timeout_val}"
+    diag_emit "diag_timeout_seconds: ${DIAG_TIMEOUT}"
+}
+
+diag_usb_cdc_setup() {
+    # Strictly write-only CDC-ACM log stream (NO getty, NO sh, NO stdin read, NO telnetd/httpd/sshd).
+    if [ ! -d /sys/kernel/config ]; then
+        diag_emit "usb_diag: SKIPPED (/sys/kernel/config missing)"
+        return 1
+    fi
+    if [ ! -d /sys/kernel/config/usb_gadget ]; then
+        if ! mount -t configfs -o nodev,noexec,nosuid configfs /sys/kernel/config 2>/dev/null; then
+            diag_emit "usb_diag: UNAVAILABLE (configfs mount failed)"
+            return 1
+        fi
+    fi
+    if [ ! -d /sys/kernel/config/usb_gadget ]; then
+        diag_emit "usb_diag: UNAVAILABLE (usb_gadget subsystem missing)"
+        return 1
+    fi
+
+    udc_found=""
+    for udc_entry in /sys/class/udc/*; do
+        [ -d "${udc_entry}" ] || continue
+        udc_found="${udc_entry##*/}"
+        break
+    done
+    if [ -z "${udc_found}" ]; then
+        diag_emit "usb_diag: UNAVAILABLE (no UDC controller present)"
+        return 1
+    fi
+
+    mkdir -p "${USB_GADGET_DIR}" 2>/dev/null || {
+        diag_emit "usb_diag: FAILED (mkdir gadget)"
+        return 1
+    }
+    printf '%s\n' "0x1d6b" > "${USB_GADGET_DIR}/idVendor" 2>/dev/null || true
+    printf '%s\n' "0x0104" > "${USB_GADGET_DIR}/idProduct" 2>/dev/null || true
+    printf '%s\n' "0x0100" > "${USB_GADGET_DIR}/bcdDevice" 2>/dev/null || true
+    printf '%s\n' "0x0200" > "${USB_GADGET_DIR}/bcdUSB" 2>/dev/null || true
+    mkdir -p "${USB_GADGET_DIR}/strings/0x409" 2>/dev/null || true
+    printf '%s\n' "CYBERDECK-DIAG" > "${USB_GADGET_DIR}/strings/0x409/serialnumber" 2>/dev/null || true
+    printf '%s\n' "CyberDeck OS" > "${USB_GADGET_DIR}/strings/0x409/manufacturer" 2>/dev/null || true
+    printf '%s\n' "TB-X304L Read-Only Diagnostics" > "${USB_GADGET_DIR}/strings/0x409/product" 2>/dev/null || true
+    mkdir -p "${USB_GADGET_DIR}/configs/c.1/strings/0x409" 2>/dev/null || true
+    printf '%s\n' "CDC-ACM Write-Only Log" > "${USB_GADGET_DIR}/configs/c.1/strings/0x409/configuration" 2>/dev/null || true
+    printf '%s\n' "250" > "${USB_GADGET_DIR}/configs/c.1/MaxPower" 2>/dev/null || true
+
+    if ! mkdir -p "${USB_GADGET_DIR}/functions/acm.gs0" 2>/dev/null; then
+        diag_emit "usb_diag: UNAVAILABLE (functions/acm.gs0 unavailable; check CONFIG_USB_CONFIGFS_ACM)"
+        return 1
+    fi
+    if [ ! -e "${USB_GADGET_DIR}/configs/c.1/acm.gs0" ]; then
+        if ! ln -s "${USB_GADGET_DIR}/functions/acm.gs0" "${USB_GADGET_DIR}/configs/c.1/acm.gs0" 2>/dev/null; then
+            diag_emit "usb_diag: FAILED (symlink acm.gs0)"
+            return 1
+        fi
+    fi
+    if ! printf '%s\n' "${udc_found}" > "${USB_GADGET_DIR}/UDC" 2>/dev/null; then
+        diag_emit "usb_diag: FAILED (bind UDC ${udc_found})"
+        return 1
+    fi
+    USB_UDC_NAME="${udc_found}"
+    USB_GADGET_ACTIVE=1
+    diag_emit "usb_diag: ACTIVE (CDC-ACM write-only log stream on UDC=${USB_UDC_NAME}, zero shell)"
+    return 0
+}
+
+diag_usb_cdc_emit_once() {
+    [ "${USB_GADGET_ACTIVE}" -eq 1 ] || return 0
+    [ -c /dev/ttyGS0 ] || return 0
+    [ -r "${LOG_FILE}" ] || return 0
+    if [ -r "/sys/class/udc/${USB_UDC_NAME}/state" ]; then
+        udc_st="$(diag_read_sanitized_single_line "/sys/class/udc/${USB_UDC_NAME}/state")"
+        [ "${udc_st}" = "configured" ] || return 0
+    fi
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 2 cat "${LOG_FILE}" > /dev/ttyGS0 2>/dev/null || true
+    else
+        # Without timeout, skip blocking write so PID 1 never hangs if host port is unopened.
+        return 0
+    fi
+}
+
+diag_usb_cdc_teardown() {
+    if [ "${USB_GADGET_ACTIVE}" -eq 1 ] && [ -w "${USB_GADGET_DIR}/UDC" ]; then
+        printf '\n' > "${USB_GADGET_DIR}/UDC" 2>/dev/null || true
+        USB_GADGET_ACTIVE=0
+        diag_emit "usb_diag: UNBOUND"
+    fi
+}
+
 main() {
     # Mount ONLY virtual/RAM filesystems: /proc, /sys, /dev, /run.
     diag_mount_pseudo /proc proc "nodev,noexec,nosuid" /proc/self/stat || {
@@ -342,11 +469,32 @@ main() {
     diag_log_dmesg_tail
 
     diag_emit "CYBERDECK_DIAG_COMPLETE"
-    diag_emit "No block devices were mounted or modified. Initiating safe halt."
+    diag_emit "No block devices were mounted or modified."
 
-    if command -v sleep >/dev/null 2>&1; then
-        sleep 10 2>/dev/null || true
-    fi
+    diag_parse_timeout
+    diag_usb_cdc_setup || true
+
+    elapsed=0
+    interval=10
+    diag_emit "Waiting up to ${DIAG_TIMEOUT}s (write-only USB CDC-ACM replay; no shell exposed)..."
+    while [ "${elapsed}" -lt "${DIAG_TIMEOUT}" ]; do
+        diag_usb_cdc_emit_once
+        remaining=$((DIAG_TIMEOUT - elapsed))
+        if [ "${remaining}" -lt "${interval}" ]; then
+            step="${remaining}"
+        else
+            step="${interval}"
+        fi
+        if command -v sleep >/dev/null 2>&1; then
+            sleep "${step}" 2>/dev/null || break
+        else
+            break
+        fi
+        elapsed=$((elapsed + step))
+    done
+    diag_usb_cdc_emit_once
+    diag_usb_cdc_teardown
+    diag_emit "Diagnostic window complete (${DIAG_TIMEOUT}s). Initiating safe halt."
     diag_safe_halt 0 "diagnostic_complete"
 }
 

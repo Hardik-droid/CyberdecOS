@@ -61,7 +61,7 @@ REQUIRED_TARGET_FILES = ("virtual-x86_64", "tablet-tbx304l")
 PLACEHOLDER_STRINGS = {"tbd", "todo", "latest", "placeholder", "unknown", "changeme", "xxx"}
 
 HEX_COMMIT_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
-PHASE_KEY_RE = re.compile(r"^(0[0-9]|1[0-5])$")
+PHASE_KEY_RE = re.compile(r"^(0[0-9]|1[0-5])(\.[0-9]+[A-Z]?)?$")
 
 
 def is_safe_relative_path(value: str) -> bool:
@@ -104,7 +104,9 @@ def validate_state(state_path: pathlib.Path) -> tuple[list[str], dict[str, Any] 
 
     active_phase = data.get("active_phase")
     if not isinstance(active_phase, str) or not PHASE_KEY_RE.match(active_phase):
-        errors.append("STATE.json: active_phase must be a two-digit phase string ('00'..'15')")
+        errors.append(
+            "STATE.json: active_phase must be a phase string ('00'..'15', optional sub-phase like '09.5A')"
+        )
 
     phases = data.get("phases")
     if not isinstance(phases, dict):

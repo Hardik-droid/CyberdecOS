@@ -377,7 +377,8 @@ jobs:
               CONFIG_DRM_PANEL_LENOVO_TBX304X_NT35521S \
               CONFIG_INPUT_TOUCHSCREEN CONFIG_TOUCHSCREEN_GOODIX \
               CONFIG_USB_CHIPIDEA CONFIG_USB_CHIPIDEA_UDC CONFIG_USB_CHIPIDEA_HOST \
-              CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_ECM \
+              CONFIG_USB_GADGET CONFIG_USB_CONFIGFS CONFIG_USB_CONFIGFS_ACM \
+              CONFIG_USB_F_ACM CONFIG_USB_CONFIGFS_SERIAL CONFIG_USB_CONFIGFS_ECM \
               CONFIG_BATTERY_QCOM_FG CONFIG_CHARGER_QCOM_SMBB CONFIG_QCOM_FG \
               CONFIG_CHARGER_QCOM_SMB2 CONFIG_THERMAL CONFIG_QCOM_SPMI_TEMP_ALARM \
               CONFIG_WCN36XX CONFIG_DRM_MSM_GPU_STATE CONFIG_EXT4_FS; do
@@ -422,7 +423,7 @@ jobs:
           file "${STAGE}/bin/busybox" | grep -q "ARM aarch64"
 
           # Symlink core diagnostic utilities to busybox (read-only; no telnetd/httpd/unauth shell!)
-          for applet in sh mount umount ls cat cp mkdir chmod tr grep head tail dmesg uname sleep poweroff halt reboot sync find readlink awk sed printf basename dirname wc sort cut; do
+          for applet in sh mount umount ls cat cp mkdir chmod ln echo tr grep head tail dmesg uname sleep timeout poweroff halt reboot sync find readlink awk sed printf basename dirname wc sort cut; do
             ln -sfn /bin/busybox "${STAGE}/bin/${applet}"
           done
           install -m 0755 distro/init/tablet-diag-init.sh "${STAGE}/init"
@@ -435,17 +436,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 -m unittest tests/vm/test_android_bootimg.py -v
           python3 scripts/linux/android_bootimg.py pack \
             --kernel out-tablet/Image.gz-dtb \
             --ramdisk out-tablet/diag-initramfs.cpio.gz \
             --out out-tablet/cyberdeck-diag-tbx304l.img \
             --base 0x80000000 \
             --pagesize 2048 \
-            --kernel-offset 0x00008000 \
-            --ramdisk-offset 0x01000000 \
-            --tags-offset 0x00000100 \
-            --cmdline "console=tty0 earlycon=msm_hsl_uart,0x78B0000 clk_ignore_unused pd_ignore_unused" \
+            --kernel-offset 0x00000000 \
+            --tags-offset 0x03400000 \
+            --ramdisk-offset 0x03600000 \
+            --cmdline "console=tty0 earlycon=msm_hsl_uart,0x78B0000 clk_ignore_unused pd_ignore_unused cyberdeck.diag_timeout=120" \
             --verify-json out-tablet/reports/bootimg-verify.json
+
+          # Dump actual DTB reserved-memory map alongside verified boot.img memory layout
+          {
+            echo "# TB-X304L Memory Map & DTB reserved-memory Audit"
+            echo "=== bootimg-verify.json ==="
+            cat out-tablet/reports/bootimg-verify.json
+            echo "=== Compiled DTB reserved-memory ==="
+            dtc -I dtb -O dts out-tablet/msm8917-lenovo-tbx304x.dtb 2>/dev/null | \
+              awk '/reserved-memory \{/,/^\t\};/' || true
+          } | tee out-tablet/reports/memory-map-audit.txt
 
           (cd out-tablet && sha256sum Image.gz msm8917-lenovo-tbx304x.dtb Image.gz-dtb diag-initramfs.cpio.gz cyberdeck-diag-tbx304l.img > SHA256SUMS)
           python3 - <<'PY'
@@ -462,9 +474,15 @@ jobs:
               "boot_image_sha256": verify["image_sha256"],
               "boot_image_bytes": verify["total_size_bytes"],
               "within_64mib_limit": verify["within_64mib_limit"],
+              "kernel_addr": verify["kernel_addr"],
+              "tags_addr": verify["tags_addr"],
+              "ramdisk_addr": verify["ramdisk_addr"],
+              "arm64_header": verify["arm64_header"],
+              "memory_layout": verify["memory_layout"],
               "allow_flash": False,
               "hardware_boot": "NOT_STARTED",
               "ram_only_diagnostic": True,
+              "usb_diag_mode": "cdc-acm-write-only-no-shell",
           }
           pathlib.Path("out-tablet/manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY
