@@ -38,9 +38,15 @@ USB_STATE_FILE="${RUN_DIR}/usb-diag.state"
 USB_STOP_FILE="${RUN_DIR}/usb-diag.stop"
 HW_PROBES_LOG="${RUN_DIR}/hw-probes.log"
 HW_SNAPSHOT_FILE="${RUN_DIR}/hw-snapshot.state"
+PROBE_STATE_DIR="${RUN_DIR}/probes"
+PROBE_NAMES="clk_summary devices_deferred udc drm fb input"
+SERIAL_BEACON_STATE_FILE="${RUN_DIR}/serial-beacon.state"
+SERIAL_BEACON_STOP_FILE="${RUN_DIR}/serial-beacon.stop"
+SERIAL_BEACON_INTERVAL=5
+RUNTIME_HOLD_SECONDS="${CYBERDECK_RUNTIME_HOLD_SECONDS:-20}"
 HEARTBEAT_MARKS="1 5 10 15 30 60 120 180 240 300"
 
-BUILD_ID="${CYBERDECK_BUILD_ID:-p13e-b02}"
+BUILD_ID="${CYBERDECK_BUILD_ID:-p13e-b03}"
 BOOT_ID="UNINITIALIZED"
 CONSOLE_OK=0
 RUN_OK=0
@@ -57,6 +63,27 @@ USB_GADGET_ACTIVE=0
 USB_WORKER_PID=""
 HW_PROBES_PID=""
 HW_SNAPSHOT_PID=""
+SERIAL_BEACON_PID=""
+SERIAL_BEACON_WRITER_STATE="WAIT"
+SERIAL_BEACON_LAST_OK_UPTIME="0"
+SERIAL_BEACON_BYTES_WRITTEN="0"
+SERIAL_BEACON_WRITES_OK="0"
+SERIAL_BEACON_WRITES_FAIL="0"
+SERIAL_BEACON_TTY_PRESENT="no"
+SERIAL_BEACON_MODE="write_only"
+SERIAL_BEACON_REASON="not_started"
+PROBE_PID_CLK_SUMMARY=""
+PROBE_PID_DEVICES_DEFERRED=""
+PROBE_PID_UDC=""
+PROBE_PID_DRM=""
+PROBE_PID_FB=""
+PROBE_PID_INPUT=""
+PROBE_START_CLK_SUMMARY="0"
+PROBE_START_DEVICES_DEFERRED="0"
+PROBE_START_UDC="0"
+PROBE_START_DRM="0"
+PROBE_START_FB="0"
+PROBE_START_INPUT="0"
 USB_STATE="WAIT"
 USB_REASON="not_started"
 USB_STAGES_LIST=""
@@ -226,6 +253,515 @@ diag_init_boot_id() {
             BOOT_ID="${raw_boot_id}"
             ;;
     esac
+}
+
+diag_parse_runtime_hold() {
+    case "${RUNTIME_HOLD_SECONDS}" in
+        ''|*[!0-9]*)
+            RUNTIME_HOLD_SECONDS=20
+            ;;
+        *)
+            if [ "${RUNTIME_HOLD_SECONDS}" -gt 60 ]; then
+                RUNTIME_HOLD_SECONDS=60
+            fi
+            ;;
+    esac
+}
+
+diag_uptime_seconds() {
+    up_val="UNAVAILABLE"
+    if [ -r "${PROC_DIR}/uptime" ]; then
+        up_val="$(diag_read_sanitized_single_line "${PROC_DIR}/uptime")"
+    fi
+    up_val="${up_val%% *}"
+    up_val="${up_val%%.*}"
+    case "${up_val}" in
+        ''|*[!0-9]*) printf '0' ;;
+        *) printf '%s' "${up_val}" ;;
+    esac
+}
+
+# Atomic tmpfs file writer (no /dev/null redirect before DEV_OK verified).
+diag_write_tmpfs_atomic() {
+    wa_path="$1"
+    wa_body="$2"
+    [ "${RUN_OK}" -eq 1 ] || return 0
+    wa_tmp="${wa_path}.tmp.$$"
+    if [ "${DEV_OK}" -eq 1 ]; then
+        printf '%s\n' "${wa_body}" > "${wa_tmp}" 2>/dev/null || return 0
+    else
+        printf '%s\n' "${wa_body}" > "${wa_tmp}" || return 0
+    fi
+    if diag_find_cmd mv; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            mv -f "${wa_tmp}" "${wa_path}" 2>/dev/null || true
+        else
+            mv -f "${wa_tmp}" "${wa_path}" || true
+        fi
+    elif diag_find_cmd rm; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            rm -f "${wa_tmp}" 2>/dev/null || true
+        else
+            rm -f "${wa_tmp}" || true
+        fi
+    fi
+}
+
+diag_probe_suffix() {
+    case "$1" in
+        clk_summary) printf 'CLK_SUMMARY' ;;
+        devices_deferred) printf 'DEVICES_DEFERRED' ;;
+        udc) printf 'UDC' ;;
+        drm) printf 'DRM' ;;
+        fb) printf 'FB' ;;
+        input) printf 'INPUT' ;;
+        *) return 1 ;;
+    esac
+}
+
+diag_probe_get_pid() {
+    pg_sfx="$(diag_probe_suffix "$1")" || return 1
+    eval "printf '%s' \"\${PROBE_PID_${pg_sfx}:-}\""
+}
+
+diag_probe_get_start() {
+    ps_sfx="$(diag_probe_suffix "$1")" || return 1
+    eval "printf '%s' \"\${PROBE_START_${ps_sfx}:-0}\""
+}
+
+diag_probe_set_tracking() {
+    pt_sfx="$(diag_probe_suffix "$1")" || return 1
+    eval "PROBE_PID_${pt_sfx}=\$2"
+    eval "PROBE_START_${pt_sfx}=\$3"
+}
+
+diag_probe_write_state() {
+    pw_name="$1"
+    pw_state="$2"
+    pw_reason="$3"
+    pw_start="$4"
+    pw_pid="$5"
+    pw_wchan="$6"
+    pw_proc_state="$7"
+    [ "${RUN_OK}" -eq 1 ] || return 0
+    pw_now="$(diag_uptime_seconds)"
+    pw_elapsed=$((pw_now - pw_start))
+    [ "${pw_elapsed}" -ge 0 ] || pw_elapsed=0
+    pw_body="name=${pw_name}
+start_time=${pw_start}
+elapsed_time=${pw_elapsed}
+state=${pw_state}
+pid=${pw_pid}
+wchan=${pw_wchan}
+proc_state=${pw_proc_state}
+reason=${pw_reason}"
+    diag_write_tmpfs_atomic "${PROBE_STATE_DIR}/${pw_name}.state" "${pw_body}"
+}
+
+diag_probe_emit_isolated() {
+    pe_name="$1"
+    pe_out="${PROBE_STATE_DIR}/${pe_name}.out"
+    pe_done="${PROBE_STATE_DIR}/${pe_name}.done"
+    pe_tmp="${pe_out}.tmp.$$"
+    if [ "${RUN_OK}" -ne 1 ]; then
+        exit 0
+    fi
+    if [ "${DEV_OK}" -eq 1 ]; then
+        : > "${pe_tmp}" 2>/dev/null || exit 0
+    else
+        : > "${pe_tmp}" || exit 0
+    fi
+    pe_status="DONE"
+    pe_reason="ok"
+    case "${pe_name}" in
+        clk_summary)
+            if [ -r "${SYS_DIR}/kernel/debug/clk/clk_summary" ] && diag_find_cmd wc; then
+                if [ "${DEV_OK}" -eq 1 ]; then
+                    pe_clk="$(wc -l < "${SYS_DIR}/kernel/debug/clk/clk_summary" 2>/dev/null || printf 'ERR')"
+                else
+                    pe_clk="$(wc -l < "${SYS_DIR}/kernel/debug/clk/clk_summary" || printf 'ERR')"
+                fi
+                printf 'clk_summary_lines=%s\n' "${pe_clk}" >> "${pe_tmp}"
+                [ "${pe_clk}" != "ERR" ] || { pe_status="FAILED"; pe_reason="clk_summary_unreadable"; }
+            else
+                printf 'clk_summary_lines=UNAVAILABLE\n' >> "${pe_tmp}"
+                pe_status="FAILED"; pe_reason="clk_summary_missing"
+            fi
+            ;;
+        devices_deferred)
+            if [ -r "${SYS_DIR}/kernel/debug/devices_deferred" ]; then
+                pe_def=0
+                _cr="$(printf '\r')"
+                while IFS= read -r pe_line || [ -n "${pe_line}" ]; do
+                    pe_line="${pe_line%"${_cr}"}"
+                    [ -n "${pe_line}" ] || continue
+                    pe_def=$((pe_def + 1))
+                    if [ "${pe_def}" -le 12 ]; then
+                        printf 'deferred=%s\n' "${pe_line}" >> "${pe_tmp}"
+                    fi
+                done < "${SYS_DIR}/kernel/debug/devices_deferred"
+                printf 'deferred_count=%s\n' "${pe_def}" >> "${pe_tmp}"
+            else
+                printf 'deferred_count=UNAVAILABLE\n' >> "${pe_tmp}"
+                pe_status="FAILED"; pe_reason="devices_deferred_missing"
+            fi
+            ;;
+        udc)
+            pe_udc_found=0
+            for pe_udc in "${SYS_DIR}"/class/udc/*; do
+                [ -d "${pe_udc}" ] || continue
+                pe_udc_found=1
+                pe_ust="$(diag_read_sanitized_single_line "${pe_udc}/state")"
+                printf 'udc=%s state=%s\n' "${pe_udc##*/}" "${pe_ust}" >> "${pe_tmp}"
+            done
+            if [ "${pe_udc_found}" -eq 0 ]; then
+                printf 'udc=NONE\n' >> "${pe_tmp}"
+                pe_status="FAILED"; pe_reason="no_udc"
+            fi
+            ;;
+        drm)
+            pe_drm_found=0
+            for pe_drm in "${SYS_DIR}"/class/drm/card*; do
+                [ -d "${pe_drm}" ] || continue
+                pe_drm_found=1
+                pe_dst="$(diag_read_sanitized_single_line "${pe_drm}/status")"
+                printf 'drm=%s status=%s\n' "${pe_drm##*/}" "${pe_dst}" >> "${pe_tmp}"
+            done
+            if [ "${pe_drm_found}" -eq 0 ]; then
+                printf 'drm=NONE\n' >> "${pe_tmp}"
+                pe_status="FAILED"; pe_reason="no_drm"
+            fi
+            ;;
+        fb)
+            pe_fb_found=0
+            for pe_fb in "${SYS_DIR}"/class/graphics/fb*; do
+                [ -d "${pe_fb}" ] || continue
+                pe_fb_found=1
+                pe_fbsz="$(diag_read_sanitized_single_line "${pe_fb}/virtual_size")"
+                printf 'fb=%s virtual_size=%s\n' "${pe_fb##*/}" "${pe_fbsz}" >> "${pe_tmp}"
+            done
+            if [ "${pe_fb_found}" -eq 0 ]; then
+                printf 'fb=NONE\n' >> "${pe_tmp}"
+                pe_status="FAILED"; pe_reason="no_fb"
+            fi
+            ;;
+        input)
+            if [ -r "${PROC_DIR}/bus/input/devices" ]; then
+                pe_in=0
+                pe_touch=""
+                _cr="$(printf '\r')"
+                while IFS= read -r pe_in_line || [ -n "${pe_in_line}" ]; do
+                    pe_in_line="${pe_in_line%"${_cr}"}"
+                    case "${pe_in_line}" in
+                        N:\ Name=*)
+                            pe_in=$((pe_in + 1))
+                            case "${pe_in_line}" in
+                                *goodix*|*Goodix*|*touch*|*Touch*|*-ts*|*_ts*)
+                                    pe_tsval="${pe_in_line#N: Name=}"
+                                    if [ -z "${pe_touch}" ]; then
+                                        pe_touch="${pe_tsval}"
+                                    else
+                                        pe_touch="${pe_touch},${pe_tsval}"
+                                    fi
+                                    ;;
+                            esac
+                            ;;
+                    esac
+                done < "${PROC_DIR}/bus/input/devices"
+                printf 'input_count=%s\n' "${pe_in}" >> "${pe_tmp}"
+                printf 'touchscreen=%s\n' "${pe_touch:-NONE}" >> "${pe_tmp}"
+            else
+                printf 'input_count=UNAVAILABLE\n' >> "${pe_tmp}"
+                pe_status="FAILED"; pe_reason="input_devices_missing"
+            fi
+            ;;
+        *)
+            pe_status="FAILED"; pe_reason="unknown_probe"
+            ;;
+    esac
+    if diag_find_cmd mv; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            mv -f "${pe_tmp}" "${pe_out}" 2>/dev/null || true
+        else
+            mv -f "${pe_tmp}" "${pe_out}" || true
+        fi
+    fi
+    diag_write_tmpfs_atomic "${pe_done}" "status=${pe_status}
+reason=${pe_reason}"
+    exit 0
+}
+
+diag_spawn_probe() {
+    sp_name="$1"
+    [ "${RUN_OK}" -eq 1 ] || return 0
+    if [ ! -d "${PROBE_STATE_DIR}" ]; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            mkdir -p "${PROBE_STATE_DIR}" 2>/dev/null || return 0
+        else
+            mkdir -p "${PROBE_STATE_DIR}" || return 0
+        fi
+    fi
+    if [ -f "${PROBE_STATE_DIR}/${sp_name}.started" ]; then
+        diag_emit "probe_${sp_name}=SINGLE_SLOT_ALREADY_STARTED"
+        return 0
+    fi
+    existing_pid="$(diag_probe_get_pid "${sp_name}")"
+    if [ -n "${existing_pid}" ] && kill -0 "${existing_pid}" 2>/dev/null; then
+        diag_emit "probe_${sp_name}=BUSY_SINGLE_SLOT pid=${existing_pid}"
+        return 0
+    fi
+    sp_start="$(diag_uptime_seconds)"
+    if [ "${DEV_OK}" -eq 1 ]; then
+        : > "${PROBE_STATE_DIR}/${sp_name}.started" 2>/dev/null || true
+        ( diag_probe_emit_isolated "${sp_name}" ) </dev/null &
+    else
+        : > "${PROBE_STATE_DIR}/${sp_name}.started" || true
+        ( diag_probe_emit_isolated "${sp_name}" ) &
+    fi
+    SP_PID=$!
+    diag_probe_set_tracking "${sp_name}" "${SP_PID}" "${sp_start}"
+    diag_probe_write_state "${sp_name}" "RUNNING" "spawned" "${sp_start}" "${SP_PID}" "-" "-"
+}
+
+diag_refresh_probe_states() {
+    [ "${RUN_OK}" -eq 1 ] || return 0
+    for rp_name in ${PROBE_NAMES}; do
+        rp_pid="$(diag_probe_get_pid "${rp_name}")"
+        [ -n "${rp_pid}" ] || continue
+        rp_start="$(diag_probe_get_start "${rp_name}")"
+        if kill -0 "${rp_pid}" 2>/dev/null; then
+            rp_wchan="$(diag_read_sanitized_single_line "${PROC_DIR}/${rp_pid}/wchan")"
+            while [ "${rp_wchan}" != "${rp_wchan% }" ]; do
+                rp_wchan="${rp_wchan% }"
+            done
+            [ -n "${rp_wchan}" ] || rp_wchan="unknown"
+            rp_pstate="?"
+            if [ -r "${PROC_DIR}/${rp_pid}/stat" ]; then
+                if diag_find_cmd awk; then
+                    rp_pstate="$(awk '{print $3}' "${PROC_DIR}/${rp_pid}/stat" 2>/dev/null || printf '?') "
+                    rp_pstate="${rp_pstate%% *}"
+                elif diag_find_cmd sed; then
+                    rp_pstate="$(sed 's/.*) //' "${PROC_DIR}/${rp_pid}/stat" 2>/dev/null | awk '{print $1}' || printf '?')"
+                fi
+            fi
+            [ -n "${rp_pstate}" ] || rp_pstate="?"
+            if [ "${rp_pstate}" = "D" ] || [ "${rp_pstate}" = "D+" ]; then
+                diag_probe_write_state "${rp_name}" "BLOCKED" "d_state_wchan_${rp_wchan}" "${rp_start}" "${rp_pid}" "${rp_wchan}" "${rp_pstate}"
+            else
+                diag_probe_write_state "${rp_name}" "RUNNING" "active" "${rp_start}" "${rp_pid}" "${rp_wchan}" "${rp_pstate}"
+            fi
+        else
+            rp_state="DONE"
+            rp_reason="completed"
+            rp_done="${PROBE_STATE_DIR}/${rp_name}.done"
+            if [ -r "${rp_done}" ]; then
+                _cr="$(printf '\r')"
+                while IFS='=' read -r rp_k rp_v || [ -n "${rp_k}" ]; do
+                    rp_k="${rp_k%"${_cr}"}"
+                    rp_v="${rp_v%"${_cr}"}"
+                    case "${rp_k}" in
+                        status) rp_state="${rp_v:-DONE}" ;;
+                        reason) rp_reason="${rp_v:-completed}" ;;
+                    esac
+                done < "${rp_done}"
+            fi
+            diag_probe_write_state "${rp_name}" "${rp_state}" "${rp_reason}" "${rp_start}" "${rp_pid}" "-" "-"
+        fi
+    done
+}
+
+diag_emit_probe_summary() {
+    [ "${RUN_OK}" -eq 1 ] || return 0
+    for ep_name in ${PROBE_NAMES}; do
+        ep_file="${PROBE_STATE_DIR}/${ep_name}.state"
+        [ -r "${ep_file}" ] || continue
+        ep_line="probe_state name=${ep_name}"
+        _cr="$(printf '\r')"
+        while IFS='=' read -r ep_k ep_v || [ -n "${ep_k}" ]; do
+            ep_k="${ep_k%"${_cr}"}"
+            ep_v="${ep_v%"${_cr}"}"
+            case "${ep_k}" in
+                start_time|elapsed_time|state|pid|wchan|proc_state|reason)
+                    ep_line="${ep_line} ${ep_k}=${ep_v}"
+                    ;;
+            esac
+        done < "${ep_file}"
+        diag_emit "${ep_line}"
+    done
+}
+
+diag_write_serial_beacon_state() {
+    diag_write_tmpfs_atomic "${SERIAL_BEACON_STATE_FILE}" "writer_state=${SERIAL_BEACON_WRITER_STATE}
+last_ok_uptime=${SERIAL_BEACON_LAST_OK_UPTIME}
+bytes_written=${SERIAL_BEACON_BYTES_WRITTEN}
+writes_ok=${SERIAL_BEACON_WRITES_OK}
+writes_fail=${SERIAL_BEACON_WRITES_FAIL}
+tty_present=${SERIAL_BEACON_TTY_PRESENT}
+mode=${SERIAL_BEACON_MODE}
+reason=${SERIAL_BEACON_REASON}"
+}
+
+diag_read_serial_beacon_state() {
+    BEACON_WRITER_STATE="WAIT"
+    BEACON_LAST_OK_UPTIME="0"
+    BEACON_BYTES_WRITTEN="0"
+    BEACON_WRITES_OK="0"
+    BEACON_WRITES_FAIL="0"
+    BEACON_TTY_PRESENT="no"
+    BEACON_MODE="write_only"
+    BEACON_REASON="not_reported"
+    [ -r "${SERIAL_BEACON_STATE_FILE}" ] || return 0
+    _cr="$(printf '\r')"
+    while IFS='=' read -r bc_k bc_v || [ -n "${bc_k}" ]; do
+        bc_k="${bc_k%"${_cr}"}"
+        bc_v="${bc_v%"${_cr}"}"
+        case "${bc_k}" in
+            writer_state) BEACON_WRITER_STATE="${bc_v:-WAIT}" ;;
+            last_ok_uptime) BEACON_LAST_OK_UPTIME="${bc_v:-0}" ;;
+            bytes_written) BEACON_BYTES_WRITTEN="${bc_v:-0}" ;;
+            writes_ok) BEACON_WRITES_OK="${bc_v:-0}" ;;
+            writes_fail) BEACON_WRITES_FAIL="${bc_v:-0}" ;;
+            tty_present) BEACON_TTY_PRESENT="${bc_v:-no}" ;;
+            mode) BEACON_MODE="${bc_v:-write_only}" ;;
+            reason) BEACON_REASON="${bc_v:-unknown}" ;;
+        esac
+    done < "${SERIAL_BEACON_STATE_FILE}"
+}
+
+diag_serial_beacon_emit_once() {
+    bc_uptime="$(diag_uptime_seconds)"
+    if ! diag_is_char_dev "${DEV_TTYGS0}"; then
+        SERIAL_BEACON_TTY_PRESENT="no"
+        SERIAL_BEACON_WRITER_STATE="WAITING_TTY"
+        SERIAL_BEACON_REASON="ttyGS0_absent"
+        diag_write_serial_beacon_state
+        return 1
+    fi
+    SERIAL_BEACON_TTY_PRESENT="yes"
+    bc_line="CYBERDECK_SERIAL_ALIVE BUILD_ID=${BUILD_ID} UPTIME=${bc_uptime}"
+    bc_ok=0
+    if diag_find_cmd timeout && diag_find_cmd sh; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            timeout -k 1 2 sh -c 'printf "%s\n" "$1" > "$2"' _ "${bc_line}" "${DEV_TTYGS0}" </dev/null >/dev/null 2>&1 && bc_ok=1
+        else
+            timeout -k 1 2 sh -c 'printf "%s\n" "$1" > "$2"' _ "${bc_line}" "${DEV_TTYGS0}" </dev/null && bc_ok=1
+        fi
+    else
+        SERIAL_BEACON_WRITES_FAIL=$((SERIAL_BEACON_WRITES_FAIL + 1))
+        SERIAL_BEACON_WRITER_STATE="UNSUPPORTED"
+        SERIAL_BEACON_REASON="timeout_or_sh_missing"
+        diag_write_serial_beacon_state
+        return 1
+    fi
+    if [ "${bc_ok}" -eq 1 ]; then
+        SERIAL_BEACON_WRITES_OK=$((SERIAL_BEACON_WRITES_OK + 1))
+        SERIAL_BEACON_BYTES_WRITTEN=$((SERIAL_BEACON_BYTES_WRITTEN + ${#bc_line} + 1))
+        SERIAL_BEACON_LAST_OK_UPTIME="${bc_uptime}"
+        SERIAL_BEACON_WRITER_STATE="ACTIVE"
+        SERIAL_BEACON_REASON="write_ok"
+    else
+        SERIAL_BEACON_WRITES_FAIL=$((SERIAL_BEACON_WRITES_FAIL + 1))
+        SERIAL_BEACON_WRITER_STATE="WRITE_RETRY"
+        SERIAL_BEACON_REASON="write_failed_or_timeout"
+    fi
+    diag_write_serial_beacon_state
+    return 0
+}
+
+diag_serial_beacon_worker() {
+    bc_stop=0
+    trap 'bc_stop=1' TERM INT
+    SERIAL_BEACON_WRITER_STATE="WAIT"
+    SERIAL_BEACON_REASON="worker_started"
+    diag_write_serial_beacon_state
+    while [ "${bc_stop}" -eq 0 ] && [ ! -f "${SERIAL_BEACON_STOP_FILE}" ]; do
+        diag_serial_beacon_emit_once || true
+        if [ "${bc_stop}" -ne 0 ] || [ -f "${SERIAL_BEACON_STOP_FILE}" ]; then
+            break
+        fi
+        if diag_find_cmd sleep; then
+            if [ "${DEV_OK}" -eq 1 ]; then
+                sleep "${SERIAL_BEACON_INTERVAL}" 2>/dev/null || break
+            else
+                sleep "${SERIAL_BEACON_INTERVAL}" || break
+            fi
+        else
+            break
+        fi
+    done
+    SERIAL_BEACON_WRITER_STATE="STOPPED"
+    SERIAL_BEACON_REASON="worker_stopped"
+    diag_write_serial_beacon_state
+    exit 0
+}
+
+diag_stop_serial_beacon() {
+    sb_pid="${SERIAL_BEACON_PID}"
+    SERIAL_BEACON_PID=""
+    if [ "${RUN_OK}" -eq 1 ]; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            : > "${SERIAL_BEACON_STOP_FILE}" 2>/dev/null || true
+        else
+            : > "${SERIAL_BEACON_STOP_FILE}" || true
+        fi
+    fi
+    if [ -n "${sb_pid}" ]; then
+        diag_stop_bg_pid_nowait "serial_beacon_worker" "${sb_pid}" 2
+    fi
+    if [ "${RUN_OK}" -eq 1 ] && [ -f "${SERIAL_BEACON_STOP_FILE}" ] && diag_find_cmd rm; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            rm -f "${SERIAL_BEACON_STOP_FILE}" 2>/dev/null || true
+        else
+            rm -f "${SERIAL_BEACON_STOP_FILE}" || true
+        fi
+    fi
+}
+
+diag_async_bounded_shutdown() {
+    ab_reason="$1"
+    diag_emit "SAFE_HALT reason=${ab_reason} pid=$$"
+    if ! diag_is_pid1; then
+        return 0
+    fi
+    if diag_find_cmd poweroff; then
+        diag_emit "Invoking async bounded poweroff -f"
+        if [ "${DEV_OK}" -eq 1 ]; then
+            ( poweroff -f ) </dev/null >/dev/null 2>&1 &
+        else
+            ( poweroff -f ) &
+        fi
+        ab_pid=$!
+        diag_wait_bg_pid_bounded_nowait "shutdown_poweroff" "${ab_pid}" 5
+    fi
+    if diag_find_cmd halt; then
+        diag_emit "Invoking async bounded halt -f"
+        if [ "${DEV_OK}" -eq 1 ]; then
+            ( halt -f ) </dev/null >/dev/null 2>&1 &
+        else
+            ( halt -f ) &
+        fi
+        ab_pid=$!
+        diag_wait_bg_pid_bounded_nowait "shutdown_halt" "${ab_pid}" 5
+    fi
+    if [ -w "${PROC_DIR}/sysrq-trigger" ]; then
+        diag_emit "Requesting kernel poweroff via /proc/sysrq-trigger"
+        if [ "${DEV_OK}" -eq 1 ]; then
+            ( printf 'o\n' > "${PROC_DIR}/sysrq-trigger" 2>/dev/null || true ) </dev/null &
+        else
+            ( printf 'o\n' > "${PROC_DIR}/sysrq-trigger" || true ) &
+        fi
+        ab_pid=$!
+        diag_wait_bg_pid_bounded_nowait "shutdown_sysrq" "${ab_pid}" 3
+    fi
+    if diag_find_cmd sleep; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            sleep 3 2>/dev/null || true
+        else
+            sleep 3 || true
+        fi
+    fi
+    diag_emit "FATAL: clean poweroff/halt unavailable for PID 1 (reason=${ab_reason}); exiting 0"
+    return 0
 }
 
 diag_write_usb_state() {
@@ -561,6 +1097,13 @@ diag_log_heartbeat_pure_proc() {
     # Background USB worker state (tmpfs only; never blocks on USB)
     diag_read_usb_state_file
     diag_emit "hb_usb_diag: state=${ST_USB_STATE} udc=${ST_USB_UDC} gadget_state=${ST_USB_GADGET_STATE} reason=${ST_USB_REASON} stages=${ST_USB_STAGES} attempts=${ST_USB_ATTEMPTS}"
+
+    # Serial beacon state (optional diagnostic; tmpfs only; never blocks PID 1)
+    diag_read_serial_beacon_state
+    diag_emit "hb_serial_beacon: writer_state=${BEACON_WRITER_STATE} last_ok_uptime=${BEACON_LAST_OK_UPTIME} bytes_written=${BEACON_BYTES_WRITTEN} writes_ok=${BEACON_WRITES_OK} writes_fail=${BEACON_WRITES_FAIL} tty_present=${BEACON_TTY_PRESENT} mode=${BEACON_MODE} reason=${BEACON_REASON}"
+
+    # Per-probe isolation states (tmpfs only; shows which probe is blocked)
+    diag_emit_probe_summary
 
     # Latest background hardware snapshot (tmpfs only; never blocks on sysfs/debugfs)
     diag_emit_hw_snapshot_from_file
@@ -1464,6 +2007,7 @@ main() {
     fi
     diag_check_required_applets
     diag_parse_timeout
+    diag_parse_runtime_hold
 
     # Emit CD_STAGE_10_RUNTIME_READY and initial pure-/proc heartbeat BEFORE any potentially
     # blocking hardware probes (sysfs/debugfs/dmesg/display/input/power/thermal/block) or USB.
@@ -1478,6 +2022,26 @@ main() {
 
     # Launch initial background sysfs/debugfs/input snapshot worker (atomic /run/hw-snapshot.state).
     diag_spawn_hw_snapshot_worker
+
+    # Launch per-probe isolated workers (single-slot each) so a blocked hardware probe is identified.
+    for probe_name in ${PROBE_NAMES}; do
+        diag_spawn_probe "${probe_name}"
+    done
+
+    # Launch optional periodic USB serial beacon worker (write-only, bounded, never blocks PID 1).
+    if diag_find_cmd rm && [ -f "${SERIAL_BEACON_STOP_FILE}" ]; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            rm -f "${SERIAL_BEACON_STOP_FILE}" 2>/dev/null || true
+        else
+            rm -f "${SERIAL_BEACON_STOP_FILE}" || true
+        fi
+    fi
+    if [ "${DEV_OK}" -eq 1 ]; then
+        ( diag_serial_beacon_worker ) </dev/null &
+    else
+        ( diag_serial_beacon_worker ) &
+    fi
+    SERIAL_BEACON_PID=$!
 
     # Launch USB ConfigFS + CDC-ACM setup and write-only replay in a bounded background worker.
     # Main heartbeat loop NEVER blocks on USB open/write/bind.
@@ -1508,21 +2072,49 @@ main() {
         elapsed="${next_target}"
         HB_COUNT=$((HB_COUNT + 1))
         diag_spawn_hw_snapshot_worker
+        diag_refresh_probe_states
         diag_log_heartbeat_pure_proc "${elapsed}" "${HB_COUNT}"
     done
 
+    diag_refresh_probe_states
+    diag_stop_serial_beacon
     diag_stop_usb_worker
     diag_stop_bg_pid_nowait "hw_probes_worker" "${HW_PROBES_PID}" 2
     HW_PROBES_PID=""
     diag_stop_bg_pid_nowait "hw_snapshot_worker" "${HW_SNAPSHOT_PID}" 2
     HW_SNAPSHOT_PID=""
+    for probe_name in ${PROBE_NAMES}; do
+        probe_pid="$(diag_probe_get_pid "${probe_name}")"
+        if [ -n "${probe_pid}" ]; then
+            diag_stop_bg_pid_nowait "probe_${probe_name}" "${probe_pid}" 1
+        fi
+    done
     diag_usb_cdc_teardown
     diag_read_usb_state_file
     diag_emit "FINAL_SUMMARY build_id=${BUILD_ID} boot_id=${BOOT_ID} timeout_s=${DIAG_TIMEOUT} elapsed_s=${elapsed} hb_count=${HB_COUNT} usb_state=${ST_USB_STATE} usb_udc=${ST_USB_UDC} usb_reason=${ST_USB_REASON} usb_stages=${ST_USB_STAGES}"
+    if [ "${elapsed}" -ge "${DIAG_TIMEOUT}" ]; then
+        if [ "${DIAG_TIMEOUT}" -ge 300 ]; then
+            diag_emit "CD_RUNTIME_300S_PASS build_id=${BUILD_ID} boot_id=${BOOT_ID} elapsed_s=${elapsed}"
+        else
+            diag_emit "CD_RUNTIME_PASS build_id=${BUILD_ID} boot_id=${BOOT_ID} elapsed_s=${elapsed} timeout_s=${DIAG_TIMEOUT}"
+        fi
+    else
+        diag_emit "CD_RUNTIME_FAIL build_id=${BUILD_ID} boot_id=${BOOT_ID} elapsed_s=${elapsed} timeout_s=${DIAG_TIMEOUT} reason=runtime_loop_broke_early"
+    fi
+    diag_emit "CD_RUNTIME_HOLD_BEGIN hold_s=${RUNTIME_HOLD_SECONDS} build_id=${BUILD_ID}"
+    if [ "${RUNTIME_HOLD_SECONDS}" -gt 0 ] && diag_find_cmd sleep; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            sleep "${RUNTIME_HOLD_SECONDS}" 2>/dev/null || true
+        else
+            sleep "${RUNTIME_HOLD_SECONDS}" || true
+        fi
+    fi
+    diag_emit "CD_RUNTIME_HOLD_END build_id=${BUILD_ID}"
     SHUTDOWN_EMITTED=1
     diag_emit "CD_DIAG_SHUTDOWN build_id=${BUILD_ID} boot_id=${BOOT_ID} elapsed_s=${elapsed} reason=diagnostic_complete"
+    diag_emit "CD_SHUTDOWN_REQUESTED build_id=${BUILD_ID} boot_id=${BOOT_ID} elapsed_s=${elapsed} reason=diagnostic_complete"
     diag_emit "Diagnostic window complete (${DIAG_TIMEOUT}s). Initiating safe halt."
-    diag_safe_halt 0 "diagnostic_complete"
+    diag_async_bounded_shutdown "diagnostic_complete"
 }
 
 if [ "${CYBERDECK_DIAG_SOURCE_ONLY:-0}" != "1" ]; then

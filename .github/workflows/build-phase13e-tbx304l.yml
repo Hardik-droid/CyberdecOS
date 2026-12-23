@@ -7,6 +7,11 @@ name: build-phase13e-tbx304l
 #     (CONFIG_USB_CHIPIDEA_MSM, CONFIG_CONFIGFS_FS, CONFIG_USB_LIBCOMPOSITE,
 #      CONFIG_USB_U_SERIAL, CONFIG_QCOM_PMIC_SEC_WRITE)
 #   - Nonblocking background USB ConfigFS/CDC-ACM worker with CD_STAGE_01..10 markers
+#   - p13e-b03: per-probe isolated workers (clk_summary, devices_deferred, udc, drm, fb, input)
+#     with single-slot PID tracking and blocked-probe state records (wchan/proc_state)
+#   - p13e-b03: optional serial beacon (CYBERDECK_SERIAL_ALIVE) with /run/serial-beacon.state;
+#     USB serial transmission is nonblocking and NOT a mandatory OS functionality gate
+#   - Final markers CD_RUNTIME_300S_PASS -> 20s visible hold -> CD_SHUTDOWN_REQUESTED
 #   - 300s default diagnostic runtime (cyberdeck.diag_timeout=300) and 1..300s heartbeats
 #   - Matching unstripped vmlinux, System.map, and kernel.config debug symbols artifact
 # Triggered strictly by p13e-* tags or manual workflow_dispatch.
@@ -219,7 +224,7 @@ jobs:
           manifest = {
               "schema_version": 1,
               "phase": "13E",
-              "build_id": "p13e-b02",
+              "build_id": "p13e-b03",
               "target": "tablet-tbx304l",
               "arch": "arm64",
               "kernel_repo": "https://github.com/msm89x7-mainline/linux",
@@ -258,9 +263,13 @@ jobs:
               "arm64_header": verify["arm64_header"],
               "memory_layout": verify["memory_layout"],
               "allow_flash": False,
-              "hardware_boot": "NOT_STARTED",
+              "hardware_boot": "PASS_P13E_B02_300S",
+              "hardware_integration_validation": "IN_PROGRESS",
+              "usb_serial_transmission": "optional_diagnostic_not_os_gate",
+              "probe_isolation": "per-probe-single-slot-workers",
+              "runtime_hold_seconds": 20,
               "ram_only_diagnostic": True,
-              "usb_diag_mode": "cdc-acm-write-only-no-shell-nonblocking-worker",
+              "usb_diag_mode": "cdc-acm-write-only-no-shell-nonblocking-worker-optional-serial-beacon",
           }
           pathlib.Path("out-p13e/manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY

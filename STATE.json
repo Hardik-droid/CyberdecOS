@@ -739,6 +739,225 @@
       "updated_at": "2026-12-21T01:52:28Z",
       "report_path": "docs/phase-reports/phase-11.md",
       "blocker_summary": "Offline research docs and unverified hardware manifest approved; live upstream commit/license pins, stock boot.img header metadata, twrp.img provenance, and partition layout remain blocked pending Phase 10 evidence."
+    },
+    "13": {
+      "title": "TB-X304L native Linux execution, Phase 13D clocks/PHY, & Phase 13E runtime/USB resilience",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-23T18:22:19Z",
+      "report_path": "docs/phase-reports/phase-13e-runtime-usb.md",
+      "active_rollback_generation": {
+        "build_id": "p13d-b01",
+        "commit": "922359b2773c",
+        "run_id": "51368373543",
+        "artifact_name": "cyberdeck-tbx304l-p13d-51368373543",
+        "artifact_id": "17677742955",
+        "note": "Preserved as the single verified rolling rollback generation through p13e-b03 and Phase 13 closure evaluation. p13e-b02 passed the user-confirmed 300s physical runtime test and is recorded as a physically validated candidate."
+      },
+      "acceptance_criteria": {
+        "physical_300s_runtime_test": "PASS (p13e-b02, user-confirmed)",
+        "usb_serial_transmission": "OPTIONAL diagnostic capability; NOT a mandatory OS functionality gate. Nonblocking unless failure proves a broader USB defect.",
+        "kernel_dtb_changes": "Do not modify working kernel or DTB configurations without evidence of a concrete defect.",
+        "p13e_b03_priority": "Identify the blocked hardware probe (per-probe isolated workers; single-slot PID tracking).",
+        "additional_serial_only_builds": "NOT_ALLOWED after p13e-b03.",
+        "phase13_closure": "Evaluate after p13e-b03 physical validation. Explicit closure gates: (1) p13e-b03 CI PASS and physical validation PASS, (2) blocked hardware probe identified with evidence, (3) physical native Linux boot PASS (p13e-b02 300s, already PASS), (4) overall hardware integration validation remains IN_PROGRESS, (5) USB serial transmission optional/nonblocking (not a gate), (6) one verified rolling rollback preserved (p13d-b01), (7) allow_flash=false, (8) regression tests pass.",
+        "phase14_readiness": "Evaluate native Debian integration readiness after p13e-b03 physical validation; do not start Phase 14 automatically.",
+        "rolling_rollback": "Preserve one verified rolling rollback (p13d-b01).",
+        "allow_flash": false,
+        "deferred": [
+          "AI integration",
+          "major GUI redesign"
+        ]
+      },
+      "phase13d_execution_status": {
+        "native_kernel_execution": "PASS",
+        "smp_initialization": "PASS",
+        "initramfs_unpack": "PASS",
+        "init_launch_reached": "PASS",
+        "persistent_logging": "PASS",
+        "stable_boot": "FAILED_KERNEL_OOPS",
+        "display": "FAILED_PROBE",
+        "gpu": "FAILED_PROBE",
+        "usb": "UNVERIFIED"
+      },
+      "phase13e_execution_status": {
+        "ci_p13e_b01": "PASS",
+        "ci_p13e_b02": "PASS",
+        "usb_9_item_audit": "PASS",
+        "local_artifact_download_and_sha256": "PASS",
+        "physical_300s_runtime_test": "PASS",
+        "physical_300s_runtime_test_build": "p13e-b02",
+        "physical_native_linux_boot": "PASS",
+        "hardware_boot": "PASS_300S_P13E_B02",
+        "hardware_integration_validation": "IN_PROGRESS",
+        "usb_serial_transmission": "OPTIONAL_DIAGNOSTIC_NOT_OS_GATE",
+        "blocked_hardware_probe_isolation": "IN_PROGRESS_P13E_B03",
+        "ci_p13e_b03": "PENDING"
+      },
+      "phase13_closure_status": "EVALUATE_AFTER_P13E_B03_PHYSICAL_VALIDATION",
+      "phase14_readiness_status": "EVALUATE_AFTER_P13E_B03_PHYSICAL_VALIDATION",
+      "blocker_summary": "p13e-b02 passed the user-confirmed full 300-second physical TB-X304L runtime test; physical native Linux boot recorded PASS; overall hardware integration validation remains IN_PROGRESS (allow_flash=false). p13e-b03 implements per-probe isolated workers, single-slot PID tracking, optional serial beacon and CD_RUNTIME_300S_PASS -> 20s hold -> CD_SHUTDOWN_REQUESTED. USB serial transmission is an optional diagnostic capability, not a mandatory OS functionality gate. No additional serial-only build cycles after p13e-b03. Phase 13 stays BLOCKED until p13e-b03 physical validation and the Phase 13 closure / Phase 14 readiness evaluation. Active rolling rollback remains p13d-b01 (922359b2773c, run 51368373543, artifact 17677742955). AI integration and major GUI redesign remain deferred. No permanent flashing.",
+      "tests": [
+        {
+          "name": "ci-phase13b-lk2nd-p13b-b04",
+          "command": "GitHub Actions build-lk2nd-tbx304l (tag lk2nd-p13b-b04, run 51344397038, job 158623625705)",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 4495362, msm8916-mainline/lk2nd @ de1b35f4bf19)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T13:31:59Z",
+          "log_path": "docs/phase-reports/phase-13b-lk2nd.md",
+          "result": "PASS"
+        },
+        {
+          "name": "local-lk2nd-dtb-verify-9-tests",
+          "command": "python3 -m unittest tests/vm/test_lk2nd_dtb_verify.py -v",
+          "environment": "Windows 11 Home, Python 3.13.7",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T13:30:15Z",
+          "log_path": "docs/phase-reports/phase-13b-lk2nd.md",
+          "result": "PASS"
+        },
+        {
+          "name": "ci-phase13c-p13c-b01-kconfig-audit",
+          "command": "GitHub Actions build-phase13c-tbx304l (tag p13c-b01, run 51348574697): only missing symbol MISSING_BUILTIN:CONFIG_FB_SIMPLE",
+          "environment": "GitHub Actions ubuntu-24.04 (msm89x7-mainline/linux @ ff52314fba7f)",
+          "exit_code": 1,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T14:10:36Z",
+          "log_path": "docs/phase-reports/phase-13c-boot-compatibility.md",
+          "result": "FAIL"
+        },
+        {
+          "name": "local-phase13c-p13c-b02-precommit-verify",
+          "command": "py_compile + 45/45 unittest (tbx304l_dtb_verify, lk2nd_dtb_verify, android_bootimg, tablet_diag_init) + PyYAML + bash -n (6/6) + runtime Kconfig gate tests",
+          "environment": "Windows 11 Home, Python 3.13.7, Git Bash",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T14:12:53Z",
+          "log_path": "docs/phase-reports/phase-13c-boot-compatibility.md",
+          "result": "PASS"
+        },
+        {
+          "name": "ci-phase13c-p13c-b02",
+          "command": "GitHub Actions build-phase13c-tbx304l (tag p13c-b02, run 51352977229, job 158653146300)",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 5fa53db8ab1fb054e0d6eabc38eb28abf986ab50, msm89x7-mainline/linux @ ff52314fba7f37c54a1d859572ead3784be6e241)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T14:22:18Z",
+          "log_path": "docs/phase-reports/phase-13c-boot-compatibility.md",
+          "result": "PASS"
+        },
+        {
+          "name": "local-p13c-b02-artifact-download-and-verify",
+          "command": "gh run download 51352977229 (blocked: gh auth status exit 1, not logged into any GitHub hosts)",
+          "environment": "Windows 11 Home",
+          "exit_code": 1,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T14:24:19Z",
+          "log_path": "docs/phase-reports/phase-13c-boot-compatibility.md",
+          "result": "BLOCKED"
+        },
+        {
+          "name": "local-phase13d-p13d-b01-54-tests",
+          "command": "py_compile + 54/54 unittest (kconfig_audit, tbx304l_dtb_verify, lk2nd_dtb_verify, android_bootimg, tablet_diag_init) + PyYAML + bash -n",
+          "environment": "Windows 11 Home, Python 3.13.7, Git Bash",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T15:24:50Z",
+          "log_path": "docs/phase-reports/phase-13d-hardware-audit.md",
+          "result": "PASS"
+        },
+        {
+          "name": "ci-phase13d-p13d-b01",
+          "command": "GitHub Actions build-phase13d-tbx304l (tag p13d-b01, run 51368373543, job 158706463608)",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 922359b2773cd204abbb3937c4fb2ef7ce2691bb, msm89x7-mainline/linux @ ff52314fba7f37c54a1d859572ead3784be6e241)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T15:34:27Z",
+          "log_path": "docs/phase-reports/phase-13d-hardware-audit.md",
+          "result": "PASS"
+        },
+        {
+          "name": "local-phase13e-p13e-b01-61-tests",
+          "command": "py_compile + 61/61 unittest (42 VM/DTB/Kconfig/bootimg + 19 tablet_diag_init) + kconfig_audit on p13d-b01 kernel.config + PyYAML + bash -n",
+          "environment": "Windows 11 Home, Python 3.13.7, Git Bash",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T16:02:28Z",
+          "log_path": "docs/phase-reports/phase-13e-runtime-usb.md",
+          "result": "PASS"
+        },
+        {
+          "name": "ci-phase13e-p13e-b01",
+          "command": "GitHub Actions build-phase13e-tbx304l (tag p13e-b01, run 51376379050, job 158734355081)",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 8911458217568fda248be2c61b2a5b398ec81f55, msm89x7-mainline/linux @ ff52314fba7f37c54a1d859572ead3784be6e241)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T16:14:16Z",
+          "log_path": "docs/phase-reports/phase-13e-runtime-usb.md",
+          "result": "PASS"
+        },
+        {
+          "name": "local-phase13e-p13e-b02-precommit-verify",
+          "command": "py_compile + 22/22 tablet_diag_init unittest (incl. heartbeat-before-probes, BUSY_OR_DSTATE, async UDC teardown) + bash -n + PyYAML + CRLF=0",
+          "environment": "Windows 11 Home, Python 3.13.7, Git Bash",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T16:18:35Z",
+          "log_path": "docs/phase-reports/phase-13e-runtime-usb.md",
+          "result": "PASS"
+        },
+        {
+          "name": "ci-phase13e-p13e-b02",
+          "command": "GitHub Actions build-phase13e-tbx304l (tag p13e-b02, run 51379849001, job 158746437593)",
+          "environment": "GitHub Actions ubuntu-24.04 (commit 28649173e8f0f3c02ba074341cc10af5a8e56c94, msm89x7-mainline/linux @ ff52314fba7f37c54a1d859572ead3784be6e241)",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T16:29:55Z",
+          "log_path": "docs/phase-reports/phase-13e-runtime-usb.md",
+          "result": "PASS"
+        },
+        {
+          "name": "local-p13e-b02-artifact-download-and-verify",
+          "command": "gh run download 51379849001 (blocked: gh auth status exit 1, not logged into any GitHub hosts)",
+          "environment": "Windows 11 Home",
+          "exit_code": 1,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T16:33:51Z",
+          "log_path": "docs/phase-reports/phase-13e-runtime-usb.md",
+          "result": "BLOCKED"
+        },
+        {
+          "name": "local-p13e-b02-artifact-sha256-verify",
+          "command": "sha256sum of artifacts/p13e-b02 files against SHA256SUMS",
+          "environment": "Windows 11 Home, Git Bash",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T17:40:32Z",
+          "log_path": "artifacts/p13e-b02/SHA256SUMS",
+          "result": "PASS"
+        },
+        {
+          "name": "physical-tbx304l-300s-runtime-p13e-b02",
+          "command": "Physical TB-X304L RAM-only boot of cyberdeck-diag-tbx304l-p13e.img (p13e-b02), full 300-second runtime test (user-confirmed pass; no raw serial log attached)",
+          "environment": "Lenovo TB-X304L hardware, RAM-only boot, allow_flash=false",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T17:40:32Z",
+          "log_path": null,
+          "result": "PASS"
+        },
+        {
+          "name": "local-phase13e-p13e-b03-regression-verify",
+          "command": "bash -n distro/init/tablet-diag-init.sh + python -m py_compile + 27/27 hardware init unittest + 42/42 vm unittest (kconfig_audit, tbx304l_dtb_verify, lk2nd_dtb_verify, android_bootimg) + PyYAML + validate_configs.py + CRLF=0",
+          "environment": "Windows 11 Home, Python 3.13.7, Git Bash",
+          "exit_code": 0,
+          "expected_exit_code": 0,
+          "timestamp": "2026-12-23T18:22:19Z",
+          "log_path": "docs/phase-reports/phase-13e-runtime-usb.md",
+          "result": "PASS"
+        }
+      ]
     }
   },
   "targets": {
@@ -748,13 +967,20 @@
       "gui": "PASS"
     },
     "tablet-tbx304l": {
-      "build": "NOT_STARTED",
-      "boot": "NOT_STARTED",
+      "build": "PASS",
+      "boot": "PASS",
       "gui": "NOT_STARTED"
     }
   },
   "blockers": [
-    "Physical Lenovo TB-X304L is not connected/authorized for Phase 10 read-only discovery, blocking Phase 11 hardware-specific verification; arm64 source lock remains UNRESOLVED."
+    "Phase 13E p13e-b03 in progress: prioritize identifying the blocked hardware probe; USB serial transmission is an optional diagnostic capability, not a mandatory OS functionality gate; no additional serial-only build cycles after p13e-b03. Phase 13 closure and Phase 14 native Debian integration readiness are evaluated after p13e-b03 physical validation.",
+    "Active rolling rollback generation p13d-b01 (commit 922359b2773c, run 51368373543, artifact cyberdeck-tbx304l-p13d-51368373543, id 17677742955, 28,287,847 B) preserved as the single verified rolling rollback; p13e-b02 (300s physical runtime PASS, user-confirmed) is a physically validated candidate.",
+    "Attempt 04 console-ramoops was overwritten by Android 3.18 charger-mode (dmesg-ramoops-0.enc.z is stale p13c-b02); use RAM-only fastboot->TWRP recovery procedure without intermediate Android charger-mode boots for next test.",
+    "b04 tablet diagnostic artifact (cyberdeck-tablet-tbx304l-diag-51331604873, 27,342,928 B) pending local download and SHA-256 verification before any approved Phase 13 RAM-only boot.",
+    "Phase 13B lk2nd-msm8952 artifact (cyberdeck-lk2nd-msm8952-tbx304l-51344397038, id 17667102054, 151,142 B) pending local download and SHA-256 verification.",
+    "Stock Lenovo aboot address-override & 2 MiB alignment behavior on hardware remains unverified until an explicitly approved RAM-only fastboot boot test (lk2nd-msm8952 guarantees 0x80000000).",
+    "ARM64 graphical desktop verification in QEMU (Cage + Slint at 1280x800) not completed (no local qemu-system-aarch64; CI virtual-arm64 job runs headless IPC smoke only).",
+    "No verified local read-only backup of tablet boot (mmcblk0p21) / recovery (mmcblk0p22) exists yet; local twrp.img remains unverified."
   ],
-  "last_verified_commit": "e2461d3d1cf0"
+  "last_verified_commit": "28649173e8f0"
 }

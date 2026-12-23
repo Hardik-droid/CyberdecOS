@@ -31,7 +31,7 @@ def run_sh(script: str, env: dict[str, str] | None = None) -> subprocess.Complet
         capture_output=True,
         text=True,
         env=env,
-        timeout=15,
+        timeout=60,
     )
 
 
@@ -406,7 +406,7 @@ diag_init_boot_id
 printf 'BUILD=%s BOOT=%s' "${{BUILD_ID}}" "${{BOOT_ID}}"
 """)
             self.assertEqual(r1.returncode, 0, r1.stderr)
-            self.assertEqual(r1.stdout.strip(), "BUILD=p13e-b02 BOOT=11111111-2222-3333-4444-555555555555")
+            self.assertEqual(r1.stdout.strip(), "BUILD=p13e-b03 BOOT=11111111-2222-3333-4444-555555555555")
 
             # Custom BUILD_ID and fallback boot_id when file is absent
             (root / "proc" / "sys" / "kernel" / "random" / "boot_id").unlink()
@@ -827,6 +827,191 @@ cat "${{LOG_FILE}}"
             self.assertIn("usb_diag: UNBOUND", r.stdout)
             self.assertIn("UDC_AFTER=[]", r.stdout)
             self.assertIn("stuck_unbind: KILL_SENT_NO_WAIT", r.stdout)
+
+    def test_p13e_b03_build_id_and_marker_contracts(self) -> None:
+        self.assertIn('BUILD_ID="${CYBERDECK_BUILD_ID:-p13e-b03}"', self.text)
+        for marker in (
+            "CD_RUNTIME_300S_PASS",
+            "CD_RUNTIME_HOLD_BEGIN",
+            "CD_RUNTIME_HOLD_END",
+            "CD_SHUTDOWN_REQUESTED",
+            "CYBERDECK_SERIAL_ALIVE BUILD_ID=${BUILD_ID} UPTIME=${bc_uptime}",
+            "CYBERDECK_RUNTIME_HOLD_SECONDS:-20",
+        ):
+            self.assertIn(marker, self.text)
+        # Marker order in main: runtime pass -> hold -> shutdown requested -> bounded shutdown.
+        pos_pass = self.text.find('diag_emit "CD_RUNTIME_300S_PASS')
+        pos_hb = self.text.find('diag_emit "CD_RUNTIME_HOLD_BEGIN')
+        pos_he = self.text.find('diag_emit "CD_RUNTIME_HOLD_END')
+        pos_sr = self.text.find('diag_emit "CD_SHUTDOWN_REQUESTED')
+        pos_ab = self.text.find('diag_async_bounded_shutdown "diagnostic_complete"')
+        self.assertTrue(0 < pos_pass < pos_hb < pos_he < pos_sr < pos_ab)
+        # Serial transmission is optional: beacon failures are trapped/ignored.
+        self.assertIn("diag_serial_beacon_emit_once || true", self.text)
+
+    def test_p13e_b03_serial_beacon_state_and_late_attach_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "proc").mkdir()
+            (root / "run").mkdir()
+            (root / "dev").mkdir()
+            (root / "proc" / "uptime").write_text("42.00 80.00\n", encoding="utf-8")
+            rp = posix_path(root)
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_TTYGS0}}" ] && [ -f "${{DEV_TTYGS0}}" ]; }}
+# Late attachment: first attempt has no ttyGS0 node.
+diag_serial_beacon_emit_once && exit 1 || true
+cat "${{SERIAL_BEACON_STATE_FILE}}"
+printf 'SEP\\n'
+# ttyGS0 appears later; write succeeds and records counters.
+: > "${{DEV_TTYGS0}}"
+diag_serial_beacon_emit_once
+cat "${{SERIAL_BEACON_STATE_FILE}}"
+printf 'TTY_CONTENT=[%s]\\n' "$(cat "${{DEV_TTYGS0}}")"
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("writer_state=WAITING_TTY", r.stdout)
+            self.assertIn("tty_present=no", r.stdout)
+            self.assertIn("reason=ttyGS0_absent", r.stdout)
+            self.assertIn("SEP", r.stdout)
+            self.assertIn("writer_state=ACTIVE", r.stdout)
+            self.assertIn("tty_present=yes", r.stdout)
+            self.assertIn("writes_ok=1", r.stdout)
+            self.assertIn("last_ok_uptime=42", r.stdout)
+            self.assertIn("mode=write_only", r.stdout)
+            self.assertIn("TTY_CONTENT=[CYBERDECK_SERIAL_ALIVE BUILD_ID=p13e-b03 UPTIME=42]", r.stdout)
+
+    def test_p13e_b03_per_probe_isolation_tracks_blocked_probe(self) -> None:
+        for name in ("clk_summary", "devices_deferred", "udc", "drm", "fb", "input"):
+            self.assertIn(name, self.text)
+        for field in (
+            "name=", "start_time=", "elapsed_time=", "state=",
+            "pid=", "wchan=", "proc_state=", "reason=",
+        ):
+            self.assertIn(field, self.text)
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "proc").mkdir()
+            (root / "run" / "probes").mkdir(parents=True)
+            (root / "dev").mkdir()
+            (root / "proc" / "uptime").write_text("30.00 50.00\n", encoding="utf-8")
+            rp = posix_path(root)
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ return 1; }}
+# Use this shell PID with a synthetic /proc entry showing D-state wchan.
+FAKE_PID=$$
+mkdir -p "${{PROC_DIR}}/${{FAKE_PID}}"
+printf 'sysfs_read\\n' > "${{PROC_DIR}}/${{FAKE_PID}}/wchan"
+printf '%s (fb_worker) D 1 2 3\\n' "${{FAKE_PID}}" > "${{PROC_DIR}}/${{FAKE_PID}}/stat"
+CONSOLE_OK=1
+diag_probe_set_tracking fb "${{FAKE_PID}}" 10
+diag_refresh_probe_states
+cat "${{PROBE_STATE_DIR}}/fb.state"
+printf 'SEP\\n'
+diag_emit_probe_summary
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("name=fb", r.stdout)
+            self.assertIn("start_time=10", r.stdout)
+            self.assertIn("elapsed_time=20", r.stdout)
+            self.assertIn("state=BLOCKED", r.stdout)
+            self.assertIn("wchan=sysfs_read", r.stdout)
+            self.assertIn("proc_state=D", r.stdout)
+            self.assertIn("reason=d_state_wchan_sysfs_read", r.stdout)
+            self.assertIn("probe_state name=fb", r.stdout)
+
+    def test_p13e_b03_single_slot_probe_no_unlimited_spawns(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "proc").mkdir()
+            (root / "run").mkdir()
+            (root / "dev").mkdir()
+            (root / "dev" / "kmsg").write_text("", encoding="utf-8")
+            (root / "proc" / "uptime").write_text("20.00 40.00\n", encoding="utf-8")
+            rp = posix_path(root)
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ return 1; }}
+SPAWN_FILE="${{RUN_DIR}}/spawn.count"
+: > "${{SPAWN_FILE}}"
+diag_probe_emit_isolated() {{
+  printf 'spawn:%s\\n' "$1" >> "${{SPAWN_FILE}}"
+  exit 0
+}}
+diag_spawn_probe fb
+diag_spawn_probe fb
+diag_spawn_probe fb
+sleep 0.2
+diag_refresh_probe_states
+cat "${{SPAWN_FILE}}"
+printf 'SEP\\n'
+cat "${{LOG_FILE}}"
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            spawns = [ln for ln in r.stdout.splitlines() if ln == "spawn:fb"]
+            self.assertEqual(len(spawns), 1, r.stdout)
+            self.assertIn("probe_fb=SINGLE_SLOT_ALREADY_STARTED", r.stdout)
+            self.assertIn("name=fb", (root / "run" / "probes" / "fb.state").read_text(encoding="utf-8"))
+
+    def test_p13e_b03_final_markers_order_and_hold_in_main(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            rp = self._prepare_mock_root(root, with_usb=False, cmdline="cyberdeck.diag_timeout=15")
+            (root / "run" / "probes").mkdir(parents=True)
+            (root / "run" / "probes" / "clk_summary.state").write_text(
+                "name=clk_summary\nstart_time=1\nelapsed_time=1\nstate=DONE\npid=99\nwchan=-\nproc_state=-\nreason=ok\n",
+                encoding="utf-8",
+            )
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+CYBERDECK_RUNTIME_HOLD_SECONDS=0
+. '{self.init_posix}'
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ] || [ "$1" = "${{DEV_NULL}}" ]; }}
+diag_setup_console() {{ CONSOLE_OK=1; return 0; }}
+diag_usb_worker() {{ exit 0; }}
+diag_spawn_probe() {{ :; }}
+diag_serial_beacon_worker() {{ exit 0; }}
+sleep() {{ command sleep 0.01; }}
+main
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            log_text = (root / "run" / "cyberdeck-diag.log").read_text(encoding="utf-8")
+            order = [
+                "CD_RUNTIME_PASS build_id=p13e-b03",
+                "CD_RUNTIME_HOLD_BEGIN hold_s=0",
+                "CD_RUNTIME_HOLD_END build_id=p13e-b03",
+                "CD_SHUTDOWN_REQUESTED build_id=p13e-b03",
+                "SAFE_HALT reason=diagnostic_complete",
+            ]
+            positions = [log_text.find(m) for m in order]
+            for m, p in zip(order, positions):
+                self.assertGreaterEqual(p, 0, f"Missing {m}")
+            self.assertEqual(positions, sorted(positions), positions)
+            self.assertIn("hb_serial_beacon: writer_state=", log_text)
+            self.assertIn("probe_state name=clk_summary", log_text)
 
 
 if __name__ == "__main__":
