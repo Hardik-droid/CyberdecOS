@@ -219,7 +219,7 @@ jobs:
           manifest = {
               "schema_version": 1,
               "phase": "13E",
-              "build_id": "p13e-b01",
+              "build_id": "p13e-b02",
               "target": "tablet-tbx304l",
               "arch": "arm64",
               "kernel_repo": "https://github.com/msm89x7-mainline/linux",

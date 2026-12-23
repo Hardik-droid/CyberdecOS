@@ -36,9 +36,11 @@ DEV_TTYGS0="${DEV_DIR}/ttyGS0"
 USB_GADGET_DIR="${CONFIGFS_DIR}/usb_gadget/cyberdeck_diag"
 USB_STATE_FILE="${RUN_DIR}/usb-diag.state"
 USB_STOP_FILE="${RUN_DIR}/usb-diag.stop"
+HW_PROBES_LOG="${RUN_DIR}/hw-probes.log"
+HW_SNAPSHOT_FILE="${RUN_DIR}/hw-snapshot.state"
 HEARTBEAT_MARKS="1 5 10 15 30 60 120 180 240 300"
 
-BUILD_ID="${CYBERDECK_BUILD_ID:-p13e-b01}"
+BUILD_ID="${CYBERDECK_BUILD_ID:-p13e-b02}"
 BOOT_ID="UNINITIALIZED"
 CONSOLE_OK=0
 RUN_OK=0
@@ -53,6 +55,8 @@ HB_COUNT=0
 USB_UDC_NAME=""
 USB_GADGET_ACTIVE=0
 USB_WORKER_PID=""
+HW_PROBES_PID=""
+HW_SNAPSHOT_PID=""
 USB_STATE="WAIT"
 USB_REASON="not_started"
 USB_STAGES_LIST=""
@@ -307,7 +311,207 @@ diag_usb_record_stage() {
     fi
 }
 
-diag_log_heartbeat_snapshot() {
+diag_collect_hw_snapshot_to_file() {
+    # Runs potentially blocking sysfs/debugfs/input reads and writes atomically to HW_SNAPSHOT_FILE.
+    [ "${RUN_OK}" -eq 1 ] || return 0
+    tmp_snap="${HW_SNAPSHOT_FILE}.tmp.$$"
+    if [ "${DEV_OK}" -eq 1 ]; then
+        : > "${tmp_snap}" 2>/dev/null || return 0
+    else
+        : > "${tmp_snap}" || return 0
+    fi
+
+    # Clock provider summary (debugfs if mounted/readable)
+    if [ -r "${SYS_DIR}/kernel/debug/clk/clk_summary" ] && diag_find_cmd wc; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            clk_cnt="$(wc -l < "${SYS_DIR}/kernel/debug/clk/clk_summary" 2>/dev/null || printf 'ERR')"
+        else
+            clk_cnt="$(wc -l < "${SYS_DIR}/kernel/debug/clk/clk_summary" || printf 'ERR')"
+        fi
+        printf 'line=hb_clk_summary_lines: %s\n' "${clk_cnt}" >> "${tmp_snap}"
+    else
+        printf 'line=hb_clk_summary_lines: UNAVAILABLE\n' >> "${tmp_snap}"
+    fi
+
+    # Deferred devices list (debugfs if readable)
+    if [ -r "${SYS_DIR}/kernel/debug/devices_deferred" ]; then
+        def_count=0
+        _cr="$(printf '\r')"
+        while IFS= read -r def_line || [ -n "${def_line}" ]; do
+            def_line="${def_line%"${_cr}"}"
+            [ -n "${def_line}" ] || continue
+            def_count=$((def_count + 1))
+            if [ "${def_count}" -le 12 ]; then
+                printf 'line=hb_deferred: %s\n' "${def_line}" >> "${tmp_snap}"
+            fi
+        done < "${SYS_DIR}/kernel/debug/devices_deferred"
+        printf 'line=hb_deferred_count: %s\n' "${def_count}" >> "${tmp_snap}"
+    else
+        printf 'line=hb_deferred_count: UNAVAILABLE\n' >> "${tmp_snap}"
+    fi
+
+    # USB UDC enumeration
+    hb_udc_found=0
+    for hb_udc in "${SYS_DIR}"/class/udc/*; do
+        [ -d "${hb_udc}" ] || continue
+        hb_udc_found=1
+        hb_ust="$(diag_read_sanitized_single_line "${hb_udc}/state")"
+        printf 'line=hb_usb_udc: %s state=%s\n' "${hb_udc##*/}" "${hb_ust}" >> "${tmp_snap}"
+    done
+    [ "${hb_udc_found}" -eq 1 ] || printf 'line=hb_usb_udc: NONE\n' >> "${tmp_snap}"
+
+    # DRM connectors & framebuffers
+    hb_drm_found=0
+    for hb_drm in "${SYS_DIR}"/class/drm/card*; do
+        [ -d "${hb_drm}" ] || continue
+        hb_drm_found=1
+        hb_dst="$(diag_read_sanitized_single_line "${hb_drm}/status")"
+        printf 'line=hb_drm: %s status=%s\n' "${hb_drm##*/}" "${hb_dst}" >> "${tmp_snap}"
+    done
+    [ "${hb_drm_found}" -eq 1 ] || printf 'line=hb_drm: NONE\n' >> "${tmp_snap}"
+
+    hb_fb_found=0
+    for hb_fb in "${SYS_DIR}"/class/graphics/fb*; do
+        [ -d "${hb_fb}" ] || continue
+        hb_fb_found=1
+        hb_fsz="$(diag_read_sanitized_single_line "${hb_fb}/virtual_size")"
+        printf 'line=hb_fb: %s virtual_size=%s\n' "${hb_fb##*/}" "${hb_fsz}" >> "${tmp_snap}"
+    done
+    [ "${hb_fb_found}" -eq 1 ] || printf 'line=hb_fb: NONE\n' >> "${tmp_snap}"
+
+    # Input device count & touchscreen discovery
+    if [ -r "${PROC_DIR}/bus/input/devices" ]; then
+        hb_in=0
+        hb_touch=""
+        _cr="$(printf '\r')"
+        while IFS= read -r hb_in_line || [ -n "${hb_in_line}" ]; do
+            hb_in_line="${hb_in_line%"${_cr}"}"
+            case "${hb_in_line}" in
+                N:\ Name=*)
+                    hb_in=$((hb_in + 1))
+                    case "${hb_in_line}" in
+                        *goodix*|*Goodix*|*touch*|*Touch*|*-ts*|*_ts*)
+                            ts_val="${hb_in_line#N: Name=}"
+                            if [ -z "${hb_touch}" ]; then
+                                hb_touch="${ts_val}"
+                            else
+                                hb_touch="${hb_touch},${ts_val}"
+                            fi
+                            ;;
+                    esac
+                    ;;
+            esac
+        done < "${PROC_DIR}/bus/input/devices"
+        printf 'line=hb_touchscreen: %s\n' "${hb_touch:-NONE}" >> "${tmp_snap}"
+        printf 'line=hb_input_count: %s\n' "${hb_in}" >> "${tmp_snap}"
+    else
+        printf 'line=hb_touchscreen: UNAVAILABLE\n' >> "${tmp_snap}"
+        printf 'line=hb_input_count: UNAVAILABLE\n' >> "${tmp_snap}"
+    fi
+
+    if diag_find_cmd mv; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            mv -f "${tmp_snap}" "${HW_SNAPSHOT_FILE}" 2>/dev/null || true
+        else
+            mv -f "${tmp_snap}" "${HW_SNAPSHOT_FILE}" || true
+        fi
+    elif diag_find_cmd rm; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            rm -f "${tmp_snap}" 2>/dev/null || true
+        else
+            rm -f "${tmp_snap}" || true
+        fi
+    fi
+}
+
+diag_emit_hw_snapshot_from_file() {
+    [ -r "${HW_SNAPSHOT_FILE}" ] || return 0
+    _cr="$(printf '\r')"
+    while IFS='=' read -r sn_k sn_v || [ -n "${sn_k}" ]; do
+        sn_k="${sn_k%"${_cr}"}"
+        sn_v="${sn_v%"${_cr}"}"
+        if [ "${sn_k}" = "line" ] && [ -n "${sn_v}" ]; then
+            diag_emit "${sn_v}"
+        fi
+    done < "${HW_SNAPSHOT_FILE}"
+}
+
+diag_spawn_hw_snapshot_worker() {
+    if [ -n "${HW_SNAPSHOT_PID}" ]; then
+        snap_alive=0
+        if [ "${DEV_OK}" -eq 1 ]; then
+            kill -0 "${HW_SNAPSHOT_PID}" 2>/dev/null && snap_alive=1
+        else
+            kill -0 "${HW_SNAPSHOT_PID}" && snap_alive=1
+        fi
+        if [ "${snap_alive}" -eq 1 ]; then
+            diag_emit "hw_snapshot=BUSY_OR_DSTATE pid=${HW_SNAPSHOT_PID}"
+            return 0
+        fi
+        HW_SNAPSHOT_PID=""
+    fi
+    if [ "${DEV_OK}" -eq 1 ]; then
+        ( diag_collect_hw_snapshot_to_file ) </dev/null &
+    else
+        ( diag_collect_hw_snapshot_to_file ) &
+    fi
+    HW_SNAPSHOT_PID=$!
+}
+
+diag_hw_probes_worker() {
+    # Isolated background worker for one-shot hardware discovery probes.
+    # A D-state hang in sysfs/debugfs/dmesg/display/input/power/thermal never blocks PID 1.
+    [ "${RUN_OK}" -eq 1 ] || exit 0
+    tmp_probes="${HW_PROBES_LOG}.tmp.$$"
+    if [ "${DEV_OK}" -eq 1 ]; then
+        : > "${tmp_probes}" 2>/dev/null || exit 0
+    else
+        : > "${tmp_probes}" || exit 0
+    fi
+    orig_log="${LOG_FILE}"
+    orig_console="${CONSOLE_OK}"
+    LOG_FILE="${tmp_probes}"
+    CONSOLE_OK=0
+
+    if [ "${DEV_OK}" -eq 1 ]; then
+        diag_emit "kernel_release: $(uname -r 2>/dev/null || printf 'UNAVAILABLE')"
+        diag_emit "kernel_arch: $(uname -m 2>/dev/null || printf 'UNAVAILABLE')"
+    else
+        diag_emit "kernel_release: $(uname -r || printf 'UNAVAILABLE')"
+        diag_emit "kernel_arch: $(uname -m || printf 'UNAVAILABLE')"
+    fi
+    diag_emit "kernel_version: $(diag_read_sanitized_single_line "${PROC_DIR}/version")"
+    diag_emit "dt_model: $(diag_read_sanitized_single_line "${PROC_DIR}/device-tree/model")"
+    diag_emit "dt_compatible: $(diag_read_sanitized_single_line "${PROC_DIR}/device-tree/compatible")"
+
+    diag_log_cmdline_redacted
+    diag_log_meminfo
+    diag_log_cpuinfo_safe
+    diag_log_consoles
+    diag_log_display_and_input
+    diag_log_usb_power_thermal
+    diag_log_block_devices_readonly
+    diag_log_mounts
+    diag_log_dmesg_tail
+
+    diag_emit "CYBERDECK_DIAG_COMPLETE"
+    diag_emit "No block devices were mounted or modified."
+
+    LOG_FILE="${orig_log}"
+    CONSOLE_OK="${orig_console}"
+    if diag_find_cmd mv; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            mv -f "${tmp_probes}" "${HW_PROBES_LOG}" 2>/dev/null || true
+        else
+            mv -f "${tmp_probes}" "${HW_PROBES_LOG}" || true
+        fi
+    fi
+    diag_emit "hw_probes: READY file=${HW_PROBES_LOG}"
+    exit 0
+}
+
+# Pure /proc + tmpfs heartbeat emitter (ZERO sysfs/debugfs/dmesg/USB blocking reads).
+diag_log_heartbeat_pure_proc() {
     hb_sec="$1"
     if [ $# -ge 2 ]; then
         hb_cnt="$2"
@@ -354,89 +558,24 @@ diag_log_heartbeat_snapshot() {
         diag_emit "hb_cpu_count: UNAVAILABLE"
     fi
 
-    # Clock provider summary (debugfs if mounted/readable)
-    if [ -r "${SYS_DIR}/kernel/debug/clk/clk_summary" ] && diag_find_cmd wc; then
-        clk_cnt="$(wc -l < "${SYS_DIR}/kernel/debug/clk/clk_summary" 2>/dev/null || printf 'ERR')"
-        diag_emit "hb_clk_summary_lines: ${clk_cnt}"
-    else
-        diag_emit "hb_clk_summary_lines: UNAVAILABLE"
-    fi
-
-    # Deferred devices list (debugfs if readable)
-    if [ -r "${SYS_DIR}/kernel/debug/devices_deferred" ]; then
-        def_count=0
-        while IFS= read -r def_line || [ -n "${def_line}" ]; do
-            [ -n "${def_line}" ] || continue
-            def_count=$((def_count + 1))
-            if [ "${def_count}" -le 12 ]; then
-                diag_emit "hb_deferred: ${def_line}"
-            fi
-        done < "${SYS_DIR}/kernel/debug/devices_deferred"
-        diag_emit "hb_deferred_count: ${def_count}"
-    else
-        diag_emit "hb_deferred_count: UNAVAILABLE"
-    fi
-
-    # Background USB worker state (never blocks on USB)
+    # Background USB worker state (tmpfs only; never blocks on USB)
     diag_read_usb_state_file
     diag_emit "hb_usb_diag: state=${ST_USB_STATE} udc=${ST_USB_UDC} gadget_state=${ST_USB_GADGET_STATE} reason=${ST_USB_REASON} stages=${ST_USB_STAGES} attempts=${ST_USB_ATTEMPTS}"
 
-    # USB UDC enumeration
-    hb_udc_found=0
-    for hb_udc in "${SYS_DIR}"/class/udc/*; do
-        [ -d "${hb_udc}" ] || continue
-        hb_udc_found=1
-        hb_ust="$(diag_read_sanitized_single_line "${hb_udc}/state")"
-        diag_emit "hb_usb_udc: ${hb_udc##*/} state=${hb_ust}"
-    done
-    [ "${hb_udc_found}" -eq 1 ] || diag_emit "hb_usb_udc: NONE"
+    # Latest background hardware snapshot (tmpfs only; never blocks on sysfs/debugfs)
+    diag_emit_hw_snapshot_from_file
+}
 
-    # DRM connectors & framebuffers
-    hb_drm_found=0
-    for hb_drm in "${SYS_DIR}"/class/drm/card*; do
-        [ -d "${hb_drm}" ] || continue
-        hb_drm_found=1
-        hb_dst="$(diag_read_sanitized_single_line "${hb_drm}/status")"
-        diag_emit "hb_drm: ${hb_drm##*/} status=${hb_dst}"
-    done
-    [ "${hb_drm_found}" -eq 1 ] || diag_emit "hb_drm: NONE"
-
-    hb_fb_found=0
-    for hb_fb in "${SYS_DIR}"/class/graphics/fb*; do
-        [ -d "${hb_fb}" ] || continue
-        hb_fb_found=1
-        hb_fsz="$(diag_read_sanitized_single_line "${hb_fb}/virtual_size")"
-        diag_emit "hb_fb: ${hb_fb##*/} virtual_size=${hb_fsz}"
-    done
-    [ "${hb_fb_found}" -eq 1 ] || diag_emit "hb_fb: NONE"
-
-    # Input device count & touchscreen discovery
-    if [ -r "${PROC_DIR}/bus/input/devices" ]; then
-        hb_in=0
-        hb_touch=""
-        while IFS= read -r hb_in_line || [ -n "${hb_in_line}" ]; do
-            case "${hb_in_line}" in
-                N:\ Name=*)
-                    hb_in=$((hb_in + 1))
-                    case "${hb_in_line}" in
-                        *goodix*|*Goodix*|*touch*|*Touch*|*-ts*|*_ts*)
-                            ts_val="${hb_in_line#N: Name=}"
-                            if [ -z "${hb_touch}" ]; then
-                                hb_touch="${ts_val}"
-                            else
-                                hb_touch="${hb_touch},${ts_val}"
-                            fi
-                            ;;
-                    esac
-                    ;;
-            esac
-        done < "${PROC_DIR}/bus/input/devices"
-        diag_emit "hb_touchscreen: ${hb_touch:-NONE}"
-        diag_emit "hb_input_count: ${hb_in}"
+diag_log_heartbeat_snapshot() {
+    hb_sec="$1"
+    if [ $# -ge 2 ]; then
+        hb_cnt="$2"
     else
-        diag_emit "hb_touchscreen: UNAVAILABLE"
-        diag_emit "hb_input_count: UNAVAILABLE"
+        HB_COUNT=$((HB_COUNT + 1))
+        hb_cnt="${HB_COUNT}"
     fi
+    diag_collect_hw_snapshot_to_file
+    diag_log_heartbeat_pure_proc "${hb_sec}" "${hb_cnt}"
 }
 
 diag_read_sanitized_single_line() {
@@ -583,6 +722,91 @@ diag_check_required_applets() {
     fi
 }
 
+diag_stop_bg_pid_nowait() {
+    bg_label="$1"
+    bg_pid="$2"
+    bg_max_tries="${3:-2}"
+    [ -n "${bg_pid}" ] || return 0
+    if [ "${DEV_OK}" -eq 1 ]; then
+        kill -TERM "${bg_pid}" 2>/dev/null || true
+    else
+        kill -TERM "${bg_pid}" || true
+    fi
+    bg_tries=0
+    while [ "${bg_tries}" -lt "${bg_max_tries}" ]; do
+        if [ "${DEV_OK}" -eq 1 ]; then
+            kill -0 "${bg_pid}" 2>/dev/null || break
+        else
+            kill -0 "${bg_pid}" || break
+        fi
+        if diag_find_cmd sleep; then
+            if [ "${DEV_OK}" -eq 1 ]; then
+                sleep 1 2>/dev/null || break
+            else
+                sleep 1 || break
+            fi
+        else
+            break
+        fi
+        bg_tries=$((bg_tries + 1))
+    done
+    if [ "${DEV_OK}" -eq 1 ]; then
+        if kill -0 "${bg_pid}" 2>/dev/null; then
+            kill -KILL "${bg_pid}" 2>/dev/null || true
+            diag_emit "${bg_label}: KILL_SENT_NO_WAIT pid=${bg_pid}"
+        else
+            diag_emit "${bg_label}: STOPPED pid=${bg_pid}"
+        fi
+    else
+        if kill -0 "${bg_pid}"; then
+            kill -KILL "${bg_pid}" || true
+            diag_emit "${bg_label}: KILL_SENT_NO_WAIT pid=${bg_pid}"
+        else
+            diag_emit "${bg_label}: STOPPED pid=${bg_pid}"
+        fi
+    fi
+}
+
+diag_wait_bg_pid_bounded_nowait() {
+    wb_label="$1"
+    wb_pid="$2"
+    wb_max_tries="${3:-2}"
+    [ -n "${wb_pid}" ] || return 0
+    wb_tries=0
+    while [ "${wb_tries}" -lt "${wb_max_tries}" ]; do
+        if [ "${DEV_OK}" -eq 1 ]; then
+            kill -0 "${wb_pid}" 2>/dev/null || break
+        else
+            kill -0 "${wb_pid}" || break
+        fi
+        if diag_find_cmd sleep; then
+            if [ "${DEV_OK}" -eq 1 ]; then
+                sleep 1 2>/dev/null || break
+            else
+                sleep 1 || break
+            fi
+        else
+            break
+        fi
+        wb_tries=$((wb_tries + 1))
+    done
+    if [ "${DEV_OK}" -eq 1 ]; then
+        if kill -0 "${wb_pid}" 2>/dev/null; then
+            kill -KILL "${wb_pid}" 2>/dev/null || true
+            diag_emit "${wb_label}: KILL_SENT_NO_WAIT pid=${wb_pid}"
+        else
+            diag_emit "${wb_label}: COMPLETED pid=${wb_pid}"
+        fi
+    else
+        if kill -0 "${wb_pid}"; then
+            kill -KILL "${wb_pid}" || true
+            diag_emit "${wb_label}: KILL_SENT_NO_WAIT pid=${wb_pid}"
+        else
+            diag_emit "${wb_label}: COMPLETED pid=${wb_pid}"
+        fi
+    fi
+}
+
 diag_safe_halt() {
     exit_code="$1"
     reason="$2"
@@ -590,6 +814,14 @@ diag_safe_halt() {
     diag_flush_early_buffers
     if [ -n "${USB_WORKER_PID}" ]; then
         diag_stop_usb_worker
+    fi
+    if [ -n "${HW_PROBES_PID}" ]; then
+        diag_stop_bg_pid_nowait "hw_probes_worker" "${HW_PROBES_PID}" 2
+        HW_PROBES_PID=""
+    fi
+    if [ -n "${HW_SNAPSHOT_PID}" ]; then
+        diag_stop_bg_pid_nowait "hw_snapshot_worker" "${HW_SNAPSHOT_PID}" 2
+        HW_SNAPSHOT_PID=""
     fi
     if [ "${SHUTDOWN_EMITTED}" -ne 1 ]; then
         SHUTDOWN_EMITTED=1
@@ -1149,13 +1381,15 @@ diag_usb_cdc_teardown() {
         fi
     fi
     if [ "${need_unbind}" -eq 1 ] && [ -w "${USB_GADGET_DIR}/UDC" ]; then
-        if [ "${DEV_OK}" -eq 1 ] && diag_find_cmd timeout && diag_find_cmd sh; then
-            timeout -k 1 2 sh -c 'printf "\n" > "$1"' _ "${USB_GADGET_DIR}/UDC" </dev/null >/dev/null 2>&1 || true
-        elif [ "${DEV_OK}" -eq 1 ]; then
-            printf '\n' > "${USB_GADGET_DIR}/UDC" 2>/dev/null || true
+        # Run UDC unbind asynchronously with a bounded poll (max 2s) and NO blocking wait
+        # so a kernel D-state in UDC unbind cannot hang PID 1 shutdown.
+        if [ "${DEV_OK}" -eq 1 ]; then
+            ( printf '\n' > "${USB_GADGET_DIR}/UDC" 2>/dev/null || true ) </dev/null &
         else
-            printf '\n' > "${USB_GADGET_DIR}/UDC" || true
+            ( printf '\n' > "${USB_GADGET_DIR}/UDC" || true ) &
         fi
+        unbind_pid=$!
+        diag_wait_bg_pid_bounded_nowait "usb_unbind" "${unbind_pid}" 2
         USB_GADGET_ACTIVE=0
         USB_STATE="WAIT"
         USB_REASON="unbound"
@@ -1229,27 +1463,21 @@ main() {
         diag_emit "console_mode: HEADLESS (no display/console; continuing via /run log + USB CDC-ACM)"
     fi
     diag_check_required_applets
-
-    diag_emit "kernel_release: $(uname -r 2>/dev/null || printf 'UNAVAILABLE')"
-    diag_emit "kernel_arch: $(uname -m 2>/dev/null || printf 'UNAVAILABLE')"
-    diag_emit "kernel_version: $(diag_read_sanitized_single_line "${PROC_DIR}/version")"
-    diag_emit "dt_model: $(diag_read_sanitized_single_line "${PROC_DIR}/device-tree/model")"
-    diag_emit "dt_compatible: $(diag_read_sanitized_single_line "${PROC_DIR}/device-tree/compatible")"
-
-    diag_log_cmdline_redacted
-    diag_log_meminfo
-    diag_log_cpuinfo_safe
-    diag_log_consoles
-    diag_log_display_and_input
-    diag_log_usb_power_thermal
-    diag_log_block_devices_readonly
-    diag_log_mounts
-    diag_log_dmesg_tail
-
-    diag_emit "CYBERDECK_DIAG_COMPLETE"
-    diag_emit "No block devices were mounted or modified."
-
     diag_parse_timeout
+
+    # Emit CD_STAGE_10_RUNTIME_READY and initial pure-/proc heartbeat BEFORE any potentially
+    # blocking hardware probes (sysfs/debugfs/dmesg/display/input/power/thermal/block) or USB.
+    diag_write_usb_state "WAIT" "worker_not_started" "none" "unavailable" "none" "0"
+    diag_emit_stage "CD_STAGE_10_RUNTIME_READY build_id=${BUILD_ID} boot_id=${BOOT_ID} timeout_s=${DIAG_TIMEOUT}"
+    HB_COUNT=0
+    diag_log_heartbeat_pure_proc 0 0
+
+    # Launch isolated one-shot hardware probe worker (atomic /run/hw-probes.log).
+    ( diag_hw_probes_worker ) </dev/null &
+    HW_PROBES_PID=$!
+
+    # Launch initial background sysfs/debugfs/input snapshot worker (atomic /run/hw-snapshot.state).
+    diag_spawn_hw_snapshot_worker
 
     # Launch USB ConfigFS + CDC-ACM setup and write-only replay in a bounded background worker.
     # Main heartbeat loop NEVER blocks on USB open/write/bind.
@@ -1260,11 +1488,8 @@ main() {
     ( diag_usb_worker ) </dev/null &
     USB_WORKER_PID=$!
 
-    diag_emit_stage "CD_STAGE_10_RUNTIME_READY build_id=${BUILD_ID} boot_id=${BOOT_ID} timeout_s=${DIAG_TIMEOUT}"
-
     elapsed=0
-    HB_COUNT=0
-    diag_emit "Waiting up to ${DIAG_TIMEOUT}s (monotonic heartbeats at ${HEARTBEAT_MARKS}s; write-only USB CDC-ACM worker pid=${USB_WORKER_PID}; no shell exposed)..."
+    diag_emit "Waiting up to ${DIAG_TIMEOUT}s (monotonic heartbeats at ${HEARTBEAT_MARKS}s; hw_probes pid=${HW_PROBES_PID}; hw_snapshot pid=${HW_SNAPSHOT_PID}; usb_worker pid=${USB_WORKER_PID}; no shell exposed)..."
     while [ "${elapsed}" -lt "${DIAG_TIMEOUT}" ]; do
         # Pick next monotonic heartbeat mark strictly greater than elapsed, capped at DIAG_TIMEOUT
         next_target="${DIAG_TIMEOUT}"
@@ -1282,10 +1507,15 @@ main() {
         fi
         elapsed="${next_target}"
         HB_COUNT=$((HB_COUNT + 1))
-        diag_log_heartbeat_snapshot "${elapsed}" "${HB_COUNT}"
+        diag_spawn_hw_snapshot_worker
+        diag_log_heartbeat_pure_proc "${elapsed}" "${HB_COUNT}"
     done
 
     diag_stop_usb_worker
+    diag_stop_bg_pid_nowait "hw_probes_worker" "${HW_PROBES_PID}" 2
+    HW_PROBES_PID=""
+    diag_stop_bg_pid_nowait "hw_snapshot_worker" "${HW_SNAPSHOT_PID}" 2
+    HW_SNAPSHOT_PID=""
     diag_usb_cdc_teardown
     diag_read_usb_state_file
     diag_emit "FINAL_SUMMARY build_id=${BUILD_ID} boot_id=${BOOT_ID} timeout_s=${DIAG_TIMEOUT} elapsed_s=${elapsed} hb_count=${HB_COUNT} usb_state=${ST_USB_STATE} usb_udc=${ST_USB_UDC} usb_reason=${ST_USB_REASON} usb_stages=${ST_USB_STAGES}"

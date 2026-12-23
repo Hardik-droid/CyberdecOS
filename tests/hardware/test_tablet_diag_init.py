@@ -406,7 +406,7 @@ diag_init_boot_id
 printf 'BUILD=%s BOOT=%s' "${{BUILD_ID}}" "${{BOOT_ID}}"
 """)
             self.assertEqual(r1.returncode, 0, r1.stderr)
-            self.assertEqual(r1.stdout.strip(), "BUILD=p13e-b01 BOOT=11111111-2222-3333-4444-555555555555")
+            self.assertEqual(r1.stdout.strip(), "BUILD=p13e-b02 BOOT=11111111-2222-3333-4444-555555555555")
 
             # Custom BUILD_ID and fallback boot_id when file is absent
             (root / "proc" / "sys" / "kernel" / "random" / "boot_id").unlink()
@@ -693,6 +693,140 @@ main
             # Every /dev/null reference must appear strictly inside a DEV_OK=1 guarded branch
             if "/dev/null" in body:
                 self.assertIn('if [ "${DEV_OK}" -eq 1 ]', body, f"Unguarded /dev/null in {fn_name}")
+
+    def test_runtime_ready_and_t0_heartbeat_before_hw_probes_and_usb(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            rp = self._prepare_mock_root(root, with_usb=True, cmdline="cyberdeck.diag_timeout=15")
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+CYBERDECK_BUILD_ID='p13e-b02'
+. '{self.init_posix}'
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ] || [ "$1" = "${{DEV_NULL}}" ]; }}
+diag_setup_console() {{ CONSOLE_OK=1; return 0; }}
+diag_hw_probes_worker() {{
+  diag_emit "MARKER_HW_PROBES_STARTED"
+  exit 0
+}}
+diag_usb_worker() {{
+  diag_emit "MARKER_USB_WORKER_STARTED"
+  exit 0
+}}
+sleep() {{ command sleep 0.05; }}
+main
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            log_text = (root / "run" / "cyberdeck-diag.log").read_text(encoding="utf-8")
+            kmsg_text = (root / "dev" / "kmsg").read_text(encoding="utf-8")
+
+            for sink_name, text in (("log", log_text), ("kmsg", kmsg_text)):
+                pos_ready = text.find("CD_STAGE_10_RUNTIME_READY")
+                pos_t0 = text.find("HEARTBEAT t=0s hb_count=0 build_id=p13e-b02")
+                pos_probes = text.find("MARKER_HW_PROBES_STARTED")
+                pos_usb = text.find("MARKER_USB_WORKER_STARTED")
+                self.assertGreaterEqual(pos_ready, 0, f"Missing CD_STAGE_10_RUNTIME_READY in {sink_name}")
+                self.assertGreaterEqual(pos_t0, 0, f"Missing t=0s heartbeat in {sink_name}")
+                self.assertGreaterEqual(pos_probes, 0, f"Missing hw probes marker in {sink_name}")
+                self.assertGreaterEqual(pos_usb, 0, f"Missing usb worker marker in {sink_name}")
+                self.assertLess(pos_ready, pos_t0, f"t=0s heartbeat must follow CD_STAGE_10_RUNTIME_READY in {sink_name}")
+                self.assertLess(pos_t0, pos_probes, f"t=0s heartbeat must precede hw probes in {sink_name}")
+                self.assertLess(pos_t0, pos_usb, f"t=0s heartbeat must precede usb worker in {sink_name}")
+
+    def test_snapshot_worker_busy_emits_busy_or_dstate_without_blocking(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "proc").mkdir()
+            (root / "run").mkdir()
+            (root / "dev").mkdir()
+            (root / "dev" / "kmsg").write_text("", encoding="utf-8")
+            (root / "proc" / "uptime").write_text("12.00 40.00\n", encoding="utf-8")
+            (root / "run" / "hw-snapshot.state").write_text("line=hb_fb: fb0 virtual_size=800,1280\n", encoding="utf-8")
+            rp = posix_path(root)
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ]; }}
+SPAWN_COUNT_FILE="${{RUN_DIR}}/spawn.count"
+: > "${{SPAWN_COUNT_FILE}}"
+diag_collect_hw_snapshot_to_file() {{
+  printf 'x\n' >> "${{SPAWN_COUNT_FILE}}"
+  command sleep 5
+}}
+diag_spawn_hw_snapshot_worker
+FIRST_PID="${{HW_SNAPSHOT_PID}}"
+# Second call while first worker is still alive must NOT block or spawn another worker.
+diag_spawn_hw_snapshot_worker
+[ "${{HW_SNAPSHOT_PID}}" = "${{FIRST_PID}}" ]
+diag_log_heartbeat_pure_proc 15 1
+COUNT="$(wc -l < "${{SPAWN_COUNT_FILE}}")"
+[ "${{COUNT}}" -eq 1 ]
+diag_stop_bg_pid_nowait "hw_snapshot_worker" "${{HW_SNAPSHOT_PID}}" 1
+cat "${{LOG_FILE}}"
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("hw_snapshot=BUSY_OR_DSTATE pid=", r.stdout)
+            self.assertIn("HEARTBEAT t=15s hb_count=1", r.stdout)
+            self.assertIn("hb_fb: fb0 virtual_size=800,1280", r.stdout)
+
+    def test_usb_teardown_is_async_bounded_nowait(self) -> None:
+        m = re.search(r"^diag_usb_cdc_teardown\(\)\s*\{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(m)
+        body = "\n".join(ln for ln in m.group(1).splitlines() if not ln.lstrip().startswith("#"))
+        self.assertNotIn("timeout -k 1 2", body)
+        self.assertNotRegex(body, r"\bwait\s")
+        self.assertIn("diag_wait_bg_pid_bounded_nowait", body)
+        self.assertIn("&", body)
+
+        m_wait = re.search(r"^diag_wait_bg_pid_bounded_nowait\(\)\s*\{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(m_wait)
+        wait_body = "\n".join(ln for ln in m_wait.group(1).splitlines() if not ln.lstrip().startswith("#"))
+        self.assertNotRegex(wait_body, r"\bwait\s")
+        self.assertIn("KILL_SENT_NO_WAIT", wait_body)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "run").mkdir()
+            (root / "dev").mkdir()
+            (root / "dev" / "kmsg").write_text("", encoding="utf-8")
+            gadget = root / "sys" / "kernel" / "config" / "usb_gadget" / "cyberdeck_diag"
+            gadget.mkdir(parents=True)
+            udc_file = gadget / "UDC"
+            udc_file.write_text("78db000.usb\n", encoding="utf-8")
+            (root / "run" / "usb-diag.state").write_text(
+                "state=ACTIVE\nreason=active\nudc=78db000.usb\ngadget_state=configured\nstages=09_OK\nattempts=1\n",
+                encoding="utf-8",
+            )
+            rp = posix_path(root)
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ]; }}
+diag_usb_cdc_teardown
+cat "${{LOG_FILE}}"
+printf 'UDC_AFTER=[%s]\\n' "$(cat "${{USB_GADGET_DIR}}/UDC")"
+# Also prove diag_wait_bg_pid_bounded_nowait does not hang on a long-lived child
+command sleep 10 &
+STUCK_PID=$!
+diag_wait_bg_pid_bounded_nowait "stuck_unbind" "${{STUCK_PID}}" 1
+cat "${{LOG_FILE}}"
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("usb_diag: UNBOUND", r.stdout)
+            self.assertIn("UDC_AFTER=[]", r.stdout)
+            self.assertIn("stuck_unbind: KILL_SENT_NO_WAIT", r.stdout)
 
 
 if __name__ == "__main__":
