@@ -297,6 +297,54 @@ echo "DELAYED_UDC_OK"
         self.assertIn('if ! diag_setup_console && [ "${RUN_OK}" -ne 1 ]; then', self.text)
         self.assertIn('console_mode: HEADLESS', self.text)
 
+    def test_heartbeat_marks_and_snapshot_logging(self) -> None:
+        self.assertIn('HEARTBEAT_MARKS="1 5 10 15 30 60 120"', self.text)
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "proc" / "bus" / "input").mkdir(parents=True)
+            (root / "sys" / "kernel" / "debug" / "clk").mkdir(parents=True)
+            (root / "sys" / "class" / "udc" / "78db000.usb").mkdir(parents=True)
+            (root / "sys" / "class" / "drm" / "card0-DSI-1").mkdir(parents=True)
+            (root / "sys" / "class" / "graphics" / "fb0").mkdir(parents=True)
+            (root / "run").mkdir()
+            (root / "dev").mkdir()
+            (root / "proc" / "uptime").write_text("10.05 38.12\n", encoding="utf-8")
+            (root / "sys" / "kernel" / "debug" / "clk" / "clk_summary").write_text("hdr\nclk1\nclk2\n", encoding="utf-8")
+            (root / "sys" / "kernel" / "debug" / "devices_deferred").write_text("1c00000.gpu\n", encoding="utf-8")
+            (root / "sys" / "class" / "udc" / "78db000.usb" / "state").write_text("configured\n", encoding="utf-8")
+            (root / "sys" / "class" / "drm" / "card0-DSI-1" / "status").write_text("connected\n", encoding="utf-8")
+            (root / "sys" / "class" / "graphics" / "fb0" / "virtual_size").write_text("800,1280\n", encoding="utf-8")
+            (root / "proc" / "bus" / "input" / "devices").write_text('N: Name="goodix-ts"\n', encoding="utf-8")
+            (root / "dev" / "kmsg").write_text("", encoding="utf-8")
+            rp = posix_path(root)
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ]; }}
+diag_log_heartbeat_snapshot 10
+cat "${{LOG_FILE}}"
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            out = r.stdout
+            for needle in (
+                "HEARTBEAT t=10s",
+                "hb_clk_summary_lines: 3",
+                "hb_deferred: 1c00000.gpu",
+                "hb_deferred_count: 1",
+                "hb_usb_udc: 78db000.usb state=configured",
+                "hb_drm: card0-DSI-1 status=connected",
+                "hb_fb: fb0 virtual_size=800,1280",
+                "hb_input_count: 1",
+            ):
+                self.assertIn(needle, out)
+            kmsg_text = (root / "dev" / "kmsg").read_text(encoding="utf-8")
+            self.assertIn("<6>[cyberdeck-diag] HEARTBEAT t=10s", kmsg_text)
+
 
 if __name__ == "__main__":
     unittest.main()

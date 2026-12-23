@@ -1,0 +1,294 @@
+name: build-phase13d-tbx304l
+
+# Phase 13D: TB-X304L Clock/Pinctrl/USB-PHY Root-Cause Fix & Debug Symbols Build
+# Fixes Attempt 03 (p13c-b02) failures:
+#   - Enables CONFIG_MSM_GCC_8917=y and CONFIG_PINCTRL_MSM8917=y
+#   - Enables CONFIG_PHY_QCOM_USB_HS_28NM=y (qcom,usb-hs-28nm-femtophy)
+#   - Enables CONFIG_CHARGER_QCOM_SMBCHG=y (extcon + vbus-supply for usb@78db000)
+#   - Adds fail-closed Python pre-compile Kconfig auditor before Image.gz build
+#   - Uploads matching unstripped vmlinux, System.map, and kernel.config as a separate debug artifact
+# Triggered strictly by p13d-* tags or manual workflow_dispatch.
+# NEVER rebuilds Debian, QEMU, desktop, or lk2nd.
+# NEVER executes fastboot boot, flash, erase, or physical tablet writes.
+on:
+  push:
+    tags:
+      - "p13d-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-phase13d-tbx304l-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-tbx304l-p13d:
+    name: Build & Verify TB-X304L Phase 13D Diagnostic Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install ARM64 kernel cross-compiler & verification tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu bc bison flex \
+            libssl-dev libelf-dev device-tree-compiler cpio gzip curl xz-utils \
+            qemu-user-static python3 file dpkg
+
+      - name: Fetch pinned msm89x7-mainline/linux (ff52314fba7f37c54a1d859572ead3784be6e241)
+        shell: bash
+        run: |
+          set -euo pipefail
+          PINNED_SHA="ff52314fba7f37c54a1d859572ead3784be6e241"
+          mkdir -p /tmp/linux-msm89x7
+          cd /tmp/linux-msm89x7
+          git init
+          git remote add origin https://github.com/msm89x7-mainline/linux.git
+          git fetch --depth 1 origin "${PINNED_SHA}"
+          git checkout --detach FETCH_HEAD
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          [ "${ACTUAL_SHA}" = "${PINNED_SHA}" ]
+
+      - name: Pre-compile Kconfig audit & DTB verification (fail fast before Image.gz)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out-p13d/reports out-p13d-debug
+          KSRC="/tmp/linux-msm89x7"
+          KBUILD="/tmp/kbuild-tbx304l-p13d"
+          mkdir -p "${KBUILD}"
+
+          # Add child DTS override without modifying upstream msm8917-lenovo-tbx304x.dts
+          cp device/lenovo-tbx304l/dts/msm8917-lenovo-tbx304l-cyberdeck.dts \
+            "${KSRC}/arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304l-cyberdeck.dts"
+          if ! grep -q "msm8917-lenovo-tbx304l-cyberdeck.dtb" "${KSRC}/arch/arm64/boot/dts/qcom/Makefile"; then
+            printf '\ndtb-$(CONFIG_ARCH_QCOM) += msm8917-lenovo-tbx304l-cyberdeck.dtb\n' >> \
+              "${KSRC}/arch/arm64/boot/dts/qcom/Makefile"
+          fi
+          git -C "${KSRC}" diff --exit-code -- arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304x.dts
+          echo "UPSTREAM_DTS_UNMODIFIED=true" > out-p13d/reports/upstream-dts-preserved.txt
+          sha256sum "${KSRC}/arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304x.dts" >> out-p13d/reports/upstream-dts-preserved.txt
+
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- msm8916_defconfig
+          KCONFIG_CONFIG="${KBUILD}/.config" "${KSRC}/scripts/kconfig/merge_config.sh" -m -O "${KBUILD}" \
+            "${KBUILD}/.config" "${PWD}/device/lenovo-tbx304l/kernel/cyberdeck-diag.fragment.conf" \
+            2>&1 | tee out-p13d/reports/merge-config.log
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          cp "${KBUILD}/.config" out-p13d/reports/kernel.config
+          cp "${KBUILD}/.config" out-p13d-debug/kernel.config
+
+          # Unit-test & execute fail-closed Python Kconfig auditor BEFORE compiling Image.gz
+          python3 -m unittest tests/vm/test_kconfig_audit.py -v
+          python3 scripts/linux/kconfig_audit.py \
+            --config "${KBUILD}/.config" \
+            --report-out out-p13d/reports/config-audit.txt
+
+          # Compile & semantically verify DTB BEFORE long Image.gz build
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb
+          cp "${KBUILD}/arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb" out-p13d/msm8917-lenovo-tbx304l-cyberdeck.dtb
+          python3 -m unittest tests/vm/test_tbx304l_dtb_verify.py -v
+          python3 scripts/linux/tbx304l_dtb_verify.py \
+            --dtb out-p13d/msm8917-lenovo-tbx304l-cyberdeck.dtb \
+            --dts-out out-p13d/reports/msm8917-lenovo-tbx304l-cyberdeck.dts \
+            --json-out out-p13d/reports/dtb-verify.json
+
+      - name: Cross-compile Image.gz, vmlinux & assemble Image.gz-dtb
+        shell: bash
+        run: |
+          set -euo pipefail
+          KSRC="/tmp/linux-msm89x7"
+          KBUILD="/tmp/kbuild-tbx304l-p13d"
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image.gz
+          cp "${KBUILD}/arch/arm64/boot/Image.gz" out-p13d/Image.gz
+          cat out-p13d/Image.gz out-p13d/msm8917-lenovo-tbx304l-cyberdeck.dtb > out-p13d/Image.gz-dtb
+
+          # Preserve matching System.map and unstripped vmlinux for crash symbolication
+          cp "${KBUILD}/System.map" out-p13d/reports/System.map
+          cp "${KBUILD}/System.map" out-p13d-debug/System.map
+          cp "${KBUILD}/vmlinux" out-p13d-debug/vmlinux
+          file out-p13d-debug/vmlinux | tee out-p13d-debug/vmlinux-info.txt
+          (cd out-p13d-debug && sha256sum vmlinux System.map kernel.config > SHA256SUMS)
+          cat out-p13d-debug/SHA256SUMS
+
+      - name: Build RAM-only ARM64 diagnostic initramfs (busybox-static, heartbeats, zero RW mounts)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest tests/hardware/test_tablet_diag_init.py -v
+          STAGE="/tmp/diag-initramfs-root"
+          rm -rf "${STAGE}"
+          mkdir -p "${STAGE}"/{bin,sbin,etc,proc,sys,dev,run,tmp}
+
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/dists/trixie/main/binary-arm64/Packages.xz" -o /tmp/arm64-pkgs.xz
+          BB_META="$(python3 - <<'PY'
+          import lzma
+          data = lzma.decompress(open('/tmp/arm64-pkgs.xz','rb').read()).decode('utf-8','replace')
+          cur = {}
+          for line in data.splitlines():
+              if not line.strip():
+                  if cur.get('Package') == 'busybox-static':
+                      print(cur['Filename'], cur['SHA256'])
+                      break
+                  cur = {}
+              elif ': ' in line and not line.startswith(' '):
+                  k, v = line.split(': ', 1)
+                  cur[k] = v.strip()
+          PY
+          )"
+          BB_FILE="${BB_META%% *}"
+          BB_SHA="${BB_META##* }"
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/${BB_FILE}" -o /tmp/busybox-static-arm64.deb
+          echo "${BB_SHA}  /tmp/busybox-static-arm64.deb" | sha256sum -c -
+          mkdir -p /tmp/bb-extract
+          dpkg-deb -x /tmp/busybox-static-arm64.deb /tmp/bb-extract
+          cp /tmp/bb-extract/usr/bin/busybox "${STAGE}/bin/busybox" 2>/dev/null || cp /tmp/bb-extract/bin/busybox "${STAGE}/bin/busybox"
+          chmod 0755 "${STAGE}/bin/busybox"
+          file "${STAGE}/bin/busybox" | grep -q "ARM aarch64"
+
+          REQUIRED_APPLETS="sh mount umount ls cat cp mkdir chmod ln echo tr grep head tail dmesg uname sleep timeout poweroff halt reboot sync find readlink awk sed printf basename dirname wc sort cut"
+          qemu-aarch64-static "${STAGE}/bin/busybox" --list > out-p13d/reports/busybox-applets.txt
+          for applet in ${REQUIRED_APPLETS}; do
+            if ! grep -qx "${applet}" out-p13d/reports/busybox-applets.txt; then
+              echo "ERROR: Required BusyBox applet missing in arm64 busybox-static: ${applet}" >&2
+              exit 1
+            fi
+            ln -sfn /bin/busybox "${STAGE}/bin/${applet}"
+          done
+          qemu-aarch64-static "${STAGE}/bin/busybox" timeout -k 1 1 true
+
+          for forbidden in telnetd httpd sshd nc netcat socat dropbear getty agetty login; do
+            if [ -e "${STAGE}/bin/${forbidden}" ] || [ -e "${STAGE}/sbin/${forbidden}" ]; then
+              echo "ERROR: Forbidden applet present in diagnostic initramfs: ${forbidden}" >&2
+              exit 1
+            fi
+          done
+
+          install -m 0755 distro/init/tablet-diag-init.sh "${STAGE}/init"
+          (cd "${STAGE}" && find . -print0 | sort -z | cpio --null -o -H newc | gzip -9) > out-p13d/diag-initramfs.cpio.gz
+          gzip -t out-p13d/diag-initramfs.cpio.gz
+          zcat out-p13d/diag-initramfs.cpio.gz | cpio -t > out-p13d/reports/initramfs-contents.txt
+
+      - name: Pack & verify cyberdeck-diag-tbx304l-p13d.img + SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest tests/vm/test_android_bootimg.py -v
+          python3 scripts/linux/android_bootimg.py pack \
+            --kernel out-p13d/Image.gz-dtb \
+            --ramdisk out-p13d/diag-initramfs.cpio.gz \
+            --out out-p13d/cyberdeck-diag-tbx304l-p13d.img \
+            --base 0x80000000 \
+            --pagesize 2048 \
+            --kernel-offset 0x00000000 \
+            --tags-offset 0x03400000 \
+            --ramdisk-offset 0x03600000 \
+            --cmdline "console=ttyMSM1,115200n8 console=tty0 earlycon=msm_serial_dm,0x78b0000 loglevel=7 clk_ignore_unused pd_ignore_unused cyberdeck.diag_timeout=120" \
+            --verify-json out-p13d/reports/bootimg-verify.json
+
+          cp docs/phase-reports/phase-13d-hardware-audit.md out-p13d/reports/phase-13d-hardware-audit.md
+          {
+            echo "# TB-X304L Phase 13D Memory Map & DTB reserved-memory Audit"
+            echo "=== bootimg-verify.json ==="
+            cat out-p13d/reports/bootimg-verify.json
+            echo "=== dtb-verify.json ==="
+            cat out-p13d/reports/dtb-verify.json
+            echo "=== Compiled DTB reserved-memory ==="
+            awk '/reserved-memory \{/,/^\t\};/' out-p13d/reports/msm8917-lenovo-tbx304l-cyberdeck.dts || true
+          } | tee out-p13d/reports/memory-map-audit.txt
+
+          (cd out-p13d && sha256sum Image.gz msm8917-lenovo-tbx304l-cyberdeck.dtb Image.gz-dtb diag-initramfs.cpio.gz cyberdeck-diag-tbx304l-p13d.img > SHA256SUMS)
+          python3 - <<'PY'
+          import json, pathlib
+          verify = json.loads(pathlib.Path("out-p13d/reports/bootimg-verify.json").read_text(encoding="utf-8"))
+          dtb_v = json.loads(pathlib.Path("out-p13d/reports/dtb-verify.json").read_text(encoding="utf-8"))
+          manifest = {
+              "schema_version": 1,
+              "phase": "13D",
+              "target": "tablet-tbx304l",
+              "arch": "arm64",
+              "kernel_repo": "https://github.com/msm89x7-mainline/linux",
+              "kernel_commit": "ff52314fba7f37c54a1d859572ead3784be6e241",
+              "dts_override": "device/lenovo-tbx304l/dts/msm8917-lenovo-tbx304l-cyberdeck.dts",
+              "upstream_dts_preserved": True,
+              "phase13d_fixes": [
+                  "CONFIG_MSM_GCC_8917=y",
+                  "CONFIG_PINCTRL_MSM8917=y",
+                  "CONFIG_PHY_QCOM_USB_HS_28NM=y",
+                  "CONFIG_CHARGER_QCOM_SMBCHG=y",
+              ],
+              "heartbeat_marks_seconds": [1, 5, 10, 15, 30, 60, 120],
+              "panel_compatible": dtb_v["panel_compatible"],
+              "simple_framebuffer": dtb_v["simple_framebuffer"],
+              "ramoops": dtb_v["ramoops"],
+              "touchscreen": dtb_v["touchscreen"],
+              "uart2_console": dtb_v["uart2_console"],
+              "backlight_wled": dtb_v["backlight_wled"],
+              "boot_image": "cyberdeck-diag-tbx304l-p13d.img",
+              "boot_image_sha256": verify["image_sha256"],
+              "boot_image_bytes": verify["total_size_bytes"],
+              "within_64mib_limit": verify["within_64mib_limit"],
+              "kernel_addr": verify["kernel_addr"],
+              "tags_addr": verify["tags_addr"],
+              "ramdisk_addr": verify["ramdisk_addr"],
+              "cmdline": verify["cmdline"],
+              "arm64_header": verify["arm64_header"],
+              "memory_layout": verify["memory_layout"],
+              "allow_flash": False,
+              "hardware_boot": "FAILED_KERNEL_OOPS_PRIOR_BUILD_P13C_B02",
+              "ram_only_diagnostic": True,
+              "usb_diag_mode": "cdc-acm-write-only-no-shell",
+          }
+          pathlib.Path("out-p13d/manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+          cat out-p13d/SHA256SUMS
+
+      - name: Upload Phase 13D diagnostic reports (always)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-tbx304l-p13d-reports-${{ github.run_id }}
+          path: |
+            out-p13d/reports/
+            out-p13d/msm8917-lenovo-tbx304l-cyberdeck.dtb
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload verified Phase 13D artifact bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-tbx304l-p13d-${{ github.run_id }}
+          path: |
+            out-p13d/Image.gz
+            out-p13d/msm8917-lenovo-tbx304l-cyberdeck.dtb
+            out-p13d/Image.gz-dtb
+            out-p13d/diag-initramfs.cpio.gz
+            out-p13d/cyberdeck-diag-tbx304l-p13d.img
+            out-p13d/SHA256SUMS
+            out-p13d/manifest.json
+            out-p13d/reports/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Phase 13D unstripped debug symbols artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-tbx304l-p13d-debug-symbols-${{ github.run_id }}
+          path: |
+            out-p13d-debug/vmlinux
+            out-p13d-debug/System.map
+            out-p13d-debug/kernel.config
+            out-p13d-debug/vmlinux-info.txt
+            out-p13d-debug/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30

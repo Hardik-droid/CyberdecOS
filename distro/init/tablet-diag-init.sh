@@ -31,8 +31,10 @@ CONFIGFS_DIR="${SYS_DIR}/kernel/config"
 LOG_FILE="${RUN_DIR}/cyberdeck-diag.log"
 DEV_NULL="${DEV_DIR}/null"
 DEV_CONSOLE="${DEV_DIR}/console"
+DEV_KMSG="${DEV_DIR}/kmsg"
 DEV_TTYGS0="${DEV_DIR}/ttyGS0"
 USB_GADGET_DIR="${CONFIGFS_DIR}/usb_gadget/cyberdeck_diag"
+HEARTBEAT_MARKS="1 5 10 15 30 60 120"
 
 CONSOLE_OK=0
 RUN_OK=0
@@ -107,6 +109,83 @@ diag_emit() {
         else
             printf '%s\n' "${line}" >> "${LOG_FILE}" || true
         fi
+    fi
+    if [ "${DEV_OK}" -eq 1 ] && [ -w "${DEV_KMSG}" ] && diag_is_char_dev "${DEV_KMSG}"; then
+        printf '%s\n' "<6>${line}" >> "${DEV_KMSG}" 2>/dev/null || true
+    fi
+}
+
+diag_log_heartbeat_snapshot() {
+    hb_sec="$1"
+    hb_uptime="UNAVAILABLE"
+    if [ -r "${PROC_DIR}/uptime" ]; then
+        hb_uptime="$(diag_read_sanitized_single_line "${PROC_DIR}/uptime")"
+    fi
+    diag_emit "HEARTBEAT t=${hb_sec}s uptime='${hb_uptime}'"
+
+    # Clock provider summary (debugfs if mounted/readable)
+    if [ -r "${SYS_DIR}/kernel/debug/clk/clk_summary" ] && diag_find_cmd wc; then
+        clk_cnt="$(wc -l < "${SYS_DIR}/kernel/debug/clk/clk_summary" 2>/dev/null || printf 'ERR')"
+        diag_emit "hb_clk_summary_lines: ${clk_cnt}"
+    else
+        diag_emit "hb_clk_summary_lines: UNAVAILABLE"
+    fi
+
+    # Deferred devices list (debugfs if readable)
+    if [ -r "${SYS_DIR}/kernel/debug/devices_deferred" ]; then
+        def_count=0
+        while IFS= read -r def_line || [ -n "${def_line}" ]; do
+            [ -n "${def_line}" ] || continue
+            def_count=$((def_count + 1))
+            if [ "${def_count}" -le 12 ]; then
+                diag_emit "hb_deferred: ${def_line}"
+            fi
+        done < "${SYS_DIR}/kernel/debug/devices_deferred"
+        diag_emit "hb_deferred_count: ${def_count}"
+    else
+        diag_emit "hb_deferred_count: UNAVAILABLE"
+    fi
+
+    # USB UDC enumeration
+    hb_udc_found=0
+    for hb_udc in "${SYS_DIR}"/class/udc/*; do
+        [ -d "${hb_udc}" ] || continue
+        hb_udc_found=1
+        hb_ust="$(diag_read_sanitized_single_line "${hb_udc}/state")"
+        diag_emit "hb_usb_udc: ${hb_udc##*/} state=${hb_ust}"
+    done
+    [ "${hb_udc_found}" -eq 1 ] || diag_emit "hb_usb_udc: NONE"
+
+    # DRM connectors & framebuffers
+    hb_drm_found=0
+    for hb_drm in "${SYS_DIR}"/class/drm/card*; do
+        [ -d "${hb_drm}" ] || continue
+        hb_drm_found=1
+        hb_dst="$(diag_read_sanitized_single_line "${hb_drm}/status")"
+        diag_emit "hb_drm: ${hb_drm##*/} status=${hb_dst}"
+    done
+    [ "${hb_drm_found}" -eq 1 ] || diag_emit "hb_drm: NONE"
+
+    hb_fb_found=0
+    for hb_fb in "${SYS_DIR}"/class/graphics/fb*; do
+        [ -d "${hb_fb}" ] || continue
+        hb_fb_found=1
+        hb_fsz="$(diag_read_sanitized_single_line "${hb_fb}/virtual_size")"
+        diag_emit "hb_fb: ${hb_fb##*/} virtual_size=${hb_fsz}"
+    done
+    [ "${hb_fb_found}" -eq 1 ] || diag_emit "hb_fb: NONE"
+
+    # Input device count
+    if [ -r "${PROC_DIR}/bus/input/devices" ]; then
+        hb_in=0
+        while IFS= read -r hb_in_line || [ -n "${hb_in_line}" ]; do
+            case "${hb_in_line}" in
+                N:\ Name=*) hb_in=$((hb_in + 1)) ;;
+            esac
+        done < "${PROC_DIR}/bus/input/devices"
+        diag_emit "hb_input_count: ${hb_in}"
+    else
+        diag_emit "hb_input_count: UNAVAILABLE"
     fi
 }
 
@@ -649,27 +728,30 @@ main() {
     diag_usb_cdc_setup || true
 
     elapsed=0
-    interval=10
-    diag_emit "Waiting up to ${DIAG_TIMEOUT}s (write-only USB CDC-ACM replay; retries delayed UDC; no shell exposed)..."
+    diag_emit "Waiting up to ${DIAG_TIMEOUT}s (monotonic heartbeats at ${HEARTBEAT_MARKS}s; write-only USB CDC-ACM; no shell exposed)..."
     while [ "${elapsed}" -lt "${DIAG_TIMEOUT}" ]; do
-        if [ "${USB_GADGET_ACTIVE}" -eq 0 ]; then
-            diag_usb_cdc_setup || true
-        fi
-        if [ "${USB_GADGET_ACTIVE}" -eq 1 ]; then
-            diag_usb_cdc_emit_once
-        fi
-        remaining=$((DIAG_TIMEOUT - elapsed))
-        if [ "${remaining}" -lt "${interval}" ]; then
-            step="${remaining}"
-        else
-            step="${interval}"
-        fi
+        # Pick next monotonic heartbeat mark strictly greater than elapsed, capped at DIAG_TIMEOUT
+        next_target="${DIAG_TIMEOUT}"
+        for mark in ${HEARTBEAT_MARKS}; do
+            if [ "${mark}" -gt "${elapsed}" ] && [ "${mark}" -lt "${next_target}" ]; then
+                next_target="${mark}"
+                break
+            fi
+        done
+        step=$((next_target - elapsed))
         if diag_find_cmd sleep; then
             sleep "${step}" 2>/dev/null || break
         else
             break
         fi
-        elapsed=$((elapsed + step))
+        elapsed="${next_target}"
+        if [ "${USB_GADGET_ACTIVE}" -eq 0 ]; then
+            diag_usb_cdc_setup || true
+        fi
+        diag_log_heartbeat_snapshot "${elapsed}"
+        if [ "${USB_GADGET_ACTIVE}" -eq 1 ]; then
+            diag_usb_cdc_emit_once
+        fi
     done
     if [ "${USB_GADGET_ACTIVE}" -eq 1 ]; then
         diag_usb_cdc_emit_once
