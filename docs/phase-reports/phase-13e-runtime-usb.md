@@ -2,13 +2,17 @@
 
 > **Status Summary:**
 > - **CI Verification (`p13e-b01` & `p13e-b02`):** `PASS` (`build-phase13e-tbx304l`, runs `51376379050` and `51379849001`)
-> - **Local Artifact Download / SHA-256 Verification (`p13e-b02`):** `PASS` (`artifacts/p13e-b02/` files match `SHA256SUMS`)
-> - **Physical Hardware Verification (300s Runtime Test):** `PASS` — **`p13e-b02` completed the full 300-second physical runtime test** (user-confirmed, 2026-12-23; no raw serial log required)
-> - **Physical Native Linux Boot:** `PASS`
-> - **Overall Hardware Integration Validation:** `IN_PROGRESS`
-> - **USB Serial Transmission:** `OPTIONAL` diagnostic capability — **not** a mandatory OS functionality gate; nonblocking unless its failure proves a broader USB defect
-> - **`p13e-b03` Implementation:** `IN_PROGRESS` — priority is identifying the blocked hardware probe (per-probe isolated workers, single-slot PID tracking)
-> - **Phase 13 Overall Status:** `BLOCKED` — closure and Phase 14 native Debian integration readiness are evaluated after `p13e-b03` physical validation
+> - **Local Artifact Download / SHA-256 Verification (`p13e-b02`):** `PASS` (`artifacts/p13e-b02/` files match `SHA256SUMS`, `5/5 OK`)
+> - **Physical Hardware Validation (`p13e-b02`, commit `28649173e8f0f3c02ba074341cc10af5a8e56c94`):**
+>   - `runtime_stability_300s`: `PASS` (user-confirmed full 300-second physical runtime test on TB-X304L)
+>   - `usb_enumeration`: `PASS` (`ci_hdrc.0`, `configured`, `VID_1D6B PID_0104 CYBERDECK-DIAG`, Windows `COM11` opened `115200 8N1`)
+>   - `physical_display_fbcon`: `PASS`
+>   - `serial_data_transmission`: `FAIL` (optional diagnostic capability — **nonblocking** for Debian integration; `0` bytes received on `COM11` during `p13e-b02`)
+>   - `hw_snapshot_worker`: `BLOCKED_NEEDS_ID` (`hw_snapshot=BUSY_OR_DSTATE pid=142` repeatedly observed; prioritized in `p13e-b03` per-probe isolated workers)
+>   - `overall_hardware_readiness`: `PARTIAL_PASS`
+> - **`p13e-b03` Pre-Tag Status:** `IN_PROGRESS` (CI `PENDING`) — strict review (`#48`, `#49`) identified dual `/dev/ttyGS0` writer race + `gs_close()` `kfifo_reset()`, silent stderr swallowing, missing `tty_mode`, duplicate monolithic `diag_spawn_hw_snapshot_worker`, `elapsed_time` overwrite on `.done` probes, `/proc/<pid>/stat` parsing bug, `diag_safe_halt()` worker leak, and 3 host-side `Capture-DiagSerial.ps1` defects (`RtsEnable = $false`, `ReadExisting()`, no reconnect loop). All being fixed before tagging `p13e-b03`.
+> - **No additional serial-only build cycles after `p13e-b03`.** Working kernel/DTB preserved untouched (`p13e-b02` vs `p13d-b01` differs only in `CONFIG_LOCALVERSION`).
+> - **Phase 13 Overall Status:** `BLOCKED` — closure and Phase 14 native Debian integration readiness are evaluated after `p13e-b03` physical probe-identification validation
 > - **Safety Policy:** `allow_flash = false` — zero flashing, formatting, partition writes, or automatic physical boots
 > - **Active Rolling Rollback Generation:** **`p13d-b01`** (commit `922359b2773c`, run `51368373543`, artifact `cyberdeck-tbx304l-p13d-51368373543`, id `17677742955`) — preserved as the single verified rolling rollback
 > - **Deferred:** AI integration and major GUI redesign
@@ -182,33 +186,32 @@ Get-Content "$dest\reports\dtb-verify.json"
 - Overall hardware integration validation: `IN_PROGRESS`.
 - USB serial transmission is an optional diagnostic capability. It is **not** a mandatory OS functionality gate. Treat a serial failure as nonblocking unless it indicates a broader USB defect.
 
-### `p13e-b03` implementation (in progress)
+### `p13e-b03` implementation (pre-tag consolidated fixes)
 - Default `BUILD_ID=p13e-b03`.
-- Isolated periodic serial beacon: `CYBERDECK_SERIAL_ALIVE BUILD_ID=p13e-b03 UPTIME=<seconds>` with late-attachment retries and `/run/serial-beacon.state` (`writer_state`, `last_ok_uptime`, `bytes_written`, `writes_ok`, `writes_fail`, `tty_present`, `mode`, `reason`), shown on console. Failures are nonblocking.
-- Per-probe isolated workers: `clk_summary`, `devices_deferred`, `udc`, `drm`, `fb`, `input`, each single-slot, recording `name`, `start_time`, `elapsed_time`, `state`, `pid`, `wchan`, `proc_state`, and `reason` to identify the blocked hardware probe.
-- Final markers: `CD_RUNTIME_300S_PASS` -> 20-second visible hold -> `CD_SHUTDOWN_REQUESTED` -> async bounded shutdown.
+- Single serialized persistent `/dev/ttyGS0` writer (beacon worker owns the FD; no concurrent full-`LOG_FILE` `cat` replay or `gs_close()` `kfifo_reset()` race) transmitting the 3-line `\r\n` beacon (`CYBERDECK_SERIAL_ALIVE` / `BUILD_ID=p13e-b03` / `UPTIME=<seconds>`) plus bounded incremental log chunks, capturing stderr to tmpfs, recording `tty_present` + `tty_mode` (`ls -ld`) + `writer_state` + `last_ok_uptime` + `bytes_written` + `writes_ok` + `writes_fail` + `reason` in `/run/serial-beacon.state`, shown on console. Failures are nonblocking.
+- Host capture ([Capture-DiagSerial.ps1](file:///d:/tab/CyberDeckOS/scripts/windows/Capture-DiagSerial.ps1)): `$serial.RtsEnable = $true`, raw `BaseStream.Read` into `FileStream` with periodic progress, reconnect loop until `$deadline`, strictly read-only.
+- Per-probe isolated workers: `clk_summary`, `devices_deferred`, `udc`, `drm`, `fb`, `input` (duplicate monolithic `diag_spawn_hw_snapshot_worker` retired from `main()`), each single-slot, recording `name`, `start_time`, `elapsed_time` (frozen on completion), `state`, `pid`, `wchan`, `proc_state` (parsed after `) `), `summary`, and `reason` to identify the blocked hardware probe.
+- Final markers: `CD_RUNTIME_300S_PASS` -> 20-second visible hold (`FINAL_HOLD_SEC` default `20`) -> `CD_SHUTDOWN_REQUESTED` -> async bounded shutdown (stops beacon + all 6 probe PIDs with zero `wait`).
 - No kernel or DTB configuration changes in `p13e-b03`.
 
 ### `p13e-b03` implementation constraints
 1. Do not modify working kernel or DTB configurations without evidence of a concrete defect.
 2. Prioritize identifying the blocked hardware probe (per-probe isolated workers: `clk_summary`, `devices_deferred`, `udc`, `drm`, `fb`, `input`; single-slot PID tracking).
 3. Treat USB serial transmission as nonblocking unless its failure indicates a broader USB defect.
-4. Do not start additional serial-only build cycles after `p13e-b03`.
+4. Do not start additional serial-only build cycles (`p13e-b04`) after `p13e-b03`.
 5. Preserve one verified rolling rollback (`p13d-b01`).
 6. Keep `allow_flash=false`.
 7. AI integration and major GUI redesign remain deferred.
 8. Do not expand the current scope.
 
-### Explicit Phase 13 closure criteria
-1. `p13e-b03` tablet-only CI `PASS` and physical validation `PASS` (no additional serial-only build cycles after `p13e-b03`).
-2. Blocked hardware probe identified with evidence from the isolated probe state records.
-3. Physical native Linux boot `PASS` (`p13e-b02` 300s runtime test, already `PASS`).
-4. Overall hardware integration validation remains `IN_PROGRESS` until display/GPU/probe results are evaluated.
-5. USB serial transmission is optional and nonblocking; its failure is not an OS gate unless it proves a broader USB defect.
-6. One verified rolling rollback preserved (`p13d-b01`); promote only after all mandatory closure criteria pass.
-7. `allow_flash=false`; no permanent flashing, formatting, or partition writes.
-8. All reusable regression tests pass.
-
-### After `p13e-b03` physical validation
-- Evaluate Phase 13 closure against the criteria above.
-- Evaluate readiness for Phase 14 native Debian integration. Do not start Phase 14 automatically.
+### Explicit Phase 13 Closure Criteria & Phase 14 Go/No-Go Gate
+1. `p13e-b03` tablet-only CI `PASS` and artifact verified locally (`SHA256SUMS` + `android_bootimg.py verify` + `tbx304l_dtb_verify.py --no-dtc`).
+2. Physical 300s TB-X304L runtime validation `PASS` emitting `CD_RUNTIME_300S_PASS`, holding summary visible for 20 seconds, then emitting `CD_SHUTDOWN_REQUESTED` and shutting down cleanly.
+3. Blocked hardware probe (`hw_snapshot=BUSY_OR_DSTATE pid=142` in `p13e-b02`) identified with concrete evidence (`probe name`, `wchan`, `proc_state`, `elapsed_time`) from the isolated per-probe workers.
+4. Physical native Linux boot `PASS` (`p13e-b02` 300s runtime test already `PASS`; `targets.tablet-tbx304l.boot = "PASS"`, `gui = "NOT_STARTED"`).
+5. Overall hardware integration validation remains `IN_PROGRESS` until display/GPU/probe results are evaluated.
+6. USB serial beacon/transmission is optional and nonblocking; failure is **not** a Phase 13 closure blocker unless it reveals a broader USB defect (zero additional serial-only builds after `p13e-b03`).
+7. One verified rolling rollback preserved (`p13d-b01`, commit `922359b2773c`, run `51368373543`, artifact `17677742955`); promote only after all mandatory closure criteria pass.
+8. `allow_flash=false`; no permanent flashing, formatting, or partition writes.
+9. All reusable regression tests pass.
+- **Go/No-Go Gate for Phase 14 (Native Debian Integration):** Proceed **GO** only when criteria 1–3 and 7–9 are met and the identified blocking probe is understood as non-fatal or has a targeted fix plan; do **not** start Phase 14 automatically.

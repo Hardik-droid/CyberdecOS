@@ -80,12 +80,20 @@ class TestTabletDiagInit(unittest.TestCase):
             self.assertIsNone(re.search(bad_pat, code), f"Forbidden pattern matched: {bad_pat}")
 
     def test_timeout_wraps_both_open_and_write_for_ttygs0(self) -> None:
-        m = re.search(r"^diag_usb_cdc_emit_once\(\)\s*\{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
-        self.assertIsNotNone(m)
-        body = m.group(1)
-        # Ensure redirection to DEV_TTYGS0 occurs inside `sh -c '...'`, NOT outside `timeout`
-        self.assertIn("timeout -k 1 2 sh -c 'exec cat -- \"$1\" > \"$2\"'", body)
-        self.assertIn("</dev/null", body)
+        # Serial writes are serialized solely through diag_serial_beacon_worker (persistent FD 3
+        # after bounded open check); diag_usb_worker must NOT call diag_usb_cdc_emit_once.
+        m_open = re.search(r"^diag_serial_open_fd_bounded\(\)\s*\{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(m_open)
+        open_body = m_open.group(1)
+        self.assertIn("timeout -k 1 2 sh -c ': > \"$1\"'", open_body)
+        self.assertIn("</dev/null", open_body)
+        self.assertIn("SERIAL_BEACON_ERR_FILE", open_body)
+        self.assertIn('exec 3>"${DEV_TTYGS0}"', open_body)
+
+        m_uw = re.search(r"^diag_usb_worker\(\)\s*\{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(m_uw)
+        uw_code = "\n".join(ln for ln in m_uw.group(1).splitlines() if not ln.lstrip().startswith("#"))
+        self.assertNotIn("diag_usb_cdc_emit_once", uw_code)
 
     def test_regression_empty_dev_mounts_devtmpfs_and_verifies_char(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -835,7 +843,7 @@ cat "${{LOG_FILE}}"
             "CD_RUNTIME_HOLD_BEGIN",
             "CD_RUNTIME_HOLD_END",
             "CD_SHUTDOWN_REQUESTED",
-            "CYBERDECK_SERIAL_ALIVE BUILD_ID=${BUILD_ID} UPTIME=${bc_uptime}",
+            "CYBERDECK_SERIAL_ALIVE\\r\\nBUILD_ID=%s\\r\\nUPTIME=%s\\r\\n",
             "CYBERDECK_RUNTIME_HOLD_SECONDS:-20",
         ):
             self.assertIn(marker, self.text)
@@ -846,6 +854,11 @@ cat "${{LOG_FILE}}"
         pos_sr = self.text.find('diag_emit "CD_SHUTDOWN_REQUESTED')
         pos_ab = self.text.find('diag_async_bounded_shutdown "diagnostic_complete"')
         self.assertTrue(0 < pos_pass < pos_hb < pos_he < pos_sr < pos_ab)
+        # Monolithic diag_spawn_hw_snapshot_worker must NOT be called inside main().
+        m_main = re.search(r"^main\(\)\s*\{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(m_main)
+        main_code = "\n".join(ln for ln in m_main.group(1).splitlines() if not ln.lstrip().startswith("#"))
+        self.assertNotIn("diag_spawn_hw_snapshot_worker", main_code)
         # Serial transmission is optional: beacon failures are trapped/ignored.
         self.assertIn("diag_serial_beacon_emit_once || true", self.text)
 
@@ -856,6 +869,11 @@ cat "${{LOG_FILE}}"
             (root / "run").mkdir()
             (root / "dev").mkdir()
             (root / "proc" / "uptime").write_text("42.00 80.00\n", encoding="utf-8")
+            (root / "run" / "usb-diag.state").write_text(
+                "state=ACTIVE\nreason=active\nudc=ci_hdrc.0\ngadget_state=not attached\nstages=09_OK\nattempts=1\n",
+                encoding="utf-8",
+            )
+            (root / "run" / "cyberdeck-diag.log").write_bytes(b"LOG_LINE_1\nLOG_LINE_2\n")
             rp = posix_path(root)
             script = f"""
 set -eu
@@ -865,35 +883,89 @@ CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
 DEV_OK=1
 RUN_OK=1
 diag_is_char_dev() {{ [ "$1" = "${{DEV_TTYGS0}}" ] && [ -f "${{DEV_TTYGS0}}" ]; }}
-# Late attachment: first attempt has no ttyGS0 node.
+# Late attachment 1: no ttyGS0 node yet.
 diag_serial_beacon_emit_once && exit 1 || true
 cat "${{SERIAL_BEACON_STATE_FILE}}"
-printf 'SEP\\n'
-# ttyGS0 appears later; write succeeds and records counters.
+printf 'SEP1\\n'
+# Late attachment 2: ttyGS0 appears, but UDC not configured yet.
 : > "${{DEV_TTYGS0}}"
-diag_serial_beacon_emit_once
+diag_serial_beacon_emit_once && exit 1 || true
 cat "${{SERIAL_BEACON_STATE_FILE}}"
-printf 'TTY_CONTENT=[%s]\\n' "$(cat "${{DEV_TTYGS0}}")"
+printf 'SEP2\\n'
+# Now UDC is configured: persistent FD 3 opens, writes 3-line CRLF beacon + bounded incremental chunk.
+printf 'state=ACTIVE\\nreason=active\\nudc=ci_hdrc.0\\ngadget_state=configured\\nstages=09_OK\\nattempts=1\\n' > "${{USB_STATE_FILE}}"
+diag_serial_beacon_emit_once
+[ "${{SERIAL_BEACON_FD_OPEN}}" -eq 1 ]
+cat "${{SERIAL_BEACON_STATE_FILE}}"
+# Second tick reuses persistent FD 3 and does not re-send already-sent log bytes.
+printf 'SEP3\\n'
+diag_serial_beacon_emit_once
+[ "${{SERIAL_BEACON_FD_OPEN}}" -eq 1 ]
+cat "${{SERIAL_BEACON_STATE_FILE}}"
+diag_serial_close_fd
 """
             r = run_sh(script)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn("writer_state=WAITING_TTY", r.stdout)
-            self.assertIn("tty_present=no", r.stdout)
-            self.assertIn("reason=ttyGS0_absent", r.stdout)
-            self.assertIn("SEP", r.stdout)
+            self.assertIn("tty_present=0", r.stdout)
+            self.assertIn("reason=ttygs0_missing", r.stdout)
+            self.assertIn("writer_state=WAIT_UDC", r.stdout)
+            self.assertIn("reason=udc_not_configured", r.stdout)
             self.assertIn("writer_state=ACTIVE", r.stdout)
-            self.assertIn("tty_present=yes", r.stdout)
-            self.assertIn("writes_ok=1", r.stdout)
+            self.assertIn("tty_present=1", r.stdout)
+            self.assertIn("tty_mode=", r.stdout)
+            self.assertIn("writes_ok=2", r.stdout)
             self.assertIn("last_ok_uptime=42", r.stdout)
-            self.assertIn("mode=write_only", r.stdout)
-            self.assertIn("TTY_CONTENT=[CYBERDECK_SERIAL_ALIVE BUILD_ID=p13e-b03 UPTIME=42]", r.stdout)
+            self.assertIn("sent_bytes=22", r.stdout)
+            self.assertIn("reason=ok", r.stdout)
+            tty_bytes = (root / "dev" / "ttyGS0").read_bytes()
+            self.assertIn(b"CYBERDECK_SERIAL_ALIVE\r\nBUILD_ID=p13e-b03\r\nUPTIME=42\r\n", tty_bytes)
+            self.assertEqual(tty_bytes.count(b"LOG_LINE_1\n"), 1)
+
+    def test_p13e_b03_serial_beacon_captures_stderr_and_timeout(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "proc").mkdir()
+            (root / "run").mkdir()
+            (root / "dev").mkdir()
+            (root / "proc" / "uptime").write_text("15.00 30.00\n", encoding="utf-8")
+            (root / "dev" / "ttyGS0").write_text("", encoding="utf-8")
+            (root / "run" / "usb-diag.state").write_text(
+                "state=ACTIVE\nreason=active\nudc=ci_hdrc.0\ngadget_state=configured\nstages=09_OK\nattempts=1\n",
+                encoding="utf-8",
+            )
+            rp = posix_path(root)
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_TTYGS0}}" ]; }}
+timeout() {{
+  printf 'permission_denied_test\\n' >&2
+  return 1
+}}
+diag_serial_beacon_emit_once && exit 1 || true
+cat "${{SERIAL_BEACON_STATE_FILE}}"
+printf 'SEP\\n'
+timeout() {{ return 124; }}
+diag_serial_beacon_emit_once && exit 1 || true
+cat "${{SERIAL_BEACON_STATE_FILE}}"
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("reason=write_error:permission_denied_test", r.stdout)
+            self.assertIn("reason=open_or_write_timeout", r.stdout)
+            self.assertIn("writes_fail=2", r.stdout)
 
     def test_p13e_b03_per_probe_isolation_tracks_blocked_probe(self) -> None:
         for name in ("clk_summary", "devices_deferred", "udc", "drm", "fb", "input"):
             self.assertIn(name, self.text)
         for field in (
             "name=", "start_time=", "elapsed_time=", "state=",
-            "pid=", "wchan=", "proc_state=", "reason=",
+            "pid=", "wchan=", "proc_state=", "summary=", "reason=",
         ):
             self.assertIn(field, self.text)
         with tempfile.TemporaryDirectory() as td:
@@ -911,11 +983,11 @@ CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
 DEV_OK=1
 RUN_OK=1
 diag_is_char_dev() {{ return 1; }}
-# Use this shell PID with a synthetic /proc entry showing D-state wchan.
+# Use this shell PID with a synthetic /proc entry showing D-state wchan and spaces in (comm).
 FAKE_PID=$$
 mkdir -p "${{PROC_DIR}}/${{FAKE_PID}}"
 printf 'sysfs_read\\n' > "${{PROC_DIR}}/${{FAKE_PID}}/wchan"
-printf '%s (fb_worker) D 1 2 3\\n' "${{FAKE_PID}}" > "${{PROC_DIR}}/${{FAKE_PID}}/stat"
+printf '%s (fb worker test) D 1 2 3\\n' "${{FAKE_PID}}" > "${{PROC_DIR}}/${{FAKE_PID}}/stat"
 CONSOLE_OK=1
 diag_probe_set_tracking fb "${{FAKE_PID}}" 10
 diag_refresh_probe_states
@@ -933,6 +1005,51 @@ diag_emit_probe_summary
             self.assertIn("proc_state=D", r.stdout)
             self.assertIn("reason=d_state_wchan_sysfs_read", r.stdout)
             self.assertIn("probe_state name=fb", r.stdout)
+
+    def test_p13e_b03_completed_probe_freezes_elapsed_time_and_safe_halt_cleans_up(self) -> None:
+        m_halt = re.search(r"^diag_safe_halt\(\)\s*\{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(m_halt)
+        halt_body = m_halt.group(1)
+        self.assertIn("diag_stop_serial_beacon", halt_body)
+        self.assertIn("PROBE_NAMES", halt_body)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "proc").mkdir()
+            (root / "run" / "probes").mkdir(parents=True)
+            (root / "dev").mkdir()
+            (root / "proc" / "uptime").write_text("12.00 20.00\n", encoding="utf-8")
+            (root / "run" / "probes" / "udc.done").write_text(
+                "status=DONE\nreason=pre_usb_bind\nsummary=NONE_PRE_BIND\ndone_time=11\n",
+                encoding="utf-8",
+            )
+            rp = posix_path(root)
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ return 1; }}
+diag_probe_set_tracking udc 999999 10
+diag_refresh_probe_states
+cat "${{PROBE_STATE_DIR}}/udc.state"
+printf 'SEP\\n'
+# Advance uptime to 300s; elapsed_time MUST stay frozen at 1.
+printf '300.00 600.00\\n' > "${{PROC_DIR}}/uptime"
+diag_refresh_probe_states
+cat "${{PROBE_STATE_DIR}}/udc.state"
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            parts = r.stdout.split("SEP")
+            self.assertEqual(len(parts), 2)
+            for p in parts:
+                self.assertIn("elapsed_time=1", p)
+                self.assertIn("state=DONE", p)
+                self.assertIn("summary=NONE_PRE_BIND", p)
+                self.assertIn("reason=pre_usb_bind", p)
 
     def test_p13e_b03_single_slot_probe_no_unlimited_spawns(self) -> None:
         with tempfile.TemporaryDirectory() as td:
