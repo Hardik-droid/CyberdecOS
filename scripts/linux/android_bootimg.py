@@ -58,7 +58,7 @@ RESERVED_MEMORY_REGIONS: tuple[tuple[str, int, int], ...] = (
 
 DEFAULT_CMDLINE = (
     "console=ttyMSM1,115200n8 console=tty0 earlycon=msm_serial_dm,0x78b0000 "
-    "loglevel=7 clk_ignore_unused pd_ignore_unused cyberdeck.diag_timeout=120"
+    "loglevel=7 clk_ignore_unused pd_ignore_unused cyberdeck.diag_timeout=300"
 )
 
 

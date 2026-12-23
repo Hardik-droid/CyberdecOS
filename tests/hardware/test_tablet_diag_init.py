@@ -240,11 +240,11 @@ echo "WRONG_FSTYPE_FIXED_OK"
             (root / "proc").mkdir()
             rp = posix_path(root)
             cases = [
-                ("console=tty0", "120"),
+                ("console=tty0", "300"),
                 ("cyberdeck.diag_timeout=45", "45"),
                 ("cyberdeck.diag_timeout=3", "15"),
                 ("cyberdeck.diag_timeout=9999", "600"),
-                ("cyberdeck.diag_timeout=oops", "120"),
+                ("cyberdeck.diag_timeout=oops", "300"),
             ]
             for cmdline, expected in cases:
                 (root / "proc" / "cmdline").write_text(cmdline + "\n", encoding="utf-8")
@@ -293,12 +293,35 @@ echo "DELAYED_UDC_OK"
             self.assertIn("DELAYED_UDC_OK", r.stdout)
 
     def test_headless_mode_continues_without_console(self) -> None:
-        # Static + control-flow verification that console failure alone does NOT halt when RUN_OK=1.
-        self.assertIn('if ! diag_setup_console && [ "${RUN_OK}" -ne 1 ]; then', self.text)
-        self.assertIn('console_mode: HEADLESS', self.text)
+        # Static + dynamic verification that console failure alone does NOT halt when RUN_OK=1.
+        self.assertIn('elif [ "${RUN_OK}" -ne 1 ]; then', self.text)
+        self.assertIn("CD_STAGE_05_CONSOLE_READY_FAIL reason=console_unavailable_headless", self.text)
+        self.assertIn("console_mode: HEADLESS", self.text)
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            rp = self._prepare_mock_root(root, with_usb=False, cmdline="cyberdeck.diag_timeout=15")
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ] || [ "$1" = "${{DEV_NULL}}" ]; }}
+diag_setup_console() {{ CONSOLE_OK=0; return 1; }}
+diag_usb_worker() {{ diag_usb_cdc_setup || true; exit 0; }}
+sleep() {{ :; }}
+main
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            log_text = (root / "run" / "cyberdeck-diag.log").read_text(encoding="utf-8")
+            self.assertIn("CD_STAGE_05_CONSOLE_READY_FAIL reason=console_unavailable_headless", log_text)
+            self.assertIn("console_mode: HEADLESS", log_text)
+            self.assertIn("CD_STAGE_10_RUNTIME_READY", log_text)
+            self.assertIn("HEARTBEAT t=15s", log_text)
 
     def test_heartbeat_marks_and_snapshot_logging(self) -> None:
-        self.assertIn('HEARTBEAT_MARKS="1 5 10 15 30 60 120"', self.text)
+        self.assertIn('HEARTBEAT_MARKS="1 5 10 15 30 60 120 180 240 300"', self.text)
+        self.assertIn("DIAG_TIMEOUT_DEFAULT=300", self.text)
         with tempfile.TemporaryDirectory() as td:
             root = pathlib.Path(td)
             (root / "proc" / "bus" / "input").mkdir(parents=True)
@@ -309,6 +332,14 @@ echo "DELAYED_UDC_OK"
             (root / "run").mkdir()
             (root / "dev").mkdir()
             (root / "proc" / "uptime").write_text("10.05 38.12\n", encoding="utf-8")
+            (root / "proc" / "meminfo").write_text(
+                "MemTotal:        2048000 kB\nMemFree:          512000 kB\nMemAvailable:    1500000 kB\n",
+                encoding="utf-8",
+            )
+            (root / "proc" / "cpuinfo").write_text(
+                "processor\t: 0\nprocessor\t: 1\nprocessor\t: 2\nprocessor\t: 3\n",
+                encoding="utf-8",
+            )
             (root / "sys" / "kernel" / "debug" / "clk" / "clk_summary").write_text("hdr\nclk1\nclk2\n", encoding="utf-8")
             (root / "sys" / "kernel" / "debug" / "devices_deferred").write_text("1c00000.gpu\n", encoding="utf-8")
             (root / "sys" / "class" / "udc" / "78db000.usb" / "state").write_text("configured\n", encoding="utf-8")
@@ -316,14 +347,20 @@ echo "DELAYED_UDC_OK"
             (root / "sys" / "class" / "graphics" / "fb0" / "virtual_size").write_text("800,1280\n", encoding="utf-8")
             (root / "proc" / "bus" / "input" / "devices").write_text('N: Name="goodix-ts"\n', encoding="utf-8")
             (root / "dev" / "kmsg").write_text("", encoding="utf-8")
+            (root / "run" / "usb-diag.state").write_text(
+                "state=FAILED\nreason=configfs_dir_missing\nudc=none\ngadget_state=unavailable\nstages=06_FAIL:configfs_dir_missing\nattempts=1\n",
+                encoding="utf-8",
+            )
             rp = posix_path(root)
             script = f"""
 set -eu
 CYBERDECK_DIAG_SOURCE_ONLY=1
 CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+CYBERDECK_BUILD_ID='p13e-test-99'
 . '{self.init_posix}'
 DEV_OK=1
 RUN_OK=1
+BOOT_ID='test-boot-id-123'
 diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ]; }}
 diag_log_heartbeat_snapshot 10
 cat "${{LOG_FILE}}"
@@ -332,18 +369,330 @@ cat "${{LOG_FILE}}"
             self.assertEqual(r.returncode, 0, r.stderr)
             out = r.stdout
             for needle in (
-                "HEARTBEAT t=10s",
+                "HEARTBEAT t=10s hb_count=1 build_id=p13e-test-99 boot_id=test-boot-id-123",
+                "hb_ram: total='2048000 kB' avail='1500000 kB' free='512000 kB'",
+                "hb_cpu_count: 4",
                 "hb_clk_summary_lines: 3",
                 "hb_deferred: 1c00000.gpu",
                 "hb_deferred_count: 1",
+                "hb_usb_diag: state=FAILED udc=none gadget_state=unavailable reason=configfs_dir_missing stages=06_FAIL:configfs_dir_missing attempts=1",
                 "hb_usb_udc: 78db000.usb state=configured",
                 "hb_drm: card0-DSI-1 status=connected",
                 "hb_fb: fb0 virtual_size=800,1280",
+                'hb_touchscreen: "goodix-ts"',
                 "hb_input_count: 1",
             ):
                 self.assertIn(needle, out)
             kmsg_text = (root / "dev" / "kmsg").read_text(encoding="utf-8")
-            self.assertIn("<6>[cyberdeck-diag] HEARTBEAT t=10s", kmsg_text)
+            self.assertIn("<6>[cyberdeck-diag] HEARTBEAT t=10s hb_count=1 build_id=p13e-test-99 boot_id=test-boot-id-123", kmsg_text)
+
+    def test_build_and_boot_id_startup_and_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "proc" / "sys" / "kernel" / "random").mkdir(parents=True)
+            (root / "proc" / "sys" / "kernel" / "random" / "boot_id").write_text(
+                "11111111-2222-3333-4444-555555555555\n", encoding="utf-8"
+            )
+            (root / "proc" / "uptime").write_text("4.20 12.00\n", encoding="utf-8")
+            rp = posix_path(root)
+
+            # Default BUILD_ID and real boot_id
+            r1 = run_sh(f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+diag_init_boot_id
+printf 'BUILD=%s BOOT=%s' "${{BUILD_ID}}" "${{BOOT_ID}}"
+""")
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            self.assertEqual(r1.stdout.strip(), "BUILD=p13e-b01 BOOT=11111111-2222-3333-4444-555555555555")
+
+            # Custom BUILD_ID and fallback boot_id when file is absent
+            (root / "proc" / "sys" / "kernel" / "random" / "boot_id").unlink()
+            r2 = run_sh(f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+CYBERDECK_BUILD_ID='p13e-custom-07'
+. '{self.init_posix}'
+uname() {{ printf '6.12.0-tbx304l\\n'; }}
+diag_init_boot_id
+printf 'BUILD=%s BOOT=%s' "${{BUILD_ID}}" "${{BOOT_ID}}"
+""")
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertIn("BUILD=p13e-custom-07", r2.stdout)
+            self.assertIn("BOOT=6.12.0-tbx304l-4.20-", r2.stdout)
+
+    def test_usb_stage_failure_reasons_logged_explicitly(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "proc").mkdir()
+            (root / "run").mkdir()
+            (root / "sys" / "class" / "udc").mkdir(parents=True)
+            (root / "dev").mkdir()
+            (root / "dev" / "kmsg").write_text("", encoding="utf-8")
+            rp = posix_path(root)
+
+            # Case 1: configfs directory missing
+            r1 = run_sh(f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ]; }}
+diag_usb_cdc_setup && exit 1 || true
+cat "${{USB_STATE_FILE}}"
+cat "${{LOG_FILE}}"
+""")
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            self.assertIn("state=FAILED", r1.stdout)
+            self.assertIn("reason=configfs_dir_missing", r1.stdout)
+            self.assertIn("CD_STAGE_06_CONFIGFS_READY_FAIL reason=configfs_dir_missing", r1.stdout)
+
+            # Case 2: configfs exists but usb_gadget subsystem missing
+            (root / "sys" / "kernel" / "config").mkdir(parents=True)
+            (root / "proc" / "mounts").write_text(
+                f"configfs {rp}/sys/kernel/config configfs nodev,noexec,nosuid 0 0\n",
+                encoding="utf-8",
+            )
+            (root / "run" / "cyberdeck-diag.log").write_text("", encoding="utf-8")
+            r2 = run_sh(f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ]; }}
+diag_usb_cdc_setup && exit 1 || true
+cat "${{USB_STATE_FILE}}"
+cat "${{LOG_FILE}}"
+""")
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            self.assertIn("state=FAILED", r2.stdout)
+            self.assertIn("reason=usb_gadget_subsystem_missing", r2.stdout)
+            self.assertIn("CD_STAGE_06_CONFIGFS_READY_FAIL reason=usb_gadget_subsystem_missing", r2.stdout)
+
+            # Case 3: configfs + usb_gadget ready, no UDC controller -> WAIT
+            (root / "sys" / "kernel" / "config" / "usb_gadget").mkdir(parents=True)
+            (root / "run" / "cyberdeck-diag.log").write_text("", encoding="utf-8")
+            r3 = run_sh(f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ]; }}
+diag_usb_cdc_setup && exit 1 || true
+cat "${{USB_STATE_FILE}}"
+cat "${{LOG_FILE}}"
+""")
+            self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+            self.assertIn("state=WAIT", r3.stdout)
+            self.assertIn("reason=no_udc_controller", r3.stdout)
+            self.assertIn("CD_STAGE_06_CONFIGFS_READY", r3.stdout)
+            self.assertIn("CD_STAGE_07_UDC_DISCOVERED_FAIL reason=no_udc_controller", r3.stdout)
+
+            # Case 4: UDC discovered, acm.gs0 mkdir fails -> FAILED
+            (root / "sys" / "class" / "udc" / "78db000.usb").mkdir(parents=True)
+            (root / "run" / "cyberdeck-diag.log").write_text("", encoding="utf-8")
+            r4 = run_sh(f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ]; }}
+mkdir() {{
+  case "$*" in
+    *functions/acm.gs0*) return 1 ;;
+  esac
+  command mkdir "$@"
+}}
+diag_usb_cdc_setup && exit 1 || true
+cat "${{USB_STATE_FILE}}"
+cat "${{LOG_FILE}}"
+""")
+            self.assertEqual(r4.returncode, 0, r4.stdout + r4.stderr)
+            self.assertIn("state=FAILED", r4.stdout)
+            self.assertIn("reason=acm_function_unavailable", r4.stdout)
+            self.assertIn("CD_STAGE_07_UDC_DISCOVERED udc=78db000.usb", r4.stdout)
+            self.assertIn("CD_STAGE_08_GADGET_CONFIGURED_FAIL reason=acm_function_unavailable", r4.stdout)
+
+            # Case 5: UDC bind fails -> WAIT
+            (root / "run" / "cyberdeck-diag.log").write_text("", encoding="utf-8")
+            r5 = run_sh(f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+DEV_OK=1
+RUN_OK=1
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ]; }}
+timeout() {{ return 1; }}
+diag_usb_cdc_setup && exit 1 || true
+cat "${{USB_STATE_FILE}}"
+cat "${{LOG_FILE}}"
+""")
+            self.assertEqual(r5.returncode, 0, r5.stdout + r5.stderr)
+            self.assertIn("state=WAIT", r5.stdout)
+            self.assertIn("reason=udc_bind_failed_78db000.usb", r5.stdout)
+            self.assertIn("CD_STAGE_08_GADGET_CONFIGURED", r5.stdout)
+            self.assertIn("CD_STAGE_09_GADGET_BOUND_FAIL reason=udc_bind_failed_78db000.usb", r5.stdout)
+
+    def _prepare_mock_root(self, root: pathlib.Path, with_usb: bool, cmdline: str = "console=tty0") -> str:
+        (root / "proc" / "sys" / "kernel" / "random").mkdir(parents=True)
+        (root / "proc" / "bus" / "input").mkdir(parents=True)
+        (root / "sys" / "kernel" / "debug" / "clk").mkdir(parents=True)
+        (root / "sys" / "class" / "drm" / "card0-DSI-1").mkdir(parents=True)
+        (root / "sys" / "class" / "graphics" / "fb0").mkdir(parents=True)
+        (root / "sys" / "class" / "udc").mkdir(parents=True)
+        (root / "dev").mkdir()
+        (root / "run").mkdir()
+        (root / "dev" / "kmsg").write_text("", encoding="utf-8")
+        (root / "proc" / "sys" / "kernel" / "random" / "boot_id").write_text(
+            "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n", encoding="utf-8"
+        )
+        (root / "proc" / "cmdline").write_text(cmdline + "\n", encoding="utf-8")
+        (root / "proc" / "uptime").write_text("5.00 19.00\n", encoding="utf-8")
+        (root / "proc" / "version").write_text("Linux version 6.12.0-tbx304l\n", encoding="utf-8")
+        (root / "proc" / "meminfo").write_text(
+            "MemTotal:        2048000 kB\nMemFree:          400000 kB\nMemAvailable:    1400000 kB\n",
+            encoding="utf-8",
+        )
+        (root / "proc" / "cpuinfo").write_text("processor\t: 0\nprocessor\t: 1\n", encoding="utf-8")
+        (root / "proc" / "bus" / "input" / "devices").write_text('N: Name="goodix-ts"\n', encoding="utf-8")
+        (root / "sys" / "kernel" / "debug" / "clk" / "clk_summary").write_text("h\nc1\n", encoding="utf-8")
+        (root / "sys" / "kernel" / "debug" / "devices_deferred").write_text("", encoding="utf-8")
+        (root / "sys" / "class" / "drm" / "card0-DSI-1" / "status").write_text("connected\n", encoding="utf-8")
+        (root / "sys" / "class" / "graphics" / "fb0" / "virtual_size").write_text("800,1280\n", encoding="utf-8")
+        rp = posix_path(root)
+        mounts = [
+            f"proc {rp}/proc proc nodev,noexec,nosuid 0 0",
+            f"devtmpfs {rp}/dev devtmpfs nosuid,noexec,mode=0755 0 0",
+            f"sysfs {rp}/sys sysfs nodev,noexec,nosuid 0 0",
+            f"tmpfs {rp}/run tmpfs nodev,noexec,nosuid,mode=0755,size=16m 0 0",
+        ]
+        if with_usb:
+            (root / "sys" / "kernel" / "config" / "usb_gadget").mkdir(parents=True)
+            (root / "sys" / "class" / "udc" / "78db000.usb").mkdir(parents=True)
+            (root / "sys" / "class" / "udc" / "78db000.usb" / "state").write_text("configured\n", encoding="utf-8")
+            mounts.append(f"configfs {rp}/sys/kernel/config configfs nodev,noexec,nosuid 0 0")
+        (root / "proc" / "mounts").write_text("\n".join(mounts) + "\n", encoding="utf-8")
+        return rp
+
+    def test_all_ten_stage_markers_in_order_and_default_300s_schedule(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            rp = self._prepare_mock_root(root, with_usb=True)
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+CYBERDECK_BUILD_ID='p13e-b01'
+. '{self.init_posix}'
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ] || [ "$1" = "${{DEV_NULL}}" ]; }}
+diag_setup_console() {{ CONSOLE_OK=1; return 0; }}
+diag_usb_worker() {{
+  diag_usb_cdc_setup || true
+  exit 0
+}}
+# Replace only sleep so the full 300s schedule executes instantaneously, and let worker finish before shutdown.
+sleep() {{ :; }}
+main
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            log_text = (root / "run" / "cyberdeck-diag.log").read_text(encoding="utf-8")
+            kmsg_text = (root / "dev" / "kmsg").read_text(encoding="utf-8")
+
+            # Early & runtime stages strictly in chronological order on BOTH log and kmsg
+            core_order = [
+                "CD_STAGE_01_INIT_ENTERED",
+                "CD_STAGE_02_PROC_MOUNTED",
+                "CD_STAGE_03_DEVTMPFS_READY",
+                "CD_STAGE_04_SYSFS_READY",
+                "CD_STAGE_05_CONSOLE_READY",
+                "CD_STAGE_10_RUNTIME_READY",
+            ]
+            for sink_name, text in (("log", log_text), ("kmsg", kmsg_text)):
+                positions = [text.find(marker) for marker in core_order]
+                for marker, pos in zip(core_order, positions):
+                    self.assertGreaterEqual(pos, 0, f"Missing {marker} in {sink_name}")
+                self.assertEqual(positions, sorted(positions), f"Out-of-order stages in {sink_name}: {positions}")
+
+            # USB stages 06..09 also emitted and recorded in state
+            for marker in (
+                "CD_STAGE_06_CONFIGFS_READY",
+                "CD_STAGE_07_UDC_DISCOVERED",
+                "CD_STAGE_08_GADGET_CONFIGURED",
+                "CD_STAGE_09_GADGET_BOUND",
+            ):
+                self.assertIn(marker, log_text)
+                self.assertIn(marker, kmsg_text)
+
+            # Exact 300s monotonic heartbeat schedule: 1 5 10 15 30 60 120 180 240 300
+            expected_marks = [1, 5, 10, 15, 30, 60, 120, 180, 240, 300]
+            for idx, mark in enumerate(expected_marks, start=1):
+                self.assertIn(f"HEARTBEAT t={mark}s hb_count={idx} build_id=p13e-b01 boot_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", log_text)
+
+            self.assertIn("FINAL_SUMMARY build_id=p13e-b01 boot_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee timeout_s=300 elapsed_s=300 hb_count=10", log_text)
+            self.assertIn("CD_DIAG_SHUTDOWN build_id=p13e-b01 boot_id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", log_text)
+            self.assertIn("SAFE_HALT reason=diagnostic_complete", log_text)
+
+    def test_nonblocking_usb_worker_heartbeats_continue_on_usb_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            rp = self._prepare_mock_root(root, with_usb=False, cmdline="cyberdeck.diag_timeout=15")
+            script = f"""
+set -eu
+CYBERDECK_DIAG_SOURCE_ONLY=1
+CYBERDECK_DIAG_ROOT_PREFIX='{rp}'
+. '{self.init_posix}'
+diag_is_char_dev() {{ [ "$1" = "${{DEV_KMSG}}" ] || [ "$1" = "${{DEV_NULL}}" ]; }}
+diag_setup_console() {{ CONSOLE_OK=1; return 0; }}
+diag_usb_worker() {{
+  diag_usb_cdc_setup || true
+  exit 0
+}}
+sleep() {{ command sleep 0.05; }}
+main
+"""
+            r = run_sh(script)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            log_text = (root / "run" / "cyberdeck-diag.log").read_text(encoding="utf-8")
+            self.assertIn("CD_STAGE_06_CONFIGFS_READY_FAIL reason=configfs_dir_missing", log_text)
+            self.assertIn("CD_STAGE_10_RUNTIME_READY", log_text)
+            self.assertIn("HEARTBEAT t=15s hb_count=4", log_text)
+            self.assertIn("reason=configfs_dir_missing", log_text)
+            self.assertIn("CD_DIAG_SHUTDOWN", log_text)
+
+    def test_required_applets_covers_mv_rm_and_no_extra_tools(self) -> None:
+        m = re.search(r'^REQUIRED_APPLETS="([^"]+)"', self.text, re.MULTILINE)
+        self.assertIsNotNone(m)
+        applets = set(m.group(1).split())
+        self.assertIn("mv", applets)
+        self.assertIn("rm", applets)
+        code = "\n".join(ln for ln in self.lines if not ln.lstrip().startswith("#"))
+        for bad_tool in ("touch", "mktemp", "date", "stat", "pgrep", "pkill", "tee", "seq", "logger"):
+            self.assertIsNone(
+                re.search(rf"(?<![A-Za-z0-9_.-]){bad_tool}\s", code),
+                f"Unlisted external utility referenced: {bad_tool}",
+            )
+
+    def test_no_premature_dev_null_in_stage_helpers(self) -> None:
+        for fn_name in ("diag_emit_stage", "diag_flush_early_buffers", "diag_init_boot_id", "diag_write_usb_state"):
+            m = re.search(rf"^{fn_name}\(\)\s*\{{(.*?)^\}}", self.text, re.MULTILINE | re.DOTALL)
+            self.assertIsNotNone(m, f"Function {fn_name} not found")
+            body = m.group(1)
+            # Every /dev/null reference must appear strictly inside a DEV_OK=1 guarded branch
+            if "/dev/null" in body:
+                self.assertIn('if [ "${DEV_OK}" -eq 1 ]', body, f"Unguarded /dev/null in {fn_name}")
 
 
 if __name__ == "__main__":

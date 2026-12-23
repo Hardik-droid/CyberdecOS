@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Fail-closed pre-compilation kernel .config auditor for TB-X304L Phase 13D.
+"""Fail-closed pre-compilation kernel .config auditor for TB-X304L Phase 13E.
 
 Validates the merged & olddefconfig-resolved .config BEFORE expensive ARM64
 Image.gz compilation. Rejects:
   - Missing or non-built-in (=m or unset) required hardware providers
     including CONFIG_MSM_GCC_8917, CONFIG_PINCTRL_MSM8917,
-    CONFIG_PHY_QCOM_USB_HS_28NM, and CONFIG_CHARGER_QCOM_SMBCHG.
+    CONFIG_PHY_QCOM_USB_HS_28NM, CONFIG_CHARGER_QCOM_SMBCHG, and the
+    verified Phase 13E USB/ConfigFS/SMBCHG guard symbols
+    (CONFIG_USB_CHIPIDEA_MSM, CONFIG_CONFIGFS_FS, CONFIG_USB_LIBCOMPOSITE,
+    CONFIG_USB_U_SERIAL, CONFIG_QCOM_PMIC_SEC_WRITE).
   - Mutually-exclusive CONFIG_DRM_SIMPLEDRM=y + CONFIG_FB_SIMPLE=y.
 """
 
@@ -64,10 +67,15 @@ REQUIRED_BUILTIN: tuple[str, ...] = (
     "CONFIG_TOUCHSCREEN_GOODIX",
     # USB ChipIdea, 28nm Femto PHY, SMBCHG extcon/vbus & CDC-ACM gadget
     "CONFIG_USB_CHIPIDEA",
+    "CONFIG_USB_CHIPIDEA_MSM",
     "CONFIG_USB_CHIPIDEA_UDC",
     "CONFIG_PHY_QCOM_USB_HS_28NM",
     "CONFIG_CHARGER_QCOM_SMBCHG",
+    "CONFIG_QCOM_PMIC_SEC_WRITE",
     "CONFIG_USB_GADGET",
+    "CONFIG_CONFIGFS_FS",
+    "CONFIG_USB_LIBCOMPOSITE",
+    "CONFIG_USB_U_SERIAL",
     "CONFIG_USB_CONFIGFS",
     "CONFIG_USB_CONFIGFS_ACM",
     "CONFIG_USB_F_ACM",
@@ -96,7 +104,7 @@ def audit_kconfig(config_values: dict[str, str]) -> tuple[list[str], list[str]]:
 
     y_count = sum(1 for v in config_values.values() if v == "y")
     m_count = sum(1 for v in config_values.values() if v == "m")
-    report_lines.append("# TB-X304L Phase 13D PRE-COMPILE Kernel Config Audit (msm89x7-mainline/linux @ ff52314fba7f)")
+    report_lines.append("# TB-X304L Phase 13E PRE-COMPILE Kernel Config Audit (msm89x7-mainline/linux @ ff52314fba7f)")
     report_lines.append(f"# Built-in count (=y): {y_count}")
     report_lines.append(f"# Module count (=m): {m_count}")
 
@@ -129,7 +137,7 @@ def audit_kconfig(config_values: dict[str, str]) -> tuple[list[str], list[str]]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Fail-closed Kconfig auditor for TB-X304L Phase 13D")
+    parser = argparse.ArgumentParser(description="Fail-closed Kconfig auditor for TB-X304L Phase 13E")
     parser.add_argument("--config", required=True, type=pathlib.Path)
     parser.add_argument("--report-out", type=pathlib.Path, default=None)
     args = parser.parse_args()

@@ -34,20 +34,45 @@ DEV_CONSOLE="${DEV_DIR}/console"
 DEV_KMSG="${DEV_DIR}/kmsg"
 DEV_TTYGS0="${DEV_DIR}/ttyGS0"
 USB_GADGET_DIR="${CONFIGFS_DIR}/usb_gadget/cyberdeck_diag"
-HEARTBEAT_MARKS="1 5 10 15 30 60 120"
+USB_STATE_FILE="${RUN_DIR}/usb-diag.state"
+USB_STOP_FILE="${RUN_DIR}/usb-diag.stop"
+HEARTBEAT_MARKS="1 5 10 15 30 60 120 180 240 300"
 
+BUILD_ID="${CYBERDECK_BUILD_ID:-p13e-b01}"
+BOOT_ID="UNINITIALIZED"
 CONSOLE_OK=0
 RUN_OK=0
 DEV_OK=0
+EARLY_TRACKING=0
+EARLY_CONSOLE_BUF=""
+EARLY_LOG_BUF=""
+EARLY_KMSG_BUF=""
+SHUTDOWN_EMITTED=0
 FATAL_REASON=""
+HB_COUNT=0
 USB_UDC_NAME=""
 USB_GADGET_ACTIVE=0
-DIAG_TIMEOUT_DEFAULT=120
+USB_WORKER_PID=""
+USB_STATE="WAIT"
+USB_REASON="not_started"
+USB_STAGES_LIST=""
+USB_ATTEMPTS=0
+USB_S06_KEY=""
+USB_S07_KEY=""
+USB_S08_KEY=""
+USB_S09_KEY=""
+ST_USB_STATE="WAIT"
+ST_USB_REASON="not_started"
+ST_USB_UDC="none"
+ST_USB_GADGET_STATE="unavailable"
+ST_USB_STAGES="none"
+ST_USB_ATTEMPTS="0"
+DIAG_TIMEOUT_DEFAULT=300
 DIAG_TIMEOUT_MIN=15
 DIAG_TIMEOUT_MAX=600
 DIAG_TIMEOUT="${DIAG_TIMEOUT_DEFAULT}"
 
-REQUIRED_APPLETS="sh mount umount ls cat cp mkdir chmod ln echo tr grep head tail dmesg uname sleep timeout poweroff halt reboot sync find readlink awk sed printf basename dirname wc sort cut"
+REQUIRED_APPLETS="sh mount umount ls cat cp mv rm mkdir chmod ln echo tr grep head tail dmesg uname sleep timeout poweroff halt reboot sync find readlink awk sed printf basename dirname wc sort cut"
 
 diag_is_pid1() {
     if [ "$$" -eq 1 ]; then
@@ -115,13 +140,219 @@ diag_emit() {
     fi
 }
 
+diag_emit_stage() {
+    stage_msg="$1"
+    diag_flush_early_buffers
+    line="[cyberdeck-diag] ${stage_msg}"
+    if [ "${CONSOLE_OK}" -eq 1 ]; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            printf '%s\n' "${line}" 2>/dev/null || CONSOLE_OK=0
+        else
+            printf '%s\n' "${line}" || CONSOLE_OK=0
+        fi
+    elif [ "${EARLY_TRACKING}" -eq 1 ]; then
+        EARLY_CONSOLE_BUF="${EARLY_CONSOLE_BUF}${line}
+"
+    fi
+    if [ "${RUN_OK}" -eq 1 ]; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            printf '%s\n' "${line}" >> "${LOG_FILE}" 2>/dev/null || true
+        else
+            printf '%s\n' "${line}" >> "${LOG_FILE}" || true
+        fi
+    elif [ "${EARLY_TRACKING}" -eq 1 ]; then
+        EARLY_LOG_BUF="${EARLY_LOG_BUF}${line}
+"
+    fi
+    if [ "${DEV_OK}" -eq 1 ] && [ -w "${DEV_KMSG}" ] && diag_is_char_dev "${DEV_KMSG}"; then
+        printf '%s\n' "<6>${line}" >> "${DEV_KMSG}" 2>/dev/null || true
+    elif [ "${EARLY_TRACKING}" -eq 1 ]; then
+        EARLY_KMSG_BUF="${EARLY_KMSG_BUF}<6>${line}
+"
+    fi
+}
+
+diag_flush_early_buffers() {
+    if [ "${CONSOLE_OK}" -eq 1 ] && [ -n "${EARLY_CONSOLE_BUF}" ]; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            printf '%s' "${EARLY_CONSOLE_BUF}" 2>/dev/null || CONSOLE_OK=0
+        else
+            printf '%s' "${EARLY_CONSOLE_BUF}" || CONSOLE_OK=0
+        fi
+        EARLY_CONSOLE_BUF=""
+    fi
+    if [ "${RUN_OK}" -eq 1 ] && [ -n "${EARLY_LOG_BUF}" ]; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            printf '%s' "${EARLY_LOG_BUF}" >> "${LOG_FILE}" 2>/dev/null || true
+        else
+            printf '%s' "${EARLY_LOG_BUF}" >> "${LOG_FILE}" || true
+        fi
+        EARLY_LOG_BUF=""
+    fi
+    if [ "${DEV_OK}" -eq 1 ] && [ -w "${DEV_KMSG}" ] && diag_is_char_dev "${DEV_KMSG}" && [ -n "${EARLY_KMSG_BUF}" ]; then
+        printf '%s' "${EARLY_KMSG_BUF}" >> "${DEV_KMSG}" 2>/dev/null || true
+        EARLY_KMSG_BUF=""
+    fi
+}
+
+diag_init_boot_id() {
+    raw_boot_id=""
+    if [ -r "${PROC_DIR}/sys/kernel/random/boot_id" ]; then
+        raw_boot_id="$(diag_read_sanitized_single_line "${PROC_DIR}/sys/kernel/random/boot_id")"
+        raw_boot_id="${raw_boot_id%% *}"
+    fi
+    case "${raw_boot_id}" in
+        ""|"UNAVAILABLE"|"UNREADABLE")
+            fb_rel="unknown"
+            if diag_find_cmd uname; then
+                if [ "${DEV_OK}" -eq 1 ]; then
+                    fb_rel="$(uname -r 2>/dev/null || printf 'unknown')"
+                else
+                    fb_rel="$(uname -r || printf 'unknown')"
+                fi
+            fi
+            fb_up="0"
+            if [ -r "${PROC_DIR}/uptime" ]; then
+                fb_up="$(diag_read_sanitized_single_line "${PROC_DIR}/uptime")"
+                fb_up="${fb_up%% *}"
+            fi
+            BOOT_ID="${fb_rel}-${fb_up}-$$"
+            ;;
+        *)
+            BOOT_ID="${raw_boot_id}"
+            ;;
+    esac
+}
+
+diag_write_usb_state() {
+    ws_state="$1"
+    ws_reason="$2"
+    ws_udc="${3:-none}"
+    ws_gstate="${4:-unavailable}"
+    ws_stages="${5:-none}"
+    ws_attempts="${6:-0}"
+    [ "${RUN_OK}" -eq 1 ] || return 0
+    tmp_state="${USB_STATE_FILE}.tmp.$$"
+    if [ "${DEV_OK}" -eq 1 ]; then
+        printf 'state=%s\nreason=%s\nudc=%s\ngadget_state=%s\nstages=%s\nattempts=%s\n' \
+            "${ws_state}" "${ws_reason}" "${ws_udc}" "${ws_gstate}" "${ws_stages}" "${ws_attempts}" > "${tmp_state}" 2>/dev/null || return 0
+        if diag_find_cmd mv; then
+            mv -f "${tmp_state}" "${USB_STATE_FILE}" 2>/dev/null || true
+        elif diag_find_cmd rm; then
+            rm -f "${tmp_state}" 2>/dev/null || true
+        fi
+    else
+        printf 'state=%s\nreason=%s\nudc=%s\ngadget_state=%s\nstages=%s\nattempts=%s\n' \
+            "${ws_state}" "${ws_reason}" "${ws_udc}" "${ws_gstate}" "${ws_stages}" "${ws_attempts}" > "${tmp_state}" || return 0
+        if diag_find_cmd mv; then
+            mv -f "${tmp_state}" "${USB_STATE_FILE}" || true
+        elif diag_find_cmd rm; then
+            rm -f "${tmp_state}" || true
+        fi
+    fi
+}
+
+diag_read_usb_state_file() {
+    ST_USB_STATE="WAIT"
+    ST_USB_REASON="worker_not_reported"
+    ST_USB_UDC="none"
+    ST_USB_GADGET_STATE="unavailable"
+    ST_USB_STAGES="none"
+    ST_USB_ATTEMPTS="0"
+    [ -r "${USB_STATE_FILE}" ] || return 0
+    _cr="$(printf '\r')"
+    while IFS='=' read -r st_k st_v || [ -n "${st_k}" ]; do
+        st_k="${st_k%"${_cr}"}"
+        st_v="${st_v%"${_cr}"}"
+        case "${st_k}" in
+            state) ST_USB_STATE="${st_v:-WAIT}" ;;
+            reason) ST_USB_REASON="${st_v:-unknown}" ;;
+            udc) ST_USB_UDC="${st_v:-none}" ;;
+            gadget_state) ST_USB_GADGET_STATE="${st_v:-unavailable}" ;;
+            stages) ST_USB_STAGES="${st_v:-none}" ;;
+            attempts) ST_USB_ATTEMPTS="${st_v:-0}" ;;
+        esac
+    done < "${USB_STATE_FILE}"
+}
+
+diag_usb_append_stage_tag() {
+    new_tag="$1"
+    case ",${USB_STAGES_LIST}," in
+        *,"${new_tag}",*) ;;
+        *)
+            if [ -z "${USB_STAGES_LIST}" ]; then
+                USB_STAGES_LIST="${new_tag}"
+            else
+                USB_STAGES_LIST="${USB_STAGES_LIST},${new_tag}"
+            fi
+            ;;
+    esac
+}
+
+diag_usb_record_stage() {
+    st_num="$1"
+    st_key="$2"
+    st_tag="$3"
+    st_msg="$4"
+    diag_usb_append_stage_tag "${st_tag}"
+    st_prev=""
+    case "${st_num}" in
+        06) st_prev="${USB_S06_KEY}"; USB_S06_KEY="${st_key}" ;;
+        07) st_prev="${USB_S07_KEY}"; USB_S07_KEY="${st_key}" ;;
+        08) st_prev="${USB_S08_KEY}"; USB_S08_KEY="${st_key}" ;;
+        09) st_prev="${USB_S09_KEY}"; USB_S09_KEY="${st_key}" ;;
+    esac
+    if [ "${st_prev}" != "${st_key}" ]; then
+        diag_emit_stage "${st_msg}"
+    fi
+}
+
 diag_log_heartbeat_snapshot() {
     hb_sec="$1"
+    if [ $# -ge 2 ]; then
+        hb_cnt="$2"
+    else
+        HB_COUNT=$((HB_COUNT + 1))
+        hb_cnt="${HB_COUNT}"
+    fi
     hb_uptime="UNAVAILABLE"
     if [ -r "${PROC_DIR}/uptime" ]; then
         hb_uptime="$(diag_read_sanitized_single_line "${PROC_DIR}/uptime")"
     fi
-    diag_emit "HEARTBEAT t=${hb_sec}s uptime='${hb_uptime}'"
+    diag_emit "HEARTBEAT t=${hb_sec}s hb_count=${hb_cnt} build_id=${BUILD_ID} boot_id=${BOOT_ID} uptime='${hb_uptime}'"
+
+    # RAM summary
+    hb_mem_total="UNAVAILABLE"
+    hb_mem_avail="UNAVAILABLE"
+    hb_mem_free="UNAVAILABLE"
+    if [ -r "${PROC_DIR}/meminfo" ]; then
+        _cr="$(printf '\r')"
+        while IFS= read -r hb_mline || [ -n "${hb_mline}" ]; do
+            hb_mline="${hb_mline%"${_cr}"}"
+            case "${hb_mline}" in
+                MemTotal:*) hb_mem_total="${hb_mline#MemTotal:}" ;;
+                MemAvailable:*) hb_mem_avail="${hb_mline#MemAvailable:}" ;;
+                MemFree:*) hb_mem_free="${hb_mline#MemFree:}" ;;
+            esac
+        done < "${PROC_DIR}/meminfo"
+        hb_mem_total="${hb_mem_total#"${hb_mem_total%%[![:space:]]*}"}"
+        hb_mem_avail="${hb_mem_avail#"${hb_mem_avail%%[![:space:]]*}"}"
+        hb_mem_free="${hb_mem_free#"${hb_mem_free%%[![:space:]]*}"}"
+    fi
+    diag_emit "hb_ram: total='${hb_mem_total}' avail='${hb_mem_avail}' free='${hb_mem_free}'"
+
+    # CPU count
+    if [ -r "${PROC_DIR}/cpuinfo" ]; then
+        hb_cpus=0
+        while IFS= read -r hb_cline || [ -n "${hb_cline}" ]; do
+            case "${hb_cline}" in
+                processor*:*) hb_cpus=$((hb_cpus + 1)) ;;
+            esac
+        done < "${PROC_DIR}/cpuinfo"
+        diag_emit "hb_cpu_count: ${hb_cpus}"
+    else
+        diag_emit "hb_cpu_count: UNAVAILABLE"
+    fi
 
     # Clock provider summary (debugfs if mounted/readable)
     if [ -r "${SYS_DIR}/kernel/debug/clk/clk_summary" ] && diag_find_cmd wc; then
@@ -145,6 +376,10 @@ diag_log_heartbeat_snapshot() {
     else
         diag_emit "hb_deferred_count: UNAVAILABLE"
     fi
+
+    # Background USB worker state (never blocks on USB)
+    diag_read_usb_state_file
+    diag_emit "hb_usb_diag: state=${ST_USB_STATE} udc=${ST_USB_UDC} gadget_state=${ST_USB_GADGET_STATE} reason=${ST_USB_REASON} stages=${ST_USB_STAGES} attempts=${ST_USB_ATTEMPTS}"
 
     # USB UDC enumeration
     hb_udc_found=0
@@ -175,16 +410,31 @@ diag_log_heartbeat_snapshot() {
     done
     [ "${hb_fb_found}" -eq 1 ] || diag_emit "hb_fb: NONE"
 
-    # Input device count
+    # Input device count & touchscreen discovery
     if [ -r "${PROC_DIR}/bus/input/devices" ]; then
         hb_in=0
+        hb_touch=""
         while IFS= read -r hb_in_line || [ -n "${hb_in_line}" ]; do
             case "${hb_in_line}" in
-                N:\ Name=*) hb_in=$((hb_in + 1)) ;;
+                N:\ Name=*)
+                    hb_in=$((hb_in + 1))
+                    case "${hb_in_line}" in
+                        *goodix*|*Goodix*|*touch*|*Touch*|*-ts*|*_ts*)
+                            ts_val="${hb_in_line#N: Name=}"
+                            if [ -z "${hb_touch}" ]; then
+                                hb_touch="${ts_val}"
+                            else
+                                hb_touch="${hb_touch},${ts_val}"
+                            fi
+                            ;;
+                    esac
+                    ;;
             esac
         done < "${PROC_DIR}/bus/input/devices"
+        diag_emit "hb_touchscreen: ${hb_touch:-NONE}"
         diag_emit "hb_input_count: ${hb_in}"
     else
+        diag_emit "hb_touchscreen: UNAVAILABLE"
         diag_emit "hb_input_count: UNAVAILABLE"
     fi
 }
@@ -337,6 +587,14 @@ diag_safe_halt() {
     exit_code="$1"
     reason="$2"
 
+    diag_flush_early_buffers
+    if [ -n "${USB_WORKER_PID}" ]; then
+        diag_stop_usb_worker
+    fi
+    if [ "${SHUTDOWN_EMITTED}" -ne 1 ]; then
+        SHUTDOWN_EMITTED=1
+        diag_emit "CD_DIAG_SHUTDOWN build_id=${BUILD_ID} boot_id=${BOOT_ID} reason=${reason}"
+    fi
     diag_emit "SAFE_HALT reason=${reason} pid=$$"
 
     if ! diag_is_pid1; then
@@ -576,20 +834,52 @@ diag_parse_timeout() {
 
 diag_usb_cdc_setup() {
     # Strictly write-only CDC-ACM log stream (NO getty, NO sh, NO stdin read, NO telnetd/httpd/sshd).
+    USB_ATTEMPTS=$((USB_ATTEMPTS + 1))
+    USB_STATE="WAIT"
+    USB_REASON="checking"
+
     if [ ! -d "${CONFIGFS_DIR}" ]; then
-        diag_emit "usb_diag: WAIT (/sys/kernel/config missing)"
+        USB_STATE="FAILED"
+        USB_REASON="configfs_dir_missing"
+        diag_usb_record_stage "06" "FAIL:${USB_REASON}" "06_FAIL:${USB_REASON}" "CD_STAGE_06_CONFIGFS_READY_FAIL reason=${USB_REASON}"
+        diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "none" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+        diag_emit "usb_diag: FAILED (${USB_REASON})"
         return 1
     fi
     if ! diag_is_mounted_fstype "${CONFIGFS_DIR}" configfs; then
-        if ! diag_find_cmd mount || ! mount -t configfs -o nodev,noexec,nosuid configfs "${CONFIGFS_DIR}" 2>/dev/null; then
-            diag_emit "usb_diag: WAIT (configfs mount failed)"
+        if ! diag_find_cmd mount; then
+            USB_STATE="FAILED"
+            USB_REASON="mount_command_missing_configfs"
+            diag_usb_record_stage "06" "FAIL:${USB_REASON}" "06_FAIL:${USB_REASON}" "CD_STAGE_06_CONFIGFS_READY_FAIL reason=${USB_REASON}"
+            diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "none" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+            diag_emit "usb_diag: FAILED (${USB_REASON})"
+            return 1
+        fi
+        if [ "${DEV_OK}" -eq 1 ]; then
+            mount_ok=0
+            mount -t configfs -o nodev,noexec,nosuid configfs "${CONFIGFS_DIR}" 2>/dev/null && mount_ok=1
+        else
+            mount_ok=0
+            mount -t configfs -o nodev,noexec,nosuid configfs "${CONFIGFS_DIR}" && mount_ok=1
+        fi
+        if [ "${mount_ok}" -ne 1 ]; then
+            USB_STATE="FAILED"
+            USB_REASON="configfs_mount_failed"
+            diag_usb_record_stage "06" "FAIL:${USB_REASON}" "06_FAIL:${USB_REASON}" "CD_STAGE_06_CONFIGFS_READY_FAIL reason=${USB_REASON}"
+            diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "none" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+            diag_emit "usb_diag: FAILED (${USB_REASON})"
             return 1
         fi
     fi
     if [ ! -d "${CONFIGFS_DIR}/usb_gadget" ]; then
-        diag_emit "usb_diag: WAIT (usb_gadget subsystem missing)"
+        USB_STATE="FAILED"
+        USB_REASON="usb_gadget_subsystem_missing"
+        diag_usb_record_stage "06" "FAIL:${USB_REASON}" "06_FAIL:${USB_REASON}" "CD_STAGE_06_CONFIGFS_READY_FAIL reason=${USB_REASON}"
+        diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "none" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+        diag_emit "usb_diag: FAILED (${USB_REASON})"
         return 1
     fi
+    diag_usb_record_stage "06" "OK" "06_OK" "CD_STAGE_06_CONFIGFS_READY"
 
     udc_found=""
     for udc_entry in "${SYS_DIR}"/class/udc/*; do
@@ -598,44 +888,234 @@ diag_usb_cdc_setup() {
         break
     done
     if [ -z "${udc_found}" ]; then
-        diag_emit "usb_diag: WAIT (no UDC controller yet)"
+        USB_STATE="WAIT"
+        USB_REASON="no_udc_controller"
+        diag_usb_record_stage "07" "FAIL:${USB_REASON}" "07_FAIL:${USB_REASON}" "CD_STAGE_07_UDC_DISCOVERED_FAIL reason=${USB_REASON}"
+        diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "none" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+        diag_emit "usb_diag: WAIT (${USB_REASON})"
         return 1
     fi
+    diag_usb_record_stage "07" "OK:${udc_found}" "07_OK" "CD_STAGE_07_UDC_DISCOVERED udc=${udc_found}"
 
-    mkdir -p "${USB_GADGET_DIR}" 2>/dev/null || {
-        diag_emit "usb_diag: FAILED (mkdir gadget)"
-        return 1
-    }
-    printf '%s\n' "0x1d6b" > "${USB_GADGET_DIR}/idVendor" 2>/dev/null || true
-    printf '%s\n' "0x0104" > "${USB_GADGET_DIR}/idProduct" 2>/dev/null || true
-    printf '%s\n' "0x0100" > "${USB_GADGET_DIR}/bcdDevice" 2>/dev/null || true
-    printf '%s\n' "0x0200" > "${USB_GADGET_DIR}/bcdUSB" 2>/dev/null || true
-    mkdir -p "${USB_GADGET_DIR}/strings/0x409" 2>/dev/null || true
-    printf '%s\n' "CYBERDECK-DIAG" > "${USB_GADGET_DIR}/strings/0x409/serialnumber" 2>/dev/null || true
-    printf '%s\n' "CyberDeck OS" > "${USB_GADGET_DIR}/strings/0x409/manufacturer" 2>/dev/null || true
-    printf '%s\n' "TB-X304L Read-Only Diagnostics" > "${USB_GADGET_DIR}/strings/0x409/product" 2>/dev/null || true
-    mkdir -p "${USB_GADGET_DIR}/configs/c.1/strings/0x409" 2>/dev/null || true
-    printf '%s\n' "CDC-ACM Write-Only Log" > "${USB_GADGET_DIR}/configs/c.1/strings/0x409/configuration" 2>/dev/null || true
-    printf '%s\n' "250" > "${USB_GADGET_DIR}/configs/c.1/MaxPower" 2>/dev/null || true
+    if [ "${DEV_OK}" -eq 1 ]; then
+        mkdir -p "${USB_GADGET_DIR}" 2>/dev/null || {
+            USB_STATE="FAILED"
+            USB_REASON="gadget_mkdir_failed"
+            diag_usb_record_stage "08" "FAIL:${USB_REASON}" "08_FAIL:${USB_REASON}" "CD_STAGE_08_GADGET_CONFIGURED_FAIL reason=${USB_REASON}"
+            diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "${udc_found}" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+            diag_emit "usb_diag: FAILED (${USB_REASON})"
+            return 1
+        }
+        printf '%s\n' "0x1d6b" > "${USB_GADGET_DIR}/idVendor" 2>/dev/null || true
+        printf '%s\n' "0x0104" > "${USB_GADGET_DIR}/idProduct" 2>/dev/null || true
+        printf '%s\n' "0x0100" > "${USB_GADGET_DIR}/bcdDevice" 2>/dev/null || true
+        printf '%s\n' "0x0200" > "${USB_GADGET_DIR}/bcdUSB" 2>/dev/null || true
+        mkdir -p "${USB_GADGET_DIR}/strings/0x409" 2>/dev/null || true
+        printf '%s\n' "CYBERDECK-DIAG" > "${USB_GADGET_DIR}/strings/0x409/serialnumber" 2>/dev/null || true
+        printf '%s\n' "CyberDeck OS" > "${USB_GADGET_DIR}/strings/0x409/manufacturer" 2>/dev/null || true
+        printf '%s\n' "TB-X304L Read-Only Diagnostics" > "${USB_GADGET_DIR}/strings/0x409/product" 2>/dev/null || true
+        mkdir -p "${USB_GADGET_DIR}/configs/c.1/strings/0x409" 2>/dev/null || true
+        printf '%s\n' "CDC-ACM Write-Only Log" > "${USB_GADGET_DIR}/configs/c.1/strings/0x409/configuration" 2>/dev/null || true
+        printf '%s\n' "250" > "${USB_GADGET_DIR}/configs/c.1/MaxPower" 2>/dev/null || true
 
-    if ! mkdir -p "${USB_GADGET_DIR}/functions/acm.gs0" 2>/dev/null; then
-        diag_emit "usb_diag: UNAVAILABLE (functions/acm.gs0 unavailable; check CONFIG_USB_CONFIGFS_ACM)"
-        return 1
-    fi
-    if [ ! -e "${USB_GADGET_DIR}/configs/c.1/acm.gs0" ]; then
-        if ! ln -s "${USB_GADGET_DIR}/functions/acm.gs0" "${USB_GADGET_DIR}/configs/c.1/acm.gs0" 2>/dev/null; then
-            diag_emit "usb_diag: FAILED (symlink acm.gs0)"
+        if ! mkdir -p "${USB_GADGET_DIR}/functions/acm.gs0" 2>/dev/null; then
+            USB_STATE="FAILED"
+            USB_REASON="acm_function_unavailable"
+            diag_usb_record_stage "08" "FAIL:${USB_REASON}" "08_FAIL:${USB_REASON}" "CD_STAGE_08_GADGET_CONFIGURED_FAIL reason=${USB_REASON}"
+            diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "${udc_found}" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+            diag_emit "usb_diag: FAILED (${USB_REASON})"
             return 1
         fi
+        if [ ! -e "${USB_GADGET_DIR}/configs/c.1/acm.gs0" ]; then
+            if ! ln -s "${USB_GADGET_DIR}/functions/acm.gs0" "${USB_GADGET_DIR}/configs/c.1/acm.gs0" 2>/dev/null; then
+                USB_STATE="FAILED"
+                USB_REASON="acm_symlink_failed"
+                diag_usb_record_stage "08" "FAIL:${USB_REASON}" "08_FAIL:${USB_REASON}" "CD_STAGE_08_GADGET_CONFIGURED_FAIL reason=${USB_REASON}"
+                diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "${udc_found}" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+                diag_emit "usb_diag: FAILED (${USB_REASON})"
+                return 1
+            fi
+        fi
+    else
+        mkdir -p "${USB_GADGET_DIR}" || {
+            USB_STATE="FAILED"
+            USB_REASON="gadget_mkdir_failed"
+            diag_usb_record_stage "08" "FAIL:${USB_REASON}" "08_FAIL:${USB_REASON}" "CD_STAGE_08_GADGET_CONFIGURED_FAIL reason=${USB_REASON}"
+            diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "${udc_found}" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+            diag_emit "usb_diag: FAILED (${USB_REASON})"
+            return 1
+        }
+        printf '%s\n' "0x1d6b" > "${USB_GADGET_DIR}/idVendor" || true
+        printf '%s\n' "0x0104" > "${USB_GADGET_DIR}/idProduct" || true
+        printf '%s\n' "0x0100" > "${USB_GADGET_DIR}/bcdDevice" || true
+        printf '%s\n' "0x0200" > "${USB_GADGET_DIR}/bcdUSB" || true
+        mkdir -p "${USB_GADGET_DIR}/strings/0x409" || true
+        printf '%s\n' "CYBERDECK-DIAG" > "${USB_GADGET_DIR}/strings/0x409/serialnumber" || true
+        printf '%s\n' "CyberDeck OS" > "${USB_GADGET_DIR}/strings/0x409/manufacturer" || true
+        printf '%s\n' "TB-X304L Read-Only Diagnostics" > "${USB_GADGET_DIR}/strings/0x409/product" || true
+        mkdir -p "${USB_GADGET_DIR}/configs/c.1/strings/0x409" || true
+        printf '%s\n' "CDC-ACM Write-Only Log" > "${USB_GADGET_DIR}/configs/c.1/strings/0x409/configuration" || true
+        printf '%s\n' "250" > "${USB_GADGET_DIR}/configs/c.1/MaxPower" || true
+
+        if ! mkdir -p "${USB_GADGET_DIR}/functions/acm.gs0"; then
+            USB_STATE="FAILED"
+            USB_REASON="acm_function_unavailable"
+            diag_usb_record_stage "08" "FAIL:${USB_REASON}" "08_FAIL:${USB_REASON}" "CD_STAGE_08_GADGET_CONFIGURED_FAIL reason=${USB_REASON}"
+            diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "${udc_found}" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+            diag_emit "usb_diag: FAILED (${USB_REASON})"
+            return 1
+        fi
+        if [ ! -e "${USB_GADGET_DIR}/configs/c.1/acm.gs0" ]; then
+            if ! ln -s "${USB_GADGET_DIR}/functions/acm.gs0" "${USB_GADGET_DIR}/configs/c.1/acm.gs0"; then
+                USB_STATE="FAILED"
+                USB_REASON="acm_symlink_failed"
+                diag_usb_record_stage "08" "FAIL:${USB_REASON}" "08_FAIL:${USB_REASON}" "CD_STAGE_08_GADGET_CONFIGURED_FAIL reason=${USB_REASON}"
+                diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "${udc_found}" "unavailable" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+                diag_emit "usb_diag: FAILED (${USB_REASON})"
+                return 1
+            fi
+        fi
     fi
-    if ! printf '%s\n' "${udc_found}" > "${USB_GADGET_DIR}/UDC" 2>/dev/null; then
-        diag_emit "usb_diag: WAIT (bind UDC ${udc_found} failed)"
+    diag_usb_record_stage "08" "OK" "08_OK" "CD_STAGE_08_GADGET_CONFIGURED gadget=cyberdeck_diag func=acm.gs0"
+
+    bind_ok=0
+    if [ "${DEV_OK}" -eq 1 ] && diag_find_cmd timeout && diag_find_cmd sh; then
+        timeout -k 1 2 sh -c 'printf "%s\n" "$1" > "$2"' _ "${udc_found}" "${USB_GADGET_DIR}/UDC" </dev/null >/dev/null 2>&1 && bind_ok=1
+    elif [ "${DEV_OK}" -eq 1 ]; then
+        printf '%s\n' "${udc_found}" > "${USB_GADGET_DIR}/UDC" 2>/dev/null && bind_ok=1
+    else
+        printf '%s\n' "${udc_found}" > "${USB_GADGET_DIR}/UDC" && bind_ok=1
+    fi
+    if [ "${bind_ok}" -ne 1 ]; then
+        USB_STATE="WAIT"
+        USB_REASON="udc_bind_failed_${udc_found}"
+        diag_usb_record_stage "09" "FAIL:${USB_REASON}" "09_FAIL:${USB_REASON}" "CD_STAGE_09_GADGET_BOUND_FAIL reason=${USB_REASON}"
+        diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "${udc_found}" "unbound" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+        diag_emit "usb_diag: WAIT (${USB_REASON})"
         return 1
     fi
+
     USB_UDC_NAME="${udc_found}"
     USB_GADGET_ACTIVE=1
+    USB_STATE="ACTIVE"
+    USB_REASON="active"
+    usb_gstate="bound"
+    if [ -r "${SYS_DIR}/class/udc/${USB_UDC_NAME}/state" ]; then
+        usb_gstate="$(diag_read_sanitized_single_line "${SYS_DIR}/class/udc/${USB_UDC_NAME}/state")"
+    fi
+    diag_usb_record_stage "09" "OK:${USB_UDC_NAME}" "09_OK" "CD_STAGE_09_GADGET_BOUND udc=${USB_UDC_NAME}"
+    diag_write_usb_state "${USB_STATE}" "${USB_REASON}" "${USB_UDC_NAME}" "${usb_gstate}" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
     diag_emit "usb_diag: ACTIVE (CDC-ACM write-only log stream on UDC=${USB_UDC_NAME}, zero shell)"
     return 0
+}
+
+# Bounded background worker for USB ConfigFS + CDC-ACM setup and write-only replay.
+# Never blocks PID 1 heartbeat loop; updates /run/usb-diag.state atomically.
+diag_usb_worker() {
+    worker_stop=0
+    trap 'worker_stop=1' TERM INT
+    worker_retry_sleep=1
+    worker_max_retries=60
+    worker_retry=0
+    while [ "${worker_stop}" -eq 0 ] && [ ! -f "${USB_STOP_FILE}" ]; do
+        if [ "${USB_GADGET_ACTIVE}" -eq 0 ]; then
+            if [ "${worker_retry}" -lt "${worker_max_retries}" ]; then
+                worker_retry=$((worker_retry + 1))
+                diag_usb_cdc_setup || true
+            fi
+            # Exit cleanly once a permanent failure state is recorded.
+            if [ "${USB_STATE}" = "FAILED" ]; then
+                exit 0
+            fi
+        fi
+        if [ "${USB_GADGET_ACTIVE}" -eq 1 ]; then
+            w_gstate="bound"
+            if [ -r "${SYS_DIR}/class/udc/${USB_UDC_NAME}/state" ]; then
+                w_gstate="$(diag_read_sanitized_single_line "${SYS_DIR}/class/udc/${USB_UDC_NAME}/state")"
+            fi
+            diag_write_usb_state "ACTIVE" "active" "${USB_UDC_NAME}" "${w_gstate}" "${USB_STAGES_LIST}" "${USB_ATTEMPTS}"
+            diag_usb_cdc_emit_once
+            worker_retry_sleep=2
+        else
+            if [ "${worker_retry_sleep}" -lt 5 ]; then
+                worker_retry_sleep=$((worker_retry_sleep + 1))
+            fi
+        fi
+        if [ "${worker_stop}" -ne 0 ] || [ -f "${USB_STOP_FILE}" ]; then
+            break
+        fi
+        if diag_find_cmd sleep; then
+            if [ "${DEV_OK}" -eq 1 ]; then
+                sleep "${worker_retry_sleep}" 2>/dev/null || break
+            else
+                sleep "${worker_retry_sleep}" || break
+            fi
+        else
+            break
+        fi
+    done
+    exit 0
+}
+
+diag_stop_usb_worker() {
+    wpid="${USB_WORKER_PID}"
+    USB_WORKER_PID=""
+    if [ "${RUN_OK}" -eq 1 ]; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            : > "${USB_STOP_FILE}" 2>/dev/null || true
+        else
+            : > "${USB_STOP_FILE}" || true
+        fi
+    fi
+    if [ -n "${wpid}" ]; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            kill -TERM "${wpid}" 2>/dev/null || true
+        else
+            kill -TERM "${wpid}" || true
+        fi
+        wait_tries=0
+        while [ "${wait_tries}" -lt 3 ]; do
+            if [ "${DEV_OK}" -eq 1 ]; then
+                kill -0 "${wpid}" 2>/dev/null || break
+            else
+                kill -0 "${wpid}" || break
+            fi
+            if diag_find_cmd sleep; then
+                if [ "${DEV_OK}" -eq 1 ]; then
+                    sleep 1 2>/dev/null || break
+                else
+                    sleep 1 || break
+                fi
+            else
+                break
+            fi
+            wait_tries=$((wait_tries + 1))
+        done
+        if [ "${DEV_OK}" -eq 1 ]; then
+            if kill -0 "${wpid}" 2>/dev/null; then
+                kill -KILL "${wpid}" 2>/dev/null || true
+                diag_emit "usb_worker: KILL_SENT pid=${wpid}"
+            else
+                wait "${wpid}" 2>/dev/null || true
+                diag_emit "usb_worker: STOPPED pid=${wpid}"
+            fi
+        else
+            if kill -0 "${wpid}"; then
+                kill -KILL "${wpid}" || true
+                diag_emit "usb_worker: KILL_SENT pid=${wpid}"
+            else
+                wait "${wpid}" || true
+                diag_emit "usb_worker: STOPPED pid=${wpid}"
+            fi
+        fi
+    fi
+    if [ "${RUN_OK}" -eq 1 ] && [ -f "${USB_STOP_FILE}" ] && diag_find_cmd rm; then
+        if [ "${DEV_OK}" -eq 1 ]; then
+            rm -f "${USB_STOP_FILE}" 2>/dev/null || true
+        else
+            rm -f "${USB_STOP_FILE}" || true
+        fi
+    fi
 }
 
 # Open() AND write() to /dev/ttyGS0 BOTH execute strictly inside the timeout-controlled child
@@ -659,29 +1139,62 @@ diag_usb_cdc_emit_once() {
 }
 
 diag_usb_cdc_teardown() {
-    if [ "${USB_GADGET_ACTIVE}" -eq 1 ] && [ -w "${USB_GADGET_DIR}/UDC" ]; then
-        printf '\n' > "${USB_GADGET_DIR}/UDC" 2>/dev/null || true
+    need_unbind=0
+    if [ "${USB_GADGET_ACTIVE}" -eq 1 ]; then
+        need_unbind=1
+    elif [ -r "${USB_STATE_FILE}" ]; then
+        diag_read_usb_state_file
+        if [ "${ST_USB_STATE}" = "ACTIVE" ]; then
+            need_unbind=1
+        fi
+    fi
+    if [ "${need_unbind}" -eq 1 ] && [ -w "${USB_GADGET_DIR}/UDC" ]; then
+        if [ "${DEV_OK}" -eq 1 ] && diag_find_cmd timeout && diag_find_cmd sh; then
+            timeout -k 1 2 sh -c 'printf "\n" > "$1"' _ "${USB_GADGET_DIR}/UDC" </dev/null >/dev/null 2>&1 || true
+        elif [ "${DEV_OK}" -eq 1 ]; then
+            printf '\n' > "${USB_GADGET_DIR}/UDC" 2>/dev/null || true
+        else
+            printf '\n' > "${USB_GADGET_DIR}/UDC" || true
+        fi
         USB_GADGET_ACTIVE=0
+        USB_STATE="WAIT"
+        USB_REASON="unbound"
+        diag_write_usb_state "WAIT" "unbound" "${ST_USB_UDC:-${USB_UDC_NAME:-none}}" "unbound" "${ST_USB_STAGES:-${USB_STAGES_LIST:-none}}" "${ST_USB_ATTEMPTS:-${USB_ATTEMPTS:-0}}"
         diag_emit "usb_diag: UNBOUND"
     fi
 }
 
 main() {
+    EARLY_TRACKING=1
+    diag_emit_stage "CD_STAGE_01_INIT_ENTERED build_id=${BUILD_ID}"
+
     # Phase 1: Mount /proc first (zero /dev/null redirections!) so /proc/mounts is authoritative.
-    diag_mount_pseudo "${PROC_DIR}" proc "nodev,noexec,nosuid" || {
+    if diag_mount_pseudo "${PROC_DIR}" proc "nodev,noexec,nosuid"; then
+        diag_init_boot_id
+        diag_emit_stage "CD_STAGE_02_PROC_MOUNTED boot_id=${BOOT_ID}"
+    else
+        diag_emit_stage "CD_STAGE_02_PROC_MOUNTED_FAIL reason=${FATAL_REASON}"
         diag_safe_halt 1 "${FATAL_REASON}"
-    }
+    fi
 
     # Phase 2: Mount & strictly verify devtmpfs and /dev/null char device before any /dev/null redirect.
-    diag_mount_devtmpfs || {
+    if diag_mount_devtmpfs; then
+        diag_emit_stage "CD_STAGE_03_DEVTMPFS_READY"
+        diag_flush_early_buffers
+    else
+        diag_emit_stage "CD_STAGE_03_DEVTMPFS_READY_FAIL reason=${FATAL_REASON}"
         diag_safe_halt 1 "${FATAL_REASON}"
-    }
+    fi
 
     # Phase 3: Mount /sys and /run checking actual fstype in /proc/mounts.
-    diag_mount_pseudo "${SYS_DIR}" sysfs "nodev,noexec,nosuid" || {
+    if diag_mount_pseudo "${SYS_DIR}" sysfs "nodev,noexec,nosuid"; then
+        diag_emit_stage "CD_STAGE_04_SYSFS_READY"
+    else
         diag_setup_console || true
+        diag_emit_stage "CD_STAGE_04_SYSFS_READY_FAIL reason=${FATAL_REASON}"
+        diag_flush_early_buffers
         diag_safe_halt 1 "${FATAL_REASON}"
-    }
+    fi
     if diag_mount_pseudo "${RUN_DIR}" tmpfs "nodev,noexec,nosuid,mode=0755,size=16m"; then
         RUN_OK=1
     else
@@ -689,8 +1202,18 @@ main() {
     fi
 
     # Phase 4: Set up console if present, but CONTINUE headlessly if RUN_OK=1 so USB CDC-ACM works.
-    if ! diag_setup_console && [ "${RUN_OK}" -ne 1 ]; then
+    if diag_setup_console; then
+        diag_emit_stage "CD_STAGE_05_CONSOLE_READY"
+        diag_flush_early_buffers
+        EARLY_TRACKING=0
+    elif [ "${RUN_OK}" -ne 1 ]; then
+        diag_emit_stage "CD_STAGE_05_CONSOLE_READY_FAIL reason=console_and_run_unavailable"
+        diag_flush_early_buffers
         diag_safe_halt 1 "console_and_run_unavailable"
+    else
+        diag_emit_stage "CD_STAGE_05_CONSOLE_READY_FAIL reason=console_unavailable_headless"
+        diag_flush_early_buffers
+        EARLY_TRACKING=0
     fi
 
     if [ "${RUN_OK}" -ne 1 ]; then
@@ -699,6 +1222,8 @@ main() {
     fi
 
     diag_emit "CyberDeck OS TB-X304L RAM diagnostic init starting (read-only)"
+    diag_emit "build_id: ${BUILD_ID}"
+    diag_emit "boot_id: ${BOOT_ID}"
     diag_emit "devtmpfs_verified: YES (/dev/null is char device)"
     if [ "${CONSOLE_OK}" -eq 0 ]; then
         diag_emit "console_mode: HEADLESS (no display/console; continuing via /run log + USB CDC-ACM)"
@@ -725,10 +1250,21 @@ main() {
     diag_emit "No block devices were mounted or modified."
 
     diag_parse_timeout
-    diag_usb_cdc_setup || true
+
+    # Launch USB ConfigFS + CDC-ACM setup and write-only replay in a bounded background worker.
+    # Main heartbeat loop NEVER blocks on USB open/write/bind.
+    diag_write_usb_state "WAIT" "worker_starting" "none" "unavailable" "none" "0"
+    if diag_find_cmd rm && [ -f "${USB_STOP_FILE}" ]; then
+        rm -f "${USB_STOP_FILE}" 2>/dev/null || true
+    fi
+    ( diag_usb_worker ) </dev/null &
+    USB_WORKER_PID=$!
+
+    diag_emit_stage "CD_STAGE_10_RUNTIME_READY build_id=${BUILD_ID} boot_id=${BOOT_ID} timeout_s=${DIAG_TIMEOUT}"
 
     elapsed=0
-    diag_emit "Waiting up to ${DIAG_TIMEOUT}s (monotonic heartbeats at ${HEARTBEAT_MARKS}s; write-only USB CDC-ACM; no shell exposed)..."
+    HB_COUNT=0
+    diag_emit "Waiting up to ${DIAG_TIMEOUT}s (monotonic heartbeats at ${HEARTBEAT_MARKS}s; write-only USB CDC-ACM worker pid=${USB_WORKER_PID}; no shell exposed)..."
     while [ "${elapsed}" -lt "${DIAG_TIMEOUT}" ]; do
         # Pick next monotonic heartbeat mark strictly greater than elapsed, capped at DIAG_TIMEOUT
         next_target="${DIAG_TIMEOUT}"
@@ -745,18 +1281,16 @@ main() {
             break
         fi
         elapsed="${next_target}"
-        if [ "${USB_GADGET_ACTIVE}" -eq 0 ]; then
-            diag_usb_cdc_setup || true
-        fi
-        diag_log_heartbeat_snapshot "${elapsed}"
-        if [ "${USB_GADGET_ACTIVE}" -eq 1 ]; then
-            diag_usb_cdc_emit_once
-        fi
+        HB_COUNT=$((HB_COUNT + 1))
+        diag_log_heartbeat_snapshot "${elapsed}" "${HB_COUNT}"
     done
-    if [ "${USB_GADGET_ACTIVE}" -eq 1 ]; then
-        diag_usb_cdc_emit_once
-    fi
+
+    diag_stop_usb_worker
     diag_usb_cdc_teardown
+    diag_read_usb_state_file
+    diag_emit "FINAL_SUMMARY build_id=${BUILD_ID} boot_id=${BOOT_ID} timeout_s=${DIAG_TIMEOUT} elapsed_s=${elapsed} hb_count=${HB_COUNT} usb_state=${ST_USB_STATE} usb_udc=${ST_USB_UDC} usb_reason=${ST_USB_REASON} usb_stages=${ST_USB_STAGES}"
+    SHUTDOWN_EMITTED=1
+    diag_emit "CD_DIAG_SHUTDOWN build_id=${BUILD_ID} boot_id=${BOOT_ID} elapsed_s=${elapsed} reason=diagnostic_complete"
     diag_emit "Diagnostic window complete (${DIAG_TIMEOUT}s). Initiating safe halt."
     diag_safe_halt 0 "diagnostic_complete"
 }

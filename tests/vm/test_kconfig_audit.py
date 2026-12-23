@@ -28,6 +28,14 @@ class TestKconfigAudit(unittest.TestCase):
         self.assertIn("CONFIG_PINCTRL_MSM8917=y", lines)
         self.assertIn("CONFIG_PHY_QCOM_USB_HS_28NM=y", lines)
         self.assertIn("CONFIG_CHARGER_QCOM_SMBCHG=y", lines)
+        for guard in (
+            "CONFIG_USB_CHIPIDEA_MSM",
+            "CONFIG_CONFIGFS_FS",
+            "CONFIG_USB_LIBCOMPOSITE",
+            "CONFIG_USB_U_SERIAL",
+            "CONFIG_QCOM_PMIC_SEC_WRITE",
+        ):
+            self.assertIn(f"{guard}=y", lines)
 
     def test_rejects_missing_msm_gcc_8917(self) -> None:
         cfg = make_valid_config()
@@ -58,6 +66,25 @@ class TestKconfigAudit(unittest.TestCase):
         cfg["CONFIG_CHARGER_QCOM_SMBCHG"] = "n"
         errors, _ = ka.audit_kconfig(cfg)
         self.assertTrue(any("CONFIG_CHARGER_QCOM_SMBCHG" in e for e in errors))
+
+    def test_rejects_missing_or_module_phase13e_usb_guards(self) -> None:
+        guards = (
+            "CONFIG_USB_CHIPIDEA_MSM",
+            "CONFIG_CONFIGFS_FS",
+            "CONFIG_USB_LIBCOMPOSITE",
+            "CONFIG_USB_U_SERIAL",
+            "CONFIG_QCOM_PMIC_SEC_WRITE",
+        )
+        for sym in guards:
+            for bad_val in ("n", "m"):
+                with self.subTest(sym=sym, bad_val=bad_val):
+                    cfg = make_valid_config()
+                    cfg[sym] = bad_val
+                    errors, _ = ka.audit_kconfig(cfg)
+                    self.assertTrue(
+                        any(sym in e and f"actual={bad_val}" in e for e in errors),
+                        f"Expected failure for {sym}={bad_val}, got {errors}",
+                    )
 
     def test_rejects_drm_simpledrm_and_fb_simple_conflict(self) -> None:
         cfg = make_valid_config()
