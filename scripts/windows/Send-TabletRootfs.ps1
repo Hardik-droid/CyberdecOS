@@ -254,7 +254,8 @@ function Send-SingleStage {
         [string]$StageName,
         [byte[]]$DataBytes,
         [string]$FilePath,
-        [string]$ExpectHex
+        [string]$ExpectHex,
+        [byte]$HelloFlags = 0
     )
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
@@ -286,6 +287,7 @@ function Send-SingleStage {
     Write-Output ("[{0}] Sending HELLO: size={1} bytes chunk={2} sha256={3}" -f $StageName, $totalBytes, $ChunkSize, $localHex)
     $hello = New-Object 'byte[]' 48
     $hello[0] = Get-StageId -StageName $StageName
+    $hello[1] = $HelloFlags
     [Array]::Copy([BitConverter]::GetBytes([uint32]$ChunkSize), 0, $hello, 4, 4)
     [Array]::Copy([BitConverter]::GetBytes($totalBytes), 0, $hello, 8, 8)
     [Array]::Copy($digestBytes, 0, $hello, 16, 32)
@@ -480,11 +482,12 @@ $sp.WriteBufferSize = 65536
 $sp.Open()
 try {
     $stream = $sp.BaseStream
+    [byte]$rootfsFlags = $(if ($null -ne $provisionHashBytes) { [byte]1 } else { [byte]0 })
     if ($Stage -eq 'AllStaged') {
         Send-SingleStage -Stream $stream -StageName '1K' -DataBytes (New-DeterministicPayload -Length 1024) -FilePath '' -ExpectHex ''
         Send-SingleStage -Stream $stream -StageName '1M' -DataBytes (New-DeterministicPayload -Length 1048576) -FilePath '' -ExpectHex ''
         Send-SingleStage -Stream $stream -StageName '16M' -DataBytes (New-DeterministicPayload -Length 16777216) -FilePath '' -ExpectHex ''
-        Send-SingleStage -Stream $stream -StageName 'ROOTFS' -DataBytes $null -FilePath $Path -ExpectHex $ExpectedSha256
+        Send-SingleStage -Stream $stream -StageName 'ROOTFS' -DataBytes $null -FilePath $Path -ExpectHex $ExpectedSha256 -HelloFlags $rootfsFlags
     } elseif ($Stage -eq '1K') {
         Send-SingleStage -Stream $stream -StageName '1K' -DataBytes (New-DeterministicPayload -Length 1024) -FilePath '' -ExpectHex ''
     } elseif ($Stage -eq '1M') {
@@ -492,7 +495,7 @@ try {
     } elseif ($Stage -eq '16M') {
         Send-SingleStage -Stream $stream -StageName '16M' -DataBytes (New-DeterministicPayload -Length 16777216) -FilePath '' -ExpectHex ''
     } else {
-        Send-SingleStage -Stream $stream -StageName 'ROOTFS' -DataBytes $null -FilePath $Path -ExpectHex $ExpectedSha256
+        Send-SingleStage -Stream $stream -StageName 'ROOTFS' -DataBytes $null -FilePath $Path -ExpectHex $ExpectedSha256 -HelloFlags $rootfsFlags
     }
     if ($null -ne $provisionHashBytes) {
         Send-SingleStage -Stream $stream -StageName 'PROVISION' -DataBytes $provisionHashBytes -FilePath '' -ExpectHex ''

@@ -463,6 +463,23 @@ static int apply_usb_hash_file(const char *hash_path, const char *state_dir,
     return 0;
 }
 
+static void write_all_best_effort(int fd, const char *buf, size_t len) {
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t w = write(fd, buf + sent, len - sent);
+        if (w < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        if (w == 0) {
+            break;
+        }
+        sent += (size_t)w;
+    }
+}
+
 static int serve_once(const char *sock_path, uid_t allowed_uid, gid_t allowed_gid,
                       const char *state_dir, const char *marker_path, const char *cfg_path) {
     struct sockaddr_un addr;
@@ -493,8 +510,16 @@ static int serve_once(const char *sock_path, uid_t allowed_uid, gid_t allowed_gi
         (void)close(sfd);
         return 2;
     }
-    (void)chown(sock_path, 0, allowed_gid);
-    (void)chmod(sock_path, 0660);
+    if (chown(sock_path, 0, allowed_gid) != 0) {
+        (void)close(sfd);
+        (void)unlink(sock_path);
+        return 2;
+    }
+    if (chmod(sock_path, 0660) != 0) {
+        (void)close(sfd);
+        (void)unlink(sock_path);
+        return 2;
+    }
     if (listen(sfd, 2) != 0) {
         (void)close(sfd);
         (void)unlink(sock_path);
@@ -512,7 +537,7 @@ static int serve_once(const char *sock_path, uid_t allowed_uid, gid_t allowed_gi
         if (getsockopt(cfd, SOL_SOCKET, SO_PEERCRED, &cred, &clen) != 0 ||
             cred.uid != allowed_uid) {
             const char *deny = "ERR unauthorized\n";
-            (void)write(cfd, deny, strlen(deny));
+            write_all_best_effort(cfd, deny, strlen(deny));
             (void)close(cfd);
             continue;
         }
@@ -520,7 +545,7 @@ static int serve_once(const char *sock_path, uid_t allowed_uid, gid_t allowed_gi
         got = read(cfd, buf, MAX_REQ_BYTES);
         if (got <= 0) {
             const char *empty = "ERR empty\n";
-            (void)write(cfd, empty, strlen(empty));
+            write_all_best_effort(cfd, empty, strlen(empty));
             (void)close(cfd);
             continue;
         }
@@ -528,7 +553,7 @@ static int serve_once(const char *sock_path, uid_t allowed_uid, gid_t allowed_gi
         secure_zero(buf, sizeof(buf));
         if (rc == 0) {
             const char *ok = "OK\n";
-            (void)write(cfd, ok, strlen(ok));
+            write_all_best_effort(cfd, ok, strlen(ok));
             (void)close(cfd);
             (void)close(sfd);
             (void)unlink(sock_path);
@@ -537,8 +562,8 @@ static int serve_once(const char *sock_path, uid_t allowed_uid, gid_t allowed_gi
         {
             char resp[96];
             int rn = snprintf(resp, sizeof(resp), "ERR %s\n", err);
-            if (rn > 0) {
-                (void)write(cfd, resp, (size_t)rn);
+            if (rn > 0 && (size_t)rn < sizeof(resp)) {
+                write_all_best_effort(cfd, resp, (size_t)rn);
             }
         }
         (void)close(cfd);

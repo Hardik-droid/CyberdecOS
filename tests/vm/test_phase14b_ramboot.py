@@ -45,7 +45,7 @@ ST_SIZE_MISMATCH = 7
 ST_SHA256_MISMATCH = 8
 ST_ABORTED = 10
 
-STAGE_MAP = {"1K": 1, "1M": 2, "16M": 3, "ROOTFS": 4}
+STAGE_MAP = {"1K": 1, "1M": 2, "16M": 3, "ROOTFS": 4, "PROVISION": 5}
 
 GIT_BASH_CANDIDATES = (
     Path(r"C:\Program Files\Git\bin\bash.exe"),
@@ -187,7 +187,9 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             "cyberdeck-daemon.service",
             "WLR_RENDERER",
             "SLINT_BACKEND",
-            "p14b-b05",
+            "p14b-b06",
+            "provision_expected=1",
+            "RB_STAGE_06_PROVISION_WAIT",
             "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb",
         ):
             self.assertIn(required, text, f"Missing invariant in tablet-ramboot-init.sh: {required}")
@@ -332,7 +334,7 @@ class TestRambootInitShell(unittest.TestCase):
                 self.assertTrue((newroot / "etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service").is_symlink())
             self.assertTrue((newroot / "etc/udev/rules.d/99-cyberdeck-no-automount-emmc.rules").is_file())
             self.assertTrue((newroot / "run/cyberdeck-ramboot-info").is_file())
-            self.assertIn("BUILD_ID=p14b-b05", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
+            self.assertIn("BUILD_ID=p14b-b06", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
             self.assertIn("RB_STAGE_09_CONFIGURED", res.stdout)
 
 
@@ -342,7 +344,9 @@ class TestPhase14BWorkflow(unittest.TestCase):
         raw = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('verify["memory_layout"]["reserved_memory_conflicts"]', raw)
         self.assertNotIn('verify["reserved_memory_conflicts"]', raw)
-        self.assertIn('"build_id": "p14b-b05"', raw)
+        self.assertIn('"build_id": "p14b-b06"', raw)
+        self.assertIn('"rollback_tag": "p14b-b04"', raw)
+        self.assertIn("-D_FORTIFY_SOURCE=3", raw)
         self.assertIn('grep -qx "etc/cyberdeck-firstboot/firstboot-password.sh"', raw)
         self.assertIn('grep -qx "etc/cyberdeck-overlay/cyberdeck-firstboot"', raw)
         self.assertIn('grep -qx "etc/cyberdeck-overlay/cyberdeck-provision"', raw)
@@ -512,6 +516,71 @@ class TestCdftReceiverEndToEnd(unittest.TestCase):
             self.assertEqual(struct.unpack("<IQ", payload)[0], ST_BAD_SEQ)
             self.assertNotEqual(proc.wait(timeout=10), 0)
             self.assertFalse(out_path.exists())
+
+    def test_provision_flag_negotiation_and_stage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1) Default ROOTFS HELLO (flags=0x00) must record provision_expected=0
+            out_a = Path(tmp) / "a.bin"
+            st_a = Path(tmp) / "a.state"
+            data = _det_payload(64)
+            proc = subprocess.Popen(
+                [HOST_RX_BIN, "--stdio", "--out", str(out_a), "--max-bytes", "512", "--stage", "ROOTFS", "--status-file", str(st_a), "--timeout-ms", "10000"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            hello0 = struct.pack("<BB2sIQ", STAGE_MAP["ROOTFS"], 0, b"\x00\x00", 4096, len(data)) + hashlib.sha256(data).digest()
+            proc.stdin.write(_pack_frame(OP_HELLO, 0, hello0))
+            proc.stdin.flush()
+            _read_frame(proc.stdout)
+            proc.stdin.write(_pack_frame(OP_DATA, 0, data))
+            proc.stdin.flush()
+            _read_frame(proc.stdout)
+            proc.stdin.write(_pack_frame(OP_FINISH, 1, b""))
+            proc.stdin.flush()
+            _read_frame(proc.stdout)
+            self.assertEqual(proc.wait(timeout=10), 0)
+            self.assertIn("provision_expected=0", st_a.read_text(encoding="utf-8"))
+
+            # 2) ROOTFS HELLO (flags=0x01) records provision_expected=1
+            out_b = Path(tmp) / "b.bin"
+            st_b = Path(tmp) / "b.state"
+            proc = subprocess.Popen(
+                [HOST_RX_BIN, "--stdio", "--out", str(out_b), "--max-bytes", "512", "--stage", "ROOTFS", "--status-file", str(st_b), "--timeout-ms", "10000"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            hello1 = struct.pack("<BB2sIQ", STAGE_MAP["ROOTFS"], 1, b"\x00\x00", 4096, len(data)) + hashlib.sha256(data).digest()
+            proc.stdin.write(_pack_frame(OP_HELLO, 0, hello1))
+            proc.stdin.flush()
+            _read_frame(proc.stdout)
+            proc.stdin.write(_pack_frame(OP_DATA, 0, data))
+            proc.stdin.flush()
+            _read_frame(proc.stdout)
+            proc.stdin.write(_pack_frame(OP_FINISH, 1, b""))
+            proc.stdin.flush()
+            _read_frame(proc.stdout)
+            self.assertEqual(proc.wait(timeout=10), 0)
+            self.assertIn("provision_expected=1", st_b.read_text(encoding="utf-8"))
+
+            # 3) PROVISION stage accepts valid salted hash <= 512 bytes
+            hash_bytes = b"$6$saltsalt$0123456789abcdefghijklmnopqrstuvwxyz./"
+            out_p = Path(tmp) / "prov.hash"
+            proc = subprocess.Popen(
+                [HOST_RX_BIN, "--stdio", "--out", str(out_p), "--max-bytes", "512", "--stage", "PROVISION", "--timeout-ms", "10000"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            hellop = struct.pack("<BB2sIQ", STAGE_MAP["PROVISION"], 0, b"\x00\x00", 4096, len(hash_bytes)) + hashlib.sha256(hash_bytes).digest()
+            proc.stdin.write(_pack_frame(OP_HELLO, 0, hellop))
+            proc.stdin.flush()
+            _read_frame(proc.stdout)
+            proc.stdin.write(_pack_frame(OP_DATA, 0, hash_bytes))
+            proc.stdin.flush()
+            _read_frame(proc.stdout)
+            proc.stdin.write(_pack_frame(OP_FINISH, 1, b""))
+            proc.stdin.flush()
+            op, _, payload = _read_frame(proc.stdout)
+            self.assertEqual(op, OP_VERIFY)
+            self.assertEqual(struct.unpack("<IQ", payload[:12])[0], ST_OK)
+            self.assertEqual(proc.wait(timeout=10), 0)
+            self.assertEqual(out_p.read_bytes(), hash_bytes)
 
 
 if __name__ == "__main__":

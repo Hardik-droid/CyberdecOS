@@ -57,8 +57,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out-p14b/reports
-          gcc -std=c99 -O2 -Wall -Wextra -Werror -o /tmp/cyberdeck-usb-rx-host scripts/linux/cyberdeck_usb_rx.c 2>&1 | tee out-p14b/reports/step4-gcc.log
-          gcc -std=c99 -O2 -Wall -Wextra -Werror -o /tmp/cyberdeck-provision-host scripts/linux/cyberdeck_provision.c 2>&1 | tee out-p14b/reports/step4-provision-gcc.log
+          gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -o /tmp/cyberdeck-usb-rx-host scripts/linux/cyberdeck_usb_rx.c 2>&1 | tee out-p14b/reports/step4-gcc.log
+          gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -o /tmp/cyberdeck-provision-host scripts/linux/cyberdeck_provision.c 2>&1 | tee out-p14b/reports/step4-provision-gcc.log
           /tmp/cyberdeck-provision-host --check-self | tee out-p14b/reports/step4-provision-selfcheck.log
           CYBERDECK_USB_RX_HOST_BIN=/tmp/cyberdeck-usb-rx-host \
             python3 -m unittest tests/vm/test_phase14b_ramboot.py -v 2>&1 | tee out-p14b/reports/step4-p14b-tests.log
@@ -150,9 +150,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          aarch64-linux-gnu-gcc -std=c99 -O2 -Wall -Wextra -Werror -static \
+          aarch64-linux-gnu-gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -static \
             -o /tmp/cyberdeck-usb-rx-arm64 scripts/linux/cyberdeck_usb_rx.c
-          aarch64-linux-gnu-gcc -std=c99 -O2 -Wall -Wextra -Werror -static \
+          aarch64-linux-gnu-gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -static \
             -o /tmp/cyberdeck-provision-arm64 scripts/linux/cyberdeck_provision.c
           file /tmp/cyberdeck-usb-rx-arm64 /tmp/cyberdeck-provision-arm64 | tee out-p14b/reports/usb-rx-file.txt
           file /tmp/cyberdeck-usb-rx-arm64 | grep -q "ARM aarch64"
@@ -299,7 +299,8 @@ jobs:
           manifest = {
               "schema_version": 1,
               "phase": "14B+14C",
-              "build_id": "p14b-b05",
+              "build_id": "p14b-b06",
+              "rollback_tag": "p14b-b04",
               "target": "tablet-tbx304l",
               "arch": "arm64",
               "transport": "CDFT_V1_RAW_USB_CDC_ACM",

@@ -74,6 +74,7 @@
 #define STAGE_16M           3u
 #define STAGE_ROOTFS        4u
 #define STAGE_PROVISION     5u
+#define HELLO_FLAG_EXPECT_PROVISION 0x01u
 
 #define HELLO_PAYLOAD_SIZE  48u
 #define READY_PAYLOAD_SIZE  16u
@@ -357,6 +358,8 @@ static int recv_frame(int rfd, uint8_t *opcode, uint32_t *seq,
     return 0;
 }
 
+static int hello_expect_provision = 0;
+
 static void write_status_file(const char *path, const char *state, const char *stage,
                               uint64_t received, uint64_t total, uint32_t crc_retries,
                               const char *reason) {
@@ -375,8 +378,8 @@ static void write_status_file(const char *path, const char *state, const char *s
     memcpy(tmp, path, plen);
     memcpy(tmp + plen, ".tmp", 5u);
     n = snprintf(body, sizeof(body),
-                 "state=%s\nstage=%s\nreceived_bytes=%" PRIu64 "\ntotal_bytes=%" PRIu64 "\ncrc_retries=%u\nreason=%s\n",
-                 state, stage, received, total, crc_retries, reason);
+                 "state=%s\nstage=%s\nreceived_bytes=%" PRIu64 "\ntotal_bytes=%" PRIu64 "\ncrc_retries=%u\nprovision_expected=%d\nreason=%s\n",
+                 state, stage, received, total, crc_retries, hello_expect_provision, reason);
     if (n <= 0 || (size_t)n >= sizeof(body)) {
         return;
     }
@@ -727,6 +730,7 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    hello_expect_provision = (payload[1] & HELLO_FLAG_EXPECT_PROVISION) ? 1 : 0;
     chunk_size = get_le32(payload + 4);
     total_bytes = get_le64(payload + 8);
     memcpy(expected_sha, payload + 16, SHA256_BYTES);

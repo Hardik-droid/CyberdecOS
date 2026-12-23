@@ -39,12 +39,13 @@ RX_STATE_FILE="${RUN_DIR}/usb-rx.state"
 BOOT_LOG="${RUN_DIR}/ramboot.log"
 ROOTFS_TAR="${RUN_DIR}/rootfs-tablet-arm64.tar.xz"
 STAGE_TMP_DIR="${RUN_DIR}/rx-stage"
+USB_PROV_HASH_FILE="${RUN_DIR}/cyberdeck-usb-provision.hash"
 STAGES_ORDER="${CYBERDECK_RAMBOOT_STAGES:-1K 1M 16M ROOTFS}"
 OVERLAY_DIR="${CYBERDECK_OVERLAY_DIR:-/etc/cyberdeck-overlay}"
 FIRSTBOOT_SH_SRC="${CYBERDECK_FIRSTBOOT_SH_SRC:-/etc/cyberdeck-firstboot/firstboot-password.sh}"
 FIRSTBOOT_SVC_SRC="${CYBERDECK_FIRSTBOOT_SVC_SRC:-/etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service}"
 EXPECTED_ROOTFS_SHA256="${CYBERDECK_EXPECTED_ROOTFS_SHA256:-410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb}"
-BUILD_ID="${CYBERDECK_BUILD_ID:-p14b-b05}"
+BUILD_ID="${CYBERDECK_BUILD_ID:-p14b-b06}"
 
 # Worst-case RAM budget constants (KiB) derived from Phase 14A artifact metrics:
 #   tar.xz archive:      136.59 MiB  (139,868 KiB) -> rounded up 144 MiB (147,456 KiB)
@@ -320,6 +321,25 @@ rb_receive_staged() {
                 return 1
             fi
             rb_emit "RB_STAGE_06_ROOTFS_VERIFIED sha256=${actual_sha}"
+            # Optional zero-delay USB provisioning handshake: wait for PROVISION
+            # ONLY when the host explicitly set HELLO flag 0x01 in ROOTFS HELLO.
+            if [ -r "${RX_STATE_FILE}" ] && grep -qx "provision_expected=1" "${RX_STATE_FILE}"; then
+                rb_emit "RB_STAGE_06_PROVISION_WAIT"
+                rm -f "${USB_PROV_HASH_FILE}"
+                if "${RX_BIN}" \
+                    --device "${DEV_TTYGS0}" \
+                    --out "${USB_PROV_HASH_FILE}" \
+                    --max-bytes 512 \
+                    --stage PROVISION \
+                    --status-file "${RX_STATE_FILE}" \
+                    --timeout-ms 30000; then
+                    chmod 0600 "${USB_PROV_HASH_FILE}"
+                    rb_emit "RB_STAGE_06_PROVISION_RECEIVED"
+                else
+                    rm -f "${USB_PROV_HASH_FILE}"
+                    rb_emit "RB_STAGE_06_PROVISION_SKIPPED_FALLBACK_GUI"
+                fi
+            fi
         fi
     done
     rm -rf "${STAGE_TMP_DIR}"
