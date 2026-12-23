@@ -1,0 +1,708 @@
+// CyberDeck OS Touch-First Graphical First-Boot Setup + Login / Lock Screen.
+// Runs under Cage + software rendering (WLR_RENDERER=pixman, SLINT_BACKEND=winit-software).
+// Reuses Theme tokens and the native CyberDeck VirtualKeyboard component.
+// Zero external browser/Electron deps; zero hardcoded passwords; zero keylogging.
+
+import { Theme } from "theme.slint";
+import { VirtualKeyboard } from "virtual_keyboard.slint";
+
+export component FirstBootWindow inherits Window {
+    title: "CyberDeck OS Setup";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 800px;
+    min-height: 600px;
+    background: Theme.bg;
+
+    // 0 = Welcome, 1 = Touch Validation, 2 = Create Account,
+    // 3 = Device Setup, 4 = Completion, 5 = Login / Lock
+    in-out property <int> step: 0;
+    in property <bool> is-portrait: root.height > root.width;
+
+    // Touch validation state
+    in property <string> touch-device-name: "Probing...";
+    in property <string> touch-status-label: "WAITING";
+    in property <string> touch-error-reason: "";
+    in property <int> touch-x: 0;
+    in property <int> touch-y: 0;
+    in property <int> touch-count: 0;
+    in property <string> touch-rate-text: "0.0 ev/s";
+    in property <bool> target-tl: false;
+    in property <bool> target-tr: false;
+    in property <bool> target-bl: false;
+    in property <bool> target-br: false;
+    in property <bool> target-center: false;
+    in property <bool> touch-marker-visible: false;
+    in property <float> touch-marker-x: 0.5;
+    in property <float> touch-marker-y: 0.5;
+
+    // Account setup / Login state
+    // active-field: 0 = password, 1 = confirm, 2 = hostname
+    in-out property <int> active-field: 0;
+    in-out property <bool> show-password: false;
+    in property <string> username: "cyber";
+    in property <string> password-display: "";
+    in property <string> confirm-display: "";
+    in property <string> account-error: "";
+    in property <bool> submitting: false;
+
+    // Device setup state
+    in property <string> hostname-display: "cyberdeck";
+    in-out property <string> selected-orientation: "normal";
+    in-out property <string> selected-layout: "qwerty";
+    in-out property <string> selected-timezone: "UTC";
+
+    // Virtual keyboard state
+    in-out property <bool> kb-visible: true;
+    in property <string> kb-layout: "qwerty";
+    in property <bool> kb-shift: false;
+    in property <bool> kb-caps: false;
+    in property <bool> kb-ctrl: false;
+    in property <bool> kb-alt: false;
+
+    // Completion / mode
+    in property <string> completion-message: "CyberDeck OS is ready.";
+    in property <bool> login-mode: false;
+
+    callback touch-recorded(float, float, bool);
+    callback target-hit(int);
+    callback next-step();
+    callback prev-step();
+    callback submit-account();
+    callback submit-login();
+    callback finish-setup();
+    callback toggle-password-visibility();
+    callback orientation-selected(string);
+    callback timezone-selected(string);
+    callback kb-text(string);
+    callback kb-action(string);
+    callback kb-layout-selected(string);
+    callback kb-backspace-hold(bool);
+    callback re-probe-touch();
+
+    property <length> kb-height: root.is-portrait ? root.height * 0.36 : root.height * 0.40;
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        padding: 0px;
+        spacing: 0px;
+
+        // Compact header strip
+        Rectangle {
+            height: 44px;
+            background: Theme.surface;
+            border-width: 0px;
+
+            HorizontalLayout {
+                padding-left: Theme.space-lg;
+                padding-right: Theme.space-lg;
+                alignment: space-between;
+
+                Text {
+                    text: root.login-mode ? "CYBERDECK OS  ·  LOCK / SIGN IN" : "CYBERDECK OS  ·  FIRST-BOOT SETUP";
+                    color: Theme.accent;
+                    font-size: Theme.font-sm;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.space-sm;
+                    alignment: end;
+
+                    if (root.step == 2 || root.step == 3 || root.step == 5) : Rectangle {
+                        width: 104px;
+                        height: 32px;
+                        border-radius: Theme.radius-control;
+                        background: Theme.surface-raised;
+                        border-width: 1px;
+                        border-color: Theme.border-control;
+
+                        Text {
+                            text: root.kb-visible ? "Hide KB" : "Show KB";
+                            color: Theme.text;
+                            font-size: Theme.font-xs;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.kb-visible = !root.kb-visible; }
+                        }
+                    }
+
+                    Text {
+                        text: root.login-mode ? "USER: " + root.username : "STEP " + (root.step + 1) + "/5";
+                        color: Theme.text-muted;
+                        font-size: Theme.font-xs;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Main content region
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.bg;
+
+            // --- SCREEN 0: WELCOME ---
+            if (root.step == 0) : VerticalLayout {
+                alignment: center;
+                padding: Theme.space-xl;
+                spacing: Theme.space-lg;
+
+                Text {
+                    text: "CyberDeck OS";
+                    color: Theme.text;
+                    font-size: 36px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "Welcome to your device";
+                    color: Theme.text-muted;
+                    font-size: 18px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "Touch-first setup · No external keyboard, OTG, or microSD required";
+                    color: Theme.text-muted;
+                    font-size: Theme.font-md;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 240px;
+                        height: 56px;
+                        border-radius: Theme.radius-control;
+                        background: Theme.accent;
+
+                        Text {
+                            text: "Get Started";
+                            color: Theme.text-on-accent;
+                            font-size: 18px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.next-step(); }
+                        }
+                    }
+                }
+            }
+
+            // --- SCREEN 1: TOUCHSCREEN VALIDATION ---
+            if (root.step == 1) : Rectangle {
+                width: 100%;
+                height: 100%;
+
+                // Full-screen passive touch monitor surface
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down || ev.kind == PointerEventKind.move) {
+                            root.touch-recorded(self.mouse-x / max(1px, self.width), self.mouse-y / max(1px, self.height), true);
+                        } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                            root.touch-recorded(self.mouse-x / max(1px, self.width), self.mouse-y / max(1px, self.height), false);
+                        }
+                    }
+                }
+
+                // Live touch point marker
+                if (root.touch-marker-visible) : Rectangle {
+                    x: root.touch-marker-x * parent.width - 18px;
+                    y: root.touch-marker-y * parent.height - 18px;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 18px;
+                    border-width: 2px;
+                    border-color: Theme.accent;
+                    background: #38E5A230;
+                }
+
+                // 4 Corner + Center targets
+                Rectangle {
+                    x: 20px; y: 20px; width: 64px; height: 64px;
+                    border-radius: Theme.radius-control;
+                    border-width: 2px;
+                    border-color: root.target-tl ? Theme.accent : Theme.border-control;
+                    background: root.target-tl ? #38E5A233 : Theme.surface;
+                    Text { text: root.target-tl ? "OK" : "TL"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { root.target-hit(0); } }
+                }
+                Rectangle {
+                    x: parent.width - 84px; y: 20px; width: 64px; height: 64px;
+                    border-radius: Theme.radius-control;
+                    border-width: 2px;
+                    border-color: root.target-tr ? Theme.accent : Theme.border-control;
+                    background: root.target-tr ? #38E5A233 : Theme.surface;
+                    Text { text: root.target-tr ? "OK" : "TR"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { root.target-hit(1); } }
+                }
+                Rectangle {
+                    x: 20px; y: parent.height - 84px; width: 64px; height: 64px;
+                    border-radius: Theme.radius-control;
+                    border-width: 2px;
+                    border-color: root.target-bl ? Theme.accent : Theme.border-control;
+                    background: root.target-bl ? #38E5A233 : Theme.surface;
+                    Text { text: root.target-bl ? "OK" : "BL"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { root.target-hit(2); } }
+                }
+                Rectangle {
+                    x: parent.width - 84px; y: parent.height - 84px; width: 64px; height: 64px;
+                    border-radius: Theme.radius-control;
+                    border-width: 2px;
+                    border-color: root.target-br ? Theme.accent : Theme.border-control;
+                    background: root.target-br ? #38E5A233 : Theme.surface;
+                    Text { text: root.target-br ? "OK" : "BR"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { root.target-hit(3); } }
+                }
+
+                // Diagnostic readout card
+                VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.space-sm;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 460px;
+                            background: Theme.surface;
+                            border-width: 1px;
+                            border-color: root.touch-error-reason == "" ? Theme.border-strong : Theme.warning;
+                            border-radius: Theme.radius-panel;
+
+                            VerticalLayout {
+                                padding: Theme.space-lg;
+                                spacing: Theme.space-sm;
+
+                                Text {
+                                    text: "Touchscreen Diagnostics  [" + root.touch-status-label + "]";
+                                    color: root.touch-error-reason == "" ? Theme.accent : Theme.warning;
+                                    font-size: Theme.font-md;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                }
+                                Text {
+                                    text: "Device: " + root.touch-device-name;
+                                    color: Theme.text;
+                                    font-size: Theme.font-sm;
+                                    horizontal-alignment: center;
+                                }
+                                Text {
+                                    text: "XY: (" + root.touch-x + ", " + root.touch-y + ")  ·  Contacts: " + root.touch-count + "  ·  Rate: " + root.touch-rate-text;
+                                    color: Theme.text-muted;
+                                    font-size: Theme.font-sm;
+                                    horizontal-alignment: center;
+                                }
+                                if (root.touch-error-reason != "") : Text {
+                                    text: "Notice: " + root.touch-error-reason;
+                                    color: Theme.warning;
+                                    font-size: Theme.font-xs;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: Theme.space-sm;
+                                    Rectangle {
+                                        width: 112px; height: 48px;
+                                        border-radius: Theme.radius-control;
+                                        border-width: 2px;
+                                        border-color: root.target-center ? Theme.accent : Theme.border-control;
+                                        background: root.target-center ? #38E5A233 : Theme.surface-raised;
+                                        Text { text: root.target-center ? "CENTER OK" : "Tap Center"; color: Theme.text; font-size: Theme.font-xs; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.target-hit(4); } }
+                                    }
+                                    Rectangle {
+                                        width: 96px; height: 48px;
+                                        border-radius: Theme.radius-control;
+                                        border-width: 1px;
+                                        border-color: Theme.border-control;
+                                        background: Theme.surface-raised;
+                                        Text { text: "Re-probe"; color: Theme.text; font-size: Theme.font-xs; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.re-probe-touch(); } }
+                                    }
+                                    Rectangle {
+                                        width: 140px; height: 48px;
+                                        border-radius: Theme.radius-control;
+                                        background: Theme.accent;
+                                        Text { text: "Continue"; color: Theme.text-on-accent; font-size: Theme.font-md; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.next-step(); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- SCREEN 2: CREATE ACCOUNT ---
+            if (root.step == 2) : VerticalLayout {
+                alignment: center;
+                padding: Theme.space-lg;
+                spacing: Theme.space-sm;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: min(760px, root.width - 40px);
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        border-radius: Theme.radius-panel;
+
+                        VerticalLayout {
+                            padding: Theme.space-lg;
+                            spacing: Theme.space-sm;
+
+                            Text {
+                                text: "Create Account  (user: " + root.username + ")";
+                                color: Theme.text;
+                                font-size: 20px;
+                                font-weight: 700;
+                            }
+                            Text {
+                                text: "Password (min 8 characters — stored securely via provisioning helper, root stays locked):";
+                                color: Theme.text-muted;
+                                font-size: Theme.font-xs;
+                                wrap: word-wrap;
+                            }
+
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                Rectangle {
+                                    height: 48px;
+                                    horizontal-stretch: 1;
+                                    border-radius: Theme.radius-control;
+                                    border-width: root.active-field == 0 ? 2px : 1px;
+                                    border-color: root.active-field == 0 ? Theme.accent : Theme.border-control;
+                                    background: Theme.bg;
+
+                                    Text {
+                                        x: 12px;
+                                        width: parent.width - 24px;
+                                        text: root.password-display == "" ? "Tap to enter password" : root.password-display;
+                                        color: root.password-display == "" ? Theme.text-muted : Theme.text;
+                                        font-size: Theme.font-md;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea {
+                                        clicked => {
+                                            root.active-field = 0;
+                                            root.kb-visible = true;
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    width: 84px; height: 48px;
+                                    border-radius: Theme.radius-control;
+                                    border-width: 1px;
+                                    border-color: Theme.border-control;
+                                    background: Theme.surface-raised;
+                                    Text {
+                                        text: root.show-password ? "Hide" : "Show";
+                                        color: Theme.text;
+                                        font-size: Theme.font-sm;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea { clicked => { root.toggle-password-visibility(); } }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 48px;
+                                border-radius: Theme.radius-control;
+                                border-width: root.active-field == 1 ? 2px : 1px;
+                                border-color: root.active-field == 1 ? Theme.accent : Theme.border-control;
+                                background: Theme.bg;
+
+                                Text {
+                                    x: 12px;
+                                    width: parent.width - 24px;
+                                    text: root.confirm-display == "" ? "Confirm password" : root.confirm-display;
+                                    color: root.confirm-display == "" ? Theme.text-muted : Theme.text;
+                                    font-size: Theme.font-md;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        root.active-field = 1;
+                                        root.kb-visible = true;
+                                    }
+                                }
+                            }
+
+                            if (root.account-error != "") : Text {
+                                text: root.account-error;
+                                color: Theme.warning;
+                                font-size: Theme.font-sm;
+                                wrap: word-wrap;
+                            }
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Rectangle {
+                                    width: 120px; height: 46px;
+                                    border-radius: Theme.radius-control;
+                                    border-width: 1px;
+                                    border-color: Theme.border-control;
+                                    background: Theme.surface-raised;
+                                    Text { text: "Back"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.prev-step(); } }
+                                }
+                                Rectangle {
+                                    width: 200px; height: 46px;
+                                    border-radius: Theme.radius-control;
+                                    background: root.submitting ? Theme.surface-active : Theme.accent;
+                                    Text {
+                                        text: root.submitting ? "Saving..." : "Continue";
+                                        color: root.submitting ? Theme.text : Theme.text-on-accent;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea {
+                                        clicked => {
+                                            if (!root.submitting) { root.submit-account(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- SCREEN 3: DEVICE SETUP ---
+            if (root.step == 3) : VerticalLayout {
+                alignment: center;
+                padding: Theme.space-lg;
+                spacing: Theme.space-sm;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: min(760px, root.width - 40px);
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        border-radius: Theme.radius-panel;
+
+                        VerticalLayout {
+                            padding: Theme.space-lg;
+                            spacing: Theme.space-sm;
+
+                            Text { text: "Device Setup (Wi-Fi optional)"; color: Theme.text; font-size: 20px; font-weight: 700; }
+
+                            Rectangle {
+                                height: 46px;
+                                border-radius: Theme.radius-control;
+                                border-width: root.active-field == 2 ? 2px : 1px;
+                                border-color: root.active-field == 2 ? Theme.accent : Theme.border-control;
+                                background: Theme.bg;
+                                Text {
+                                    x: 12px;
+                                    text: "Device name: " + root.hostname-display;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.active-field = 2; root.kb-visible = true; } }
+                            }
+
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                Text { text: "Orientation:"; color: Theme.text-muted; vertical-alignment: center; width: 100px; }
+                                for ori in ["normal", "90", "180", "270"] : Rectangle {
+                                    height: 44px; horizontal-stretch: 1;
+                                    border-radius: Theme.radius-control;
+                                    border-width: 1px;
+                                    border-color: root.selected-orientation == ori ? Theme.accent : Theme.border-control;
+                                    background: root.selected-orientation == ori ? Theme.surface-active : Theme.surface-raised;
+                                    Text { text: ori; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; font-size: Theme.font-sm; }
+                                    TouchArea { clicked => { root.orientation-selected(ori); } }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                Text { text: "Timezone:"; color: Theme.text-muted; vertical-alignment: center; width: 100px; }
+                                for tz in ["UTC", "Asia/Kolkata", "America/New_York", "Europe/London"] : Rectangle {
+                                    height: 44px; horizontal-stretch: 1;
+                                    border-radius: Theme.radius-control;
+                                    border-width: 1px;
+                                    border-color: root.selected-timezone == tz ? Theme.accent : Theme.border-control;
+                                    background: root.selected-timezone == tz ? Theme.surface-active : Theme.surface-raised;
+                                    Text { text: tz; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; font-size: Theme.font-xs; }
+                                    TouchArea { clicked => { root.timezone-selected(tz); } }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Rectangle {
+                                    width: 120px; height: 46px;
+                                    border-radius: Theme.radius-control;
+                                    border-width: 1px;
+                                    border-color: Theme.border-control;
+                                    background: Theme.surface-raised;
+                                    Text { text: "Back"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.prev-step(); } }
+                                }
+                                Rectangle {
+                                    width: 200px; height: 46px;
+                                    border-radius: Theme.radius-control;
+                                    background: Theme.accent;
+                                    Text { text: "Finish Setup"; color: Theme.text-on-accent; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.next-step(); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- SCREEN 4: COMPLETION ---
+            if (root.step == 4) : VerticalLayout {
+                alignment: center;
+                padding: Theme.space-xl;
+                spacing: Theme.space-lg;
+
+                Text {
+                    text: root.completion-message;
+                    color: Theme.accent;
+                    font-size: 28px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "Account '" + root.username + "' unlocked · root remains locked · internal eMMC untouched";
+                    color: Theme.text-muted;
+                    font-size: Theme.font-md;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 240px; height: 56px;
+                        border-radius: Theme.radius-control;
+                        background: Theme.accent;
+                        Text {
+                            text: "Enter Desktop";
+                            color: Theme.text-on-accent;
+                            font-size: 18px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.finish-setup(); } }
+                    }
+                }
+            }
+
+            // --- SCREEN 5: LOGIN / LOCK ---
+            if (root.step == 5) : VerticalLayout {
+                alignment: center;
+                padding: Theme.space-lg;
+                spacing: Theme.space-sm;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: min(640px, root.width - 40px);
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        border-radius: Theme.radius-panel;
+
+                        VerticalLayout {
+                            padding: Theme.space-lg;
+                            spacing: Theme.space-sm;
+
+                            Text { text: "Sign in as " + root.username; color: Theme.text; font-size: 22px; font-weight: 700; }
+
+                            HorizontalLayout {
+                                spacing: Theme.space-sm;
+                                Rectangle {
+                                    height: 48px;
+                                    horizontal-stretch: 1;
+                                    border-radius: Theme.radius-control;
+                                    border-width: 2px;
+                                    border-color: Theme.accent;
+                                    background: Theme.bg;
+                                    Text {
+                                        x: 12px;
+                                        text: root.password-display == "" ? "Enter password" : root.password-display;
+                                        color: root.password-display == "" ? Theme.text-muted : Theme.text;
+                                        font-size: Theme.font-md;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea { clicked => { root.active-field = 0; root.kb-visible = true; } }
+                                }
+                                Rectangle {
+                                    width: 84px; height: 48px;
+                                    border-radius: Theme.radius-control;
+                                    border-width: 1px;
+                                    border-color: Theme.border-control;
+                                    background: Theme.surface-raised;
+                                    Text { text: root.show-password ? "Hide" : "Show"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.toggle-password-visibility(); } }
+                                }
+                            }
+
+                            if (root.account-error != "") : Text {
+                                text: root.account-error;
+                                color: Theme.warning;
+                                font-size: Theme.font-sm;
+                                wrap: word-wrap;
+                            }
+
+                            Rectangle {
+                                height: 48px;
+                                border-radius: Theme.radius-control;
+                                background: root.submitting ? Theme.surface-active : Theme.accent;
+                                Text {
+                                    text: root.submitting ? "Authenticating..." : "Unlock";
+                                    color: root.submitting ? Theme.text : Theme.text-on-accent;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        if (!root.submitting) { root.submit-login(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Docked CyberDeck Virtual Keyboard (Steps 2, 3, 5)
+        if (root.kb-visible && (root.step == 2 || root.step == 3 || root.step == 5)) : VirtualKeyboard {
+            height: root.kb-height;
+            is-portrait: root.is-portrait;
+            active-layout: root.kb-layout;
+            shift-active: root.kb-shift;
+            caps-lock: root.kb-caps;
+            ctrl-active: root.kb-ctrl;
+            alt-active: root.kb-alt;
+            password-mode: root.active-field != 2;
+            show-terminal-tab: false;
+            show-hide-button: true;
+            key-text(t) => { root.kb-text(t); }
+            key-action(a) => { root.kb-action(a); }
+            layout-selected(l) => { root.kb-layout-selected(l); }
+            backspace-hold(h) => { root.kb-backspace-hold(h); }
+        }
+    }
+}

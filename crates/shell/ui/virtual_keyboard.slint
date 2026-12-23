@@ -1,0 +1,522 @@
+// Touch-first virtual keyboard for CyberDeck OS (Wayland/Cage tablet shell).
+// Follows the flat dark graphite CyberDeck palette from theme.slint:
+//   no glow, no blur, no endless animations, crisp 1px control borders, >= 44px touch targets.
+
+import { Theme } from "theme.slint";
+
+export component KeyButton inherits Rectangle {
+    in property <string> label;
+    in property <string> accessible-name: "";
+    in property <bool> active: false;
+    in property <bool> accent: false;
+    in property <bool> warning: false;
+    in property <float> key-width-weight: 1.0;
+
+    callback clicked();
+    callback pressed-changed(bool);
+
+    horizontal-stretch: root.key-width-weight;
+    vertical-stretch: 1;
+    min-width: Theme.touch-min;
+    min-height: Theme.touch-min;
+    border-radius: Theme.radius-control;
+    border-width: 1px;
+    border-color: root.accent
+        ? Theme.accent
+        : (root.warning
+            ? Theme.warning
+            : (root.active ? Theme.accent : Theme.border-control));
+    background: root.accent
+        ? (touch.pressed ? Theme.surface-active : Theme.accent)
+        : (root.warning
+            ? (touch.pressed ? Theme.surface-active : (root.active ? Theme.warning : Theme.surface-raised))
+            : (root.active
+                ? Theme.surface-active
+                : (touch.pressed || touch.has-hover ? Theme.surface-active : Theme.surface-raised)));
+
+    accessible-role: button;
+    accessible-label: root.accessible-name != "" ? root.accessible-name : root.label;
+
+    Text {
+        x: 2px;
+        width: parent.width - 4px;
+        height: parent.height;
+        text: root.label;
+        color: root.accent
+            ? (touch.pressed ? Theme.accent : Theme.text-on-accent)
+            : (root.warning
+                ? (touch.pressed ? Theme.warning : (root.active ? Theme.text-on-accent : Theme.warning))
+                : (root.active ? Theme.accent : Theme.text));
+        font-size: Theme.font-md;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.down) {
+                root.pressed-changed(true);
+            } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                root.pressed-changed(false);
+            }
+        }
+    }
+}
+
+export component VirtualKeyboard inherits Rectangle {
+    in property <bool> is-portrait: false;
+    in property <string> active-layout: "qwerty";
+    in property <bool> shift-active: false;
+    in property <bool> caps-lock: false;
+    in property <bool> ctrl-active: false;
+    in property <bool> alt-active: false;
+    in property <bool> password-mode: false;
+    in property <bool> show-terminal-tab: true;
+    in property <bool> show-hide-button: true;
+
+    callback key-text(string);
+    callback key-action(string);
+    callback layout-selected(string);
+    callback backspace-hold(bool);
+
+    private property <bool> upper: root.shift-active != root.caps-lock;
+    private property <length> outer-pad: root.is-portrait ? 6px : 8px;
+    private property <length> row-gap: root.is-portrait ? 4px : 6px;
+    private property <length> key-gap: root.is-portrait ? 4px : 6px;
+
+    background: Theme.bg;
+
+    // Single structural top hairline separating keyboard surface from active content.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border;
+    }
+
+    VerticalLayout {
+        padding: root.outer-pad;
+        padding-top: root.outer-pad + 1px;
+        spacing: root.row-gap;
+
+        // Compact top toolbar: layout tabs + optional password notice + optional Hide button.
+        HorizontalLayout {
+            height: Theme.touch-min;
+            spacing: root.key-gap;
+
+            KeyButton {
+                label: "ABC";
+                accessible-name: "QWERTY layout";
+                active: root.active-layout == "qwerty";
+                key-width-weight: 1.0;
+                clicked => { root.layout-selected("qwerty"); }
+            }
+
+            KeyButton {
+                label: "?123";
+                accessible-name: "Symbols layout";
+                active: root.active-layout == "symbols";
+                key-width-weight: 1.0;
+                clicked => { root.layout-selected("symbols"); }
+            }
+
+            KeyButton {
+                label: "123";
+                accessible-name: "Numeric layout";
+                active: root.active-layout == "numeric";
+                key-width-weight: 1.0;
+                clicked => { root.layout-selected("numeric"); }
+            }
+
+            if root.show-terminal-tab: KeyButton {
+                label: "TERM";
+                accessible-name: "Terminal layout";
+                active: root.active-layout == "terminal";
+                key-width-weight: 1.0;
+                clicked => { root.layout-selected("terminal"); }
+            }
+
+            Rectangle {
+                horizontal-stretch: 3.0;
+                min-width: 8px;
+
+                if root.password-mode: Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "PASSWORD";
+                    color: Theme.warning;
+                    font-size: Theme.font-xs;
+                    font-weight: 700;
+                    letter-spacing: 0.8px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            if root.show-hide-button: KeyButton {
+                label: "HIDE";
+                accessible-name: "Hide keyboard";
+                key-width-weight: 1.2;
+                clicked => { root.key-action("hide"); }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // QWERTY layout
+        // ------------------------------------------------------------------
+        if root.active-layout == "qwerty": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: root.row-gap;
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: "1"; clicked => { root.key-text("1"); } }
+                KeyButton { label: "2"; clicked => { root.key-text("2"); } }
+                KeyButton { label: "3"; clicked => { root.key-text("3"); } }
+                KeyButton { label: "4"; clicked => { root.key-text("4"); } }
+                KeyButton { label: "5"; clicked => { root.key-text("5"); } }
+                KeyButton { label: "6"; clicked => { root.key-text("6"); } }
+                KeyButton { label: "7"; clicked => { root.key-text("7"); } }
+                KeyButton { label: "8"; clicked => { root.key-text("8"); } }
+                KeyButton { label: "9"; clicked => { root.key-text("9"); } }
+                KeyButton { label: "0"; clicked => { root.key-text("0"); } }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: root.upper ? "Q" : "q"; clicked => { root.key-text(root.upper ? "Q" : "q"); } }
+                KeyButton { label: root.upper ? "W" : "w"; clicked => { root.key-text(root.upper ? "W" : "w"); } }
+                KeyButton { label: root.upper ? "E" : "e"; clicked => { root.key-text(root.upper ? "E" : "e"); } }
+                KeyButton { label: root.upper ? "R" : "r"; clicked => { root.key-text(root.upper ? "R" : "r"); } }
+                KeyButton { label: root.upper ? "T" : "t"; clicked => { root.key-text(root.upper ? "T" : "t"); } }
+                KeyButton { label: root.upper ? "Y" : "y"; clicked => { root.key-text(root.upper ? "Y" : "y"); } }
+                KeyButton { label: root.upper ? "U" : "u"; clicked => { root.key-text(root.upper ? "U" : "u"); } }
+                KeyButton { label: root.upper ? "I" : "i"; clicked => { root.key-text(root.upper ? "I" : "i"); } }
+                KeyButton { label: root.upper ? "O" : "o"; clicked => { root.key-text(root.upper ? "O" : "o"); } }
+                KeyButton { label: root.upper ? "P" : "p"; clicked => { root.key-text(root.upper ? "P" : "p"); } }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                Rectangle { horizontal-stretch: 0.5; }
+                KeyButton { label: root.upper ? "A" : "a"; clicked => { root.key-text(root.upper ? "A" : "a"); } }
+                KeyButton { label: root.upper ? "S" : "s"; clicked => { root.key-text(root.upper ? "S" : "s"); } }
+                KeyButton { label: root.upper ? "D" : "d"; clicked => { root.key-text(root.upper ? "D" : "d"); } }
+                KeyButton { label: root.upper ? "F" : "f"; clicked => { root.key-text(root.upper ? "F" : "f"); } }
+                KeyButton { label: root.upper ? "G" : "g"; clicked => { root.key-text(root.upper ? "G" : "g"); } }
+                KeyButton { label: root.upper ? "H" : "h"; clicked => { root.key-text(root.upper ? "H" : "h"); } }
+                KeyButton { label: root.upper ? "J" : "j"; clicked => { root.key-text(root.upper ? "J" : "j"); } }
+                KeyButton { label: root.upper ? "K" : "k"; clicked => { root.key-text(root.upper ? "K" : "k"); } }
+                KeyButton { label: root.upper ? "L" : "l"; clicked => { root.key-text(root.upper ? "L" : "l"); } }
+                Rectangle { horizontal-stretch: 0.5; }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton {
+                    label: "Shift";
+                    accessible-name: root.shift-active ? "Shift active" : "Shift";
+                    active: root.shift-active;
+                    key-width-weight: 1.5;
+                    clicked => { root.key-action("shift"); }
+                }
+
+                KeyButton { label: root.upper ? "Z" : "z"; clicked => { root.key-text(root.upper ? "Z" : "z"); } }
+                KeyButton { label: root.upper ? "X" : "x"; clicked => { root.key-text(root.upper ? "X" : "x"); } }
+                KeyButton { label: root.upper ? "C" : "c"; clicked => { root.key-text(root.upper ? "C" : "c"); } }
+                KeyButton { label: root.upper ? "V" : "v"; clicked => { root.key-text(root.upper ? "V" : "v"); } }
+                KeyButton { label: root.upper ? "B" : "b"; clicked => { root.key-text(root.upper ? "B" : "b"); } }
+                KeyButton { label: root.upper ? "N" : "n"; clicked => { root.key-text(root.upper ? "N" : "n"); } }
+                KeyButton { label: root.upper ? "M" : "m"; clicked => { root.key-text(root.upper ? "M" : "m"); } }
+
+                KeyButton {
+                    label: "Bksp";
+                    accessible-name: "Backspace";
+                    key-width-weight: 1.5;
+                    clicked => { root.key-action("backspace"); }
+                    pressed-changed(down) => { root.backspace-hold(down); }
+                }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton {
+                    label: "?123";
+                    accessible-name: "Switch to symbols layout";
+                    key-width-weight: 1.2;
+                    clicked => { root.layout-selected("symbols"); }
+                }
+
+                KeyButton {
+                    label: "Caps";
+                    accessible-name: root.caps-lock ? "Caps Lock active" : "Caps Lock";
+                    active: root.caps-lock;
+                    warning: root.caps-lock;
+                    key-width-weight: 1.1;
+                    clicked => { root.key-action("caps"); }
+                }
+
+                KeyButton {
+                    label: "Tab";
+                    key-width-weight: 1.0;
+                    clicked => { root.key-action("tab"); }
+                }
+
+                KeyButton {
+                    label: "Space";
+                    key-width-weight: 3.6;
+                    clicked => { root.key-action("space"); }
+                }
+
+                KeyButton {
+                    label: ".";
+                    accessible-name: "Period";
+                    key-width-weight: 0.9;
+                    clicked => { root.key-text("."); }
+                }
+
+                KeyButton {
+                    label: "Enter";
+                    accent: true;
+                    key-width-weight: 1.6;
+                    clicked => { root.key-action("enter"); }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Symbols layout
+        // ------------------------------------------------------------------
+        if root.active-layout == "symbols": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: root.row-gap;
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: "!"; clicked => { root.key-text("!"); } }
+                KeyButton { label: "@"; clicked => { root.key-text("@"); } }
+                KeyButton { label: "#"; clicked => { root.key-text("#"); } }
+                KeyButton { label: "$"; clicked => { root.key-text("$"); } }
+                KeyButton { label: "%"; clicked => { root.key-text("%"); } }
+                KeyButton { label: "^"; clicked => { root.key-text("^"); } }
+                KeyButton { label: "&"; clicked => { root.key-text("&"); } }
+                KeyButton { label: "*"; clicked => { root.key-text("*"); } }
+                KeyButton { label: "("; clicked => { root.key-text("("); } }
+                KeyButton { label: ")"; clicked => { root.key-text(")"); } }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: "["; clicked => { root.key-text("["); } }
+                KeyButton { label: "]"; clicked => { root.key-text("]"); } }
+                KeyButton { label: "{"; clicked => { root.key-text("{"); } }
+                KeyButton { label: "}"; clicked => { root.key-text("}"); } }
+                KeyButton { label: "<"; clicked => { root.key-text("<"); } }
+                KeyButton { label: ">"; clicked => { root.key-text(">"); } }
+                KeyButton { label: "'"; accessible-name: "Single quote"; clicked => { root.key-text("'"); } }
+                KeyButton { label: "\""; accessible-name: "Double quote"; clicked => { root.key-text("\""); } }
+                KeyButton { label: "\\"; accessible-name: "Backslash"; clicked => { root.key-text("\\"); } }
+                KeyButton { label: "/"; accessible-name: "Slash"; clicked => { root.key-text("/"); } }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: "+"; clicked => { root.key-text("+"); } }
+                KeyButton { label: "-"; clicked => { root.key-text("-"); } }
+                KeyButton { label: "="; clicked => { root.key-text("="); } }
+                KeyButton { label: "_"; clicked => { root.key-text("_"); } }
+                KeyButton { label: "~"; clicked => { root.key-text("~"); } }
+                KeyButton { label: "`"; accessible-name: "Backtick"; clicked => { root.key-text("`"); } }
+                KeyButton { label: "|"; accessible-name: "Pipe"; clicked => { root.key-text("|"); } }
+                KeyButton { label: ":"; clicked => { root.key-text(":"); } }
+                KeyButton { label: ";"; clicked => { root.key-text(";"); } }
+                KeyButton { label: "?"; clicked => { root.key-text("?"); } }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: ","; accessible-name: "Comma"; key-width-weight: 1.0; clicked => { root.key-text(","); } }
+                KeyButton { label: "."; accessible-name: "Period"; key-width-weight: 1.0; clicked => { root.key-text("."); } }
+                KeyButton { label: "!"; accessible-name: "Exclamation mark"; key-width-weight: 1.0; clicked => { root.key-text("!"); } }
+                KeyButton {
+                    label: "Bksp";
+                    accessible-name: "Backspace";
+                    key-width-weight: 1.6;
+                    clicked => { root.key-action("backspace"); }
+                    pressed-changed(down) => { root.backspace-hold(down); }
+                }
+                KeyButton {
+                    label: "ABC";
+                    accessible-name: "Switch to QWERTY layout";
+                    key-width-weight: 1.4;
+                    clicked => { root.layout-selected("qwerty"); }
+                }
+                KeyButton {
+                    label: "Space";
+                    key-width-weight: 2.6;
+                    clicked => { root.key-action("space"); }
+                }
+                KeyButton {
+                    label: "Enter";
+                    accent: true;
+                    key-width-weight: 1.6;
+                    clicked => { root.key-action("enter"); }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Numeric keypad layout
+        // ------------------------------------------------------------------
+        if root.active-layout == "numeric": HorizontalLayout {
+            vertical-stretch: 1;
+
+            if !root.is-portrait: Rectangle { horizontal-stretch: 0.6; }
+
+            VerticalLayout {
+                horizontal-stretch: 2.0;
+                vertical-stretch: 1;
+                spacing: root.row-gap;
+
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: root.key-gap;
+
+                    KeyButton { label: "1"; clicked => { root.key-text("1"); } }
+                    KeyButton { label: "2"; clicked => { root.key-text("2"); } }
+                    KeyButton { label: "3"; clicked => { root.key-text("3"); } }
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: root.key-gap;
+
+                    KeyButton { label: "4"; clicked => { root.key-text("4"); } }
+                    KeyButton { label: "5"; clicked => { root.key-text("5"); } }
+                    KeyButton { label: "6"; clicked => { root.key-text("6"); } }
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: root.key-gap;
+
+                    KeyButton { label: "7"; clicked => { root.key-text("7"); } }
+                    KeyButton { label: "8"; clicked => { root.key-text("8"); } }
+                    KeyButton { label: "9"; clicked => { root.key-text("9"); } }
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: root.key-gap;
+
+                    KeyButton { label: "."; accessible-name: "Decimal point"; clicked => { root.key-text("."); } }
+                    KeyButton { label: "0"; clicked => { root.key-text("0"); } }
+                    KeyButton {
+                        label: "Bksp";
+                        accessible-name: "Backspace";
+                        clicked => { root.key-action("backspace"); }
+                        pressed-changed(down) => { root.backspace-hold(down); }
+                    }
+                }
+
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: root.key-gap;
+
+                    KeyButton {
+                        label: "OK";
+                        accessible-name: "Confirm";
+                        accent: true;
+                        key-width-weight: 3.0;
+                        clicked => { root.key-action("confirm"); }
+                    }
+                }
+            }
+
+            if !root.is-portrait: Rectangle { horizontal-stretch: 0.6; }
+        }
+
+        // ------------------------------------------------------------------
+        // Terminal control layout
+        // ------------------------------------------------------------------
+        if root.active-layout == "terminal": VerticalLayout {
+            vertical-stretch: 1;
+            spacing: root.row-gap;
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: "ESC"; clicked => { root.key-action("esc"); } }
+                KeyButton { label: "TAB"; clicked => { root.key-action("tab"); } }
+                KeyButton { label: "CTRL"; active: root.ctrl-active; clicked => { root.key-action("ctrl"); } }
+                KeyButton { label: "ALT"; active: root.alt-active; clicked => { root.key-action("alt"); } }
+                KeyButton { label: "HOME"; clicked => { root.key-action("home"); } }
+                KeyButton { label: "END"; clicked => { root.key-action("end"); } }
+                KeyButton { label: "PGUP"; accessible-name: "Page Up"; clicked => { root.key-action("pgup"); } }
+                KeyButton { label: "PGDN"; accessible-name: "Page Down"; clicked => { root.key-action("pgdn"); } }
+                KeyButton { label: "DEL"; accessible-name: "Delete"; warning: true; clicked => { root.key-action("del"); } }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: "LEFT"; accessible-name: "Arrow Left"; clicked => { root.key-action("left"); } }
+                KeyButton { label: "UP"; accessible-name: "Arrow Up"; clicked => { root.key-action("up"); } }
+                KeyButton { label: "DOWN"; accessible-name: "Arrow Down"; clicked => { root.key-action("down"); } }
+                KeyButton { label: "RIGHT"; accessible-name: "Arrow Right"; clicked => { root.key-action("right"); } }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: "F1"; clicked => { root.key-action("f1"); } }
+                KeyButton { label: "F2"; clicked => { root.key-action("f2"); } }
+                KeyButton { label: "F3"; clicked => { root.key-action("f3"); } }
+                KeyButton { label: "F4"; clicked => { root.key-action("f4"); } }
+                KeyButton { label: "F5"; clicked => { root.key-action("f5"); } }
+                KeyButton { label: "F6"; clicked => { root.key-action("f6"); } }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
+                KeyButton { label: "F7"; clicked => { root.key-action("f7"); } }
+                KeyButton { label: "F8"; clicked => { root.key-action("f8"); } }
+                KeyButton { label: "F9"; clicked => { root.key-action("f9"); } }
+                KeyButton { label: "F10"; clicked => { root.key-action("f10"); } }
+                KeyButton { label: "F11"; clicked => { root.key-action("f11"); } }
+                KeyButton { label: "F12"; clicked => { root.key-action("f12"); } }
+            }
+        }
+    }
+}

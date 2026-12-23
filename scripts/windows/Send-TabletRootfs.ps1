@@ -20,6 +20,7 @@ param(
     [ValidateSet('1K', '1M', '16M', 'ROOTFS', 'AllStaged')]
     [string]$Stage = 'ROOTFS',
     [string]$ExpectedSha256 = '410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb',
+    [switch]$ProvisionUserPassword,
     [int]$ChunkSize = 4096,
     [int]$BaudRate = 115200,
     [int]$TimeoutMs = 15000,
@@ -88,9 +89,10 @@ function Get-StageId {
     switch ($StageName) {
         '1K'     { return [byte]1 }
         '1M'     { return [byte]2 }
-        '16M'    { return [byte]3 }
-        'ROOTFS' { return [byte]4 }
-        default  { throw "Unsupported stage: $StageName" }
+        '16M'       { return [byte]3 }
+        'ROOTFS'    { return [byte]4 }
+        'PROVISION' { return [byte]5 }
+        default     { throw "Unsupported stage: $StageName" }
     }
 }
 
@@ -427,9 +429,41 @@ if ($DryRun) {
         rts_enable = $true
         arbitrary_remote_commands = $false
         flash_or_partition_writes = $false
+        usb_provision_hash_enabled = [bool]$ProvisionUserPassword
     }
     $planned | ConvertTo-Json -Depth 4
     exit 0
+}
+
+function Read-ValidatedCryptHash {
+    # Hidden interactive prompt for a pre-computed salted $6$ (SHA-512) or $y$ (yescrypt) hash.
+    # Never accepts or transmits a plaintext password over USB.
+    $s1 = Read-Host -Prompt "Enter salted `$6`$ or `$y`$ password hash for 'cyber' (hidden)" -AsSecureString
+    $s2 = Read-Host -Prompt "Confirm salted password hash (hidden)" -AsSecureString
+    $b1 = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($s1)
+    $b2 = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($s2)
+    try {
+        $h1 = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($b1).Trim()
+        $h2 = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($b2).Trim()
+        if ($h1 -ne $h2) {
+            throw "Entered password hashes do not match."
+        }
+        if ($h1.Length -lt 20 -or $h1.Length -gt 256) {
+            throw "Invalid crypt hash length (expected 20..256 chars)."
+        }
+        if ($h1 -notmatch '^\$(6|y)\$[!-9;-~]+$') {
+            throw "Invalid hash format (only salted `$6`$ SHA-512 or `$y`$ yescrypt accepted; plaintext rejected)."
+        }
+        return [System.Text.Encoding]::ASCII.GetBytes($h1)
+    } finally {
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b1)
+        [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b2)
+    }
+}
+
+$provisionHashBytes = $null
+if ($ProvisionUserPassword) {
+    $provisionHashBytes = Read-ValidatedCryptHash
 }
 
 $targetPort = Resolve-TargetPort -ExplicitPort $Port
@@ -459,6 +493,11 @@ try {
         Send-SingleStage -Stream $stream -StageName '16M' -DataBytes (New-DeterministicPayload -Length 16777216) -FilePath '' -ExpectHex ''
     } else {
         Send-SingleStage -Stream $stream -StageName 'ROOTFS' -DataBytes $null -FilePath $Path -ExpectHex $ExpectedSha256
+    }
+    if ($null -ne $provisionHashBytes) {
+        Send-SingleStage -Stream $stream -StageName 'PROVISION' -DataBytes $provisionHashBytes -FilePath '' -ExpectHex ''
+        [Array]::Clear($provisionHashBytes, 0, $provisionHashBytes.Length)
+        Write-Output "[PROVISION] Salted password hash transferred and scrubbed locally."
     }
     Write-Output "Transfer sequence completed successfully. Tablet will extract and switch_root in RAM."
 } finally {

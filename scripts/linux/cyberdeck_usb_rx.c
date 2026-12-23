@@ -73,6 +73,7 @@
 #define STAGE_1M            2u
 #define STAGE_16M           3u
 #define STAGE_ROOTFS        4u
+#define STAGE_PROVISION     5u
 
 #define HELLO_PAYLOAD_SIZE  48u
 #define READY_PAYLOAD_SIZE  16u
@@ -522,16 +523,21 @@ static int parse_stage(const char *s, uint8_t *out_id) {
         *out_id = STAGE_ROOTFS;
         return 0;
     }
+    if (strcmp(s, "PROVISION") == 0) {
+        *out_id = STAGE_PROVISION;
+        return 0;
+    }
     return -1;
 }
 
 static uint64_t stage_expected_limit(uint8_t stage_id, uint64_t max_bytes) {
     switch (stage_id) {
-        case STAGE_1K:     return (max_bytes < 1024u) ? max_bytes : 1024u;
-        case STAGE_1M:     return (max_bytes < 1048576u) ? max_bytes : 1048576u;
-        case STAGE_16M:    return (max_bytes < 16777216u) ? max_bytes : 16777216u;
-        case STAGE_ROOTFS: return max_bytes;
-        default:           return 0;
+        case STAGE_1K:        return (max_bytes < 1024u) ? max_bytes : 1024u;
+        case STAGE_1M:        return (max_bytes < 1048576u) ? max_bytes : 1048576u;
+        case STAGE_16M:       return (max_bytes < 16777216u) ? max_bytes : 16777216u;
+        case STAGE_ROOTFS:    return max_bytes;
+        case STAGE_PROVISION: return (max_bytes < 512u) ? max_bytes : 512u;
+        default:              return 0;
     }
 }
 
@@ -593,7 +599,7 @@ static int parse_u64(const char *s, uint64_t *out) {
 static void print_usage(const char *argv0) {
     fprintf(stderr,
             "Usage: %s (--device PATH | --stdio) --out PATH --max-bytes N "
-            "--stage (1K|1M|16M|ROOTFS) [--status-file PATH] [--timeout-ms N] "
+            "--stage (1K|1M|16M|ROOTFS|PROVISION) [--status-file PATH] [--timeout-ms N] "
             "[--sha256sum PATH]\n",
             argv0);
 }

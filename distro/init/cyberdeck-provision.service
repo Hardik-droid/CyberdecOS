@@ -1,0 +1,23 @@
+[Unit]
+Description=CyberDeck OS One-Shot First-Boot Provisioning Helper
+ConditionPathExists=!/var/lib/cyberdeck/password-initialized
+DefaultDependencies=no
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=cyberdeck-firstboot-gui.service
+
+[Service]
+Type=simple
+User=root
+Group=cyberdeck-setup
+RuntimeDirectory=cyberdeck-provision
+RuntimeDirectoryMode=0750
+ExecStartPre=-/usr/local/libexec/cyberdeck-provision --apply-usb-hash /run/cyberdeck-usb-provision.hash
+ExecStart=/usr/local/libexec/cyberdeck-provision --socket /run/cyberdeck-provision/setup.sock --allowed-user cyberdeck-setup
+UMask=0077
+NoNewPrivileges=no
+PrivateTmp=yes
+ProtectHome=yes
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

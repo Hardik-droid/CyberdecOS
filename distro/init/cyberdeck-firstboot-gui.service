@@ -1,0 +1,29 @@
+[Unit]
+Description=CyberDeck OS Touch-First Graphical First-Boot Setup
+ConditionPathExists=!/var/lib/cyberdeck/password-initialized
+ConditionPathExists=/dev/tty1
+After=systemd-user-sessions.service systemd-vconsole-setup.service seatd.service cyberdeck-provision.service
+Wants=cyberdeck-provision.service
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+User=cyberdeck-setup
+Group=cyberdeck-setup
+SupplementaryGroups=video render input seat
+PAMName=login
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+ExecStart=/usr/local/bin/cyberdeck-firstboot-launch
+TimeoutStartSec=0
+RemainAfterExit=no
+# After successful setup, request unprivileged desktop handoff without blocking exit.
+ExecStartPost=-/usr/bin/systemctl --no-block start cyberdeck-desktop-autostart.service
+
+[Install]
+WantedBy=multi-user.target

@@ -187,7 +187,7 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             "cyberdeck-daemon.service",
             "WLR_RENDERER",
             "SLINT_BACKEND",
-            "p14b-b04",
+            "p14b-b05",
             "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb",
         ):
             self.assertIn(required, text, f"Missing invariant in tablet-ramboot-init.sh: {required}")
@@ -202,9 +202,28 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             "RtsEnable = $true",
             "$sp.BaseStream",
             "ChunkSize -gt 4096",
+            "ProvisionUserPassword",
+            "Read-ValidatedCryptHash",
             "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb",
         ):
             self.assertIn(required, text, f"Missing invariant in Send-TabletRootfs.ps1: {required}")
+
+    def test_provision_helper_security_invariants(self) -> None:
+        prov = (REPO_ROOT / "scripts" / "linux" / "cyberdeck_provision.c").read_text(encoding="utf-8")
+        self.assertNotIn(b"\r", (REPO_ROOT / "scripts" / "linux" / "cyberdeck_provision.c").read_bytes())
+        code = "\n".join(l for l in prov.splitlines() if not l.lstrip().startswith("*"))
+        for forbidden in ("system(", "popen(", "execl(", "execvp("):
+            self.assertNotIn(forbidden, code)
+        self.assertIsNone(re.search(r"/bin/sh\b", code))
+        for required in (
+            "SO_PEERCRED",
+            'TARGET_USER         "cyber"',
+            "secure_zero(",
+            "execv(chpasswd_bin",
+            "valid_crypt_hash",
+            "O_NOFOLLOW",
+        ):
+            self.assertIn(required, prov, f"Missing security invariant in cyberdeck_provision.c: {required}")
 
 
 @unittest.skipIf(NON_WSL_BASH is None, "Non-WSL bash not available")
@@ -313,7 +332,7 @@ class TestRambootInitShell(unittest.TestCase):
                 self.assertTrue((newroot / "etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service").is_symlink())
             self.assertTrue((newroot / "etc/udev/rules.d/99-cyberdeck-no-automount-emmc.rules").is_file())
             self.assertTrue((newroot / "run/cyberdeck-ramboot-info").is_file())
-            self.assertIn("BUILD_ID=p14b-b04", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
+            self.assertIn("BUILD_ID=p14b-b05", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
             self.assertIn("RB_STAGE_09_CONFIGURED", res.stdout)
 
 
@@ -323,8 +342,10 @@ class TestPhase14BWorkflow(unittest.TestCase):
         raw = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('verify["memory_layout"]["reserved_memory_conflicts"]', raw)
         self.assertNotIn('verify["reserved_memory_conflicts"]', raw)
-        self.assertIn('"build_id": "p14b-b04"', raw)
+        self.assertIn('"build_id": "p14b-b05"', raw)
         self.assertIn('grep -qx "etc/cyberdeck-firstboot/firstboot-password.sh"', raw)
+        self.assertIn('grep -qx "etc/cyberdeck-overlay/cyberdeck-firstboot"', raw)
+        self.assertIn('grep -qx "etc/cyberdeck-overlay/cyberdeck-provision"', raw)
         self.assertNotIn('grep -qx "./etc/cyberdeck-firstboot/', raw)
         self.assertIn("cyberdeck-firstboot-password.sh", raw)
         self.assertIn("cyberdeck-firstboot-password.service", raw)

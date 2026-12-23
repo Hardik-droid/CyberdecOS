@@ -1,0 +1,31 @@
+[Unit]
+Description=CyberDeck OS Unprivileged Desktop Session (RAM-Only Dev Handoff)
+ConditionPathExists=/var/lib/cyberdeck/password-initialized
+ConditionPathExists=/dev/tty1
+After=systemd-user-sessions.service seatd.service cyberdeck-daemon.service
+Wants=cyberdeck-daemon.service
+Conflicts=getty@tty1.service
+
+[Service]
+Type=simple
+User=cyber
+Group=cyber
+SupplementaryGroups=cyberdeck video render input seat
+PAMName=login
+Environment=XDG_SESSION_TYPE=wayland
+Environment=WLR_RENDERER=pixman
+Environment=WLR_BACKENDS=drm,libinput
+Environment=SLINT_BACKEND=winit-software
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+ExecStart=/usr/local/bin/cyberdeck-session
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

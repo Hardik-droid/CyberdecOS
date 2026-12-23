@@ -1,11 +1,17 @@
-# Phase 14B — MicroSD-Free USB-Assisted RAM-Resident Debian 13 Boot (`p14b-b04`)
+# Phase 14B-b05 + Phase 14C — MicroSD-Free RAM-Boot with Touch-First First-Boot UI (`p14b-b05`)
 
 - **Target:** Lenovo TB-X304L (Qualcomm MSM8917-PMI8937, ARM64, 2 GiB DDR, 1280×800 display)
-- **Host constraint:** Windows 11 Home (PowerShell 5.1; no WSL, no Docker Desktop, no microSD card)
-- **Reused verified kernel/DTB:** Phase 13E `p13e-b03-r3` (run `51411496290`, `Image.gz-dtb`)
-- **Reused verified Debian rootfs:** Phase 14A `p14a-b01` (run `51412505612`, `rootfs-tablet-arm64.tar.xz`, `136.59 MiB`, SHA-256 `410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb`)
+- **Host constraint:** Windows 11 Home (PowerShell 5.1; no WSL, no Docker Desktop, no microSD card, no physical keyboard, no OTG adapter)
+- **Reused verified kernel/DTB:** Phase 13E `p13e-b03-r3` (run `51411496290`, `Image.gz-dtb`) — no kernel rebuild required
+- **Reused verified Debian rootfs:** Phase 14A `p14a-b01` (run `51412505612`, `rootfs-tablet-arm64.tar.xz`, `136.59 MiB`, SHA-256 `410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb`) — no full Debian rebuild required
+- **Physical `p14b-b04` results (PARTIAL PASS):**
+  - Native ARM64 kernel boot: **PASS**
+  - Bidirectional USB CDC-ACM (`1K`, `1M`, `16M`): **PASS**
+  - Full `143,225,252`-byte Debian rootfs transfer + SHA-256 + RAM extraction: **PASS**
+  - `switch_root` into Debian + `systemd` startup + first-boot password prompt displayed: **PASS**
+  - Blocker resolved in `p14b-b05`: blocking `tty` password prompt replaced with restricted unprivileged touch-first graphical setup (`cyberdeck-firstboot` + `VirtualKeyboard` + `cyberdeck-provision` helper).
+  - Touchscreen physical validation, graphical first-boot, and desktop launch remain **`NOT_STARTED`** until tested on TB-X304L.
 - **Safety:** `allow_flash=false`, zero internal eMMC writes/mounts, zero permanent installation, `p13d-b01` preserved as designated rolling rollback.
-- **Note (`p14b-b03`):** Fixes `.gitattributes` `*.ps1` CRLF validation, `memory_layout.reserved_memory_conflicts` JSON nesting, bundles `cyberdeck-firstboot-password.{sh,service}` into the initramfs (absent from `p14a-b01`), and adds explicit dual `unxz_rc` + `tar_rc` extraction failure handling independent of BusyBox `pipefail`.
 
 ---
 

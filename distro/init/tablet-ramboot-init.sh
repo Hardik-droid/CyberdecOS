@@ -40,10 +40,11 @@ BOOT_LOG="${RUN_DIR}/ramboot.log"
 ROOTFS_TAR="${RUN_DIR}/rootfs-tablet-arm64.tar.xz"
 STAGE_TMP_DIR="${RUN_DIR}/rx-stage"
 STAGES_ORDER="${CYBERDECK_RAMBOOT_STAGES:-1K 1M 16M ROOTFS}"
+OVERLAY_DIR="${CYBERDECK_OVERLAY_DIR:-/etc/cyberdeck-overlay}"
 FIRSTBOOT_SH_SRC="${CYBERDECK_FIRSTBOOT_SH_SRC:-/etc/cyberdeck-firstboot/firstboot-password.sh}"
 FIRSTBOOT_SVC_SRC="${CYBERDECK_FIRSTBOOT_SVC_SRC:-/etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service}"
 EXPECTED_ROOTFS_SHA256="${CYBERDECK_EXPECTED_ROOTFS_SHA256:-410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb}"
-BUILD_ID="${CYBERDECK_BUILD_ID:-p14b-b04}"
+BUILD_ID="${CYBERDECK_BUILD_ID:-p14b-b05}"
 
 # Worst-case RAM budget constants (KiB) derived from Phase 14A artifact metrics:
 #   tar.xz archive:      136.59 MiB  (139,868 KiB) -> rounded up 144 MiB (147,456 KiB)
@@ -391,6 +392,7 @@ EOF
     fb_sh_dst="${NEWROOT_DIR}/usr/local/lib/cyberdeck/firstboot-password.sh"
     fb_svc_dst="${NEWROOT_DIR}/etc/systemd/system/cyberdeck-firstboot-password.service"
     mkdir -p "${NEWROOT_DIR}/usr/local/lib/cyberdeck" "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants"
+    # Keep legacy tty firstboot script available as fallback (disabled when GUI setup is present).
     if [ ! -x "${fb_sh_dst}" ] && [ -f "${FIRSTBOOT_SH_SRC}" ]; then
         cp "${FIRSTBOOT_SH_SRC}" "${fb_sh_dst}"
         chmod 0755 "${fb_sh_dst}"
@@ -404,13 +406,63 @@ EOF
         return 1
     fi
 
-    # Ensure root remains locked and interactive first-boot setup runs on tty1.
+    # Install Phase 14B-b05 / 14C touch-first graphical first-boot overlay if bundled.
+    gui_installed=0
+    if [ -f "${OVERLAY_DIR}/cyberdeck-firstboot" ] && [ -f "${OVERLAY_DIR}/cyberdeck-provision" ] && [ -f "${OVERLAY_DIR}/cyberdeck-firstboot-launch.sh" ]; then
+        mkdir -p "${NEWROOT_DIR}/usr/bin" "${NEWROOT_DIR}/usr/local/bin" "${NEWROOT_DIR}/usr/local/libexec"
+        cp "${OVERLAY_DIR}/cyberdeck-firstboot" "${NEWROOT_DIR}/usr/bin/cyberdeck-firstboot"
+        chmod 0755 "${NEWROOT_DIR}/usr/bin/cyberdeck-firstboot"
+        cp "${OVERLAY_DIR}/cyberdeck-provision" "${NEWROOT_DIR}/usr/local/libexec/cyberdeck-provision"
+        chmod 0755 "${NEWROOT_DIR}/usr/local/libexec/cyberdeck-provision"
+        cp "${OVERLAY_DIR}/cyberdeck-firstboot-launch.sh" "${NEWROOT_DIR}/usr/local/bin/cyberdeck-firstboot-launch"
+        chmod 0755 "${NEWROOT_DIR}/usr/local/bin/cyberdeck-firstboot-launch"
+        for unit in cyberdeck-provision.service cyberdeck-firstboot-gui.service cyberdeck-desktop-autostart.service; do
+            if [ -f "${OVERLAY_DIR}/${unit}" ]; then
+                cp "${OVERLAY_DIR}/${unit}" "${NEWROOT_DIR}/etc/systemd/system/${unit}"
+                chmod 0644 "${NEWROOT_DIR}/etc/systemd/system/${unit}"
+            fi
+        done
+
+        # Create restricted unprivileged setup user 'cyberdeck-setup' (locked, nologin, no sudo).
+        if [ -f "${NEWROOT_DIR}/etc/passwd" ] && ! grep -q "^cyberdeck-setup:" "${NEWROOT_DIR}/etc/passwd"; then
+            setup_id=987
+            if [ -f "${NEWROOT_DIR}/etc/group" ] && ! grep -q "^cyberdeck-setup:" "${NEWROOT_DIR}/etc/group"; then
+                printf 'cyberdeck-setup:x:%s:\n' "${setup_id}" >> "${NEWROOT_DIR}/etc/group"
+            fi
+            printf 'cyberdeck-setup:x:%s:%s:CyberDeck First-Boot Setup:/run/cyberdeck-setup-xdg:/usr/sbin/nologin\n' \
+                "${setup_id}" "${setup_id}" >> "${NEWROOT_DIR}/etc/passwd"
+            if [ -f "${NEWROOT_DIR}/etc/shadow" ] && ! grep -q "^cyberdeck-setup:" "${NEWROOT_DIR}/etc/shadow"; then
+                printf 'cyberdeck-setup:!:19000:0:99999:7:::\n' >> "${NEWROOT_DIR}/etc/shadow"
+            fi
+            for grp in video render input seat; do
+                if [ -f "${NEWROOT_DIR}/etc/group" ] && grep -q "^${grp}:" "${NEWROOT_DIR}/etc/group"; then
+                    if ! grep -qE "^${grp}:.*[:,]cyberdeck-setup(,|$)" "${NEWROOT_DIR}/etc/group"; then
+                        sed -i "s/^\(${grp}:[^:]*:[^:]*:.*\)$/\1,cyberdeck-setup/; s/:,/:/" "${NEWROOT_DIR}/etc/group" || true
+                    fi
+                fi
+            done
+        fi
+        gui_installed=1
+        rb_emit "RB_STAGE_09_GUI_FIRSTBOOT_INSTALLED"
+    fi
+
+    # Ensure root remains locked and enable daemon + appropriate first-boot flow.
     if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-daemon.service" ]; then
         ln -sfn /etc/systemd/system/cyberdeck-daemon.service \
             "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-daemon.service"
     fi
-    ln -sfn /etc/systemd/system/cyberdeck-firstboot-password.service \
-        "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service"
+    if [ "${gui_installed}" -eq 1 ]; then
+        rm -f "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service"
+        ln -sfn /etc/systemd/system/cyberdeck-provision.service \
+            "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-provision.service"
+        ln -sfn /etc/systemd/system/cyberdeck-firstboot-gui.service \
+            "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-gui.service"
+        ln -sfn /etc/systemd/system/cyberdeck-desktop-autostart.service \
+            "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-desktop-autostart.service"
+    else
+        ln -sfn /etc/systemd/system/cyberdeck-firstboot-password.service \
+            "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service"
+    fi
 
     # Install non-root Wayland/Cage/Slint auto-launch after interactive tty1 login.
     cyber_home="${NEWROOT_DIR}/home/cyber"

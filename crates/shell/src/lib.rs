@@ -10,6 +10,7 @@ pub mod files;
 pub mod gaming;
 pub mod homelab;
 pub mod ipc;
+pub mod keyboard;
 pub mod launcher;
 pub mod network;
 pub mod power;
@@ -17,6 +18,7 @@ pub mod protocol;
 pub mod security;
 pub mod settings;
 pub mod state;
+pub mod touchscreen;
 
 #[cfg(test)]
 mod tests {
