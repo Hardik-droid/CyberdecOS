@@ -38,6 +38,10 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
 #define CDFT_MAGIC          0x54464443u /* "CDFT" little-endian */
 #define CDFT_VERSION        1u
 #define CDFT_HDR_SIZE       16u
@@ -356,19 +360,19 @@ static void write_status_file(const char *path, const char *state, const char *s
                               uint64_t received, uint64_t total, uint32_t crc_retries,
                               const char *reason) {
     char tmp[PATH_MAX];
+    size_t plen;
     int n, fd;
     char body[512];
 
     if (path == NULL || path[0] == '\0') {
         return;
     }
-    if (strlen(path) + 5u > sizeof(tmp)) {
+    plen = strlen(path);
+    if (plen + 5u > sizeof(tmp)) {
         return;
     }
-    n = snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    if (n <= 0 || (size_t)n >= sizeof(tmp)) {
-        return;
-    }
+    memcpy(tmp, path, plen);
+    memcpy(tmp + plen, ".tmp", 5u);
     n = snprintf(body, sizeof(body),
                  "state=%s\nstage=%s\nreceived_bytes=%" PRIu64 "\ntotal_bytes=%" PRIu64 "\ncrc_retries=%u\nreason=%s\n",
                  state, stage, received, total, crc_retries, reason);

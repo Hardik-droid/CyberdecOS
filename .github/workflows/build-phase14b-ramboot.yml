@@ -46,10 +46,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out-p14b/reports
-          gcc -std=c99 -O2 -Wall -Wextra -Werror -o /tmp/cyberdeck-usb-rx-host scripts/linux/cyberdeck_usb_rx.c
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -o /tmp/cyberdeck-usb-rx-host scripts/linux/cyberdeck_usb_rx.c 2>&1 | tee out-p14b/reports/step4-gcc.log
           CYBERDECK_USB_RX_HOST_BIN=/tmp/cyberdeck-usb-rx-host \
-            python3 -m unittest tests/vm/test_phase14b_ramboot.py -v
-          python3 -m unittest tests/vm/test_android_bootimg.py -v
+            python3 -m unittest tests/vm/test_phase14b_ramboot.py -v 2>&1 | tee out-p14b/reports/step4-p14b-tests.log
+          python3 -m unittest tests/vm/test_android_bootimg.py -v 2>&1 | tee out-p14b/reports/step4-bootimg-tests.log
 
       - name: Cross-compile static ARM64 cyberdeck-usb-rx
         shell: bash
