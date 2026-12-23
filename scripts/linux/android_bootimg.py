@@ -40,22 +40,25 @@ LK_SHIFTED_KERNEL64_ADDR = 0x8008_0000  # lk2nd ABOOT_FORCE_KERNEL64_ADDR on msm
 MIN_DTB_WINDOW_BYTES = 0x0010_0000  # 1 MiB minimum safe DTB/tags window
 
 # Verified from msm89x7-mainline/linux @ ff52314fba7f37c54a1d859572ead3784be6e241
-# (arch/arm64/boot/dts/qcom/msm8917.dtsi and msm8917-lenovo-tbx304x.dts)
-# and msm8916-mainline/lk2nd @ de1b35f4bf19b2ea47339fa30e2fd54ca4d0cfca
-# (target/msm8952/rules.mk MEMBASE/MEMSIZE).
+# (arch/arm64/boot/dts/qcom/msm8917.dtsi and msm8917-lenovo-tbx304x.dts),
+# msm8916-mainline/lk2nd @ de1b35f4bf19b2ea47339fa30e2fd54ca4d0cfca
+# (target/msm8952/rules.mk MEMBASE/MEMSIZE), and live rooted TB-X304L Android DT
+# (ramoops_region@0: 0x8ee00000+0x80000, splash_region@83000000: 0x90000000+0x1400000).
 RESERVED_MEMORY_REGIONS: tuple[tuple[str, int, int], ...] = (
     ("qseecom_mem", 0x85B0_0000, 0x8630_0000),
     ("smem", 0x8630_0000, 0x8640_0000),
     ("reserved_86400000", 0x8640_0000, 0x8680_0000),
     ("subsystem_alloc_pool", 0x8680_0000, 0x8E80_0000),
+    ("android_ramoops_region", 0x8EE0_0000, 0x8EE8_0000),
     ("lk2nd_mem", 0x8F60_0000, 0x8F90_0000),
+    ("android_splash_region", 0x9000_0000, 0x9140_0000),
     ("framebuffer_mem", 0x9000_1000, 0x902E_E000),
     ("rmtfs", 0x9210_0000, 0x9228_0000),
 )
 
 DEFAULT_CMDLINE = (
-    "console=tty0 earlycon=msm_hsl_uart,0x78B0000 "
-    "clk_ignore_unused pd_ignore_unused cyberdeck.diag_timeout=120"
+    "console=ttyMSM1,115200n8 console=tty0 earlycon=msm_serial_dm,0x78b0000 "
+    "loglevel=7 clk_ignore_unused pd_ignore_unused cyberdeck.diag_timeout=120"
 )
 
 

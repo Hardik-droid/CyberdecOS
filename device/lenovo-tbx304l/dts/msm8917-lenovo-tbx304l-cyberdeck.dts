@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * CyberDeck OS Phase 13C — Hardware-Specific DTS Override for Lenovo TB-X304L
+ *
+ * Preserves upstream arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304x.dts
+ * completely unmodified by including it and overriding only verified
+ * physical hardware properties collected from the live TB-X304L unit.
+ *
+ * Verified physical evidence (MSM8917-PMI8937 QRD SKU5, MSM ID 303, Board ID 0x1000B):
+ *   - Panel: qcom,mdss_dsi_nt35521s_boe_wxga_video (800x1280, 24 bpp, WLED backlight)
+ *            Driver: drivers/gpu/drm/panel/msm89x7-generated/panel-lenovo-tbx304x-nt35521s-boe.c
+ *            OF match: "lenovo,tbx304x-nt35521s-boe"
+ *            Reset sequence matches Android DT <1 20 0 2 1 20> with GPIO_ACTIVE_LOW on gpio60.
+ *   - Touch: Goodix GT9xx (IC 9111_4011, I2C 0x5d, 800x1280) — already matches upstream
+ *            blsp1_i2c3 touchscreen@5d ("goodix,gt911") with gpio64 reset / gpio65 irq.
+ *   - Ramoops (from rooted read-only /proc/device-tree & /sys/module/ramoops/parameters):
+ *            base = 0x8ee00000, size = 0x80000 (512 KiB), no-map
+ *            record-size  = 0x4000  (16384 B; live Android rounded down from DT 0x5000)
+ *            console-size = 0x40000 (262144 B)
+ *            pmsg-size    = 0x20000 (131072 B)
+ *            ftrace-size  = 0x10000 (65536 B; live Android rounded down from DT 0x15000)
+ *            ecc-size     = 0       (live Android ecc=0)
+ *            sum = 0x74000 (475136 B) <= 0x80000 (524288 B)
+ *   - Console UART (from Android /proc/device-tree/soc/serial@78b0000 & pmx-uartconsole):
+ *            gpio4/gpio5 mux blsp_uart2 @ 0x078b0000 (status = "okay").
+ *            Mainline earlycon name: msm_serial_dm,0x78b0000 (NOT msm_hsl_uart).
+ */
+
+/* msm8917-lenovo-tbx304x.dts provides /dts-v1/; at line 2 */
+#include "msm8917-lenovo-tbx304x.dts"
+
+/ {
+	model = "Lenovo Tab 4 10 LTE (TB-X304L, CyberDeck Phase 13C)";
+
+	aliases {
+		serial1 = &blsp1_uart2;
+	};
+
+	reserved-memory {
+		ramoops@8ee00000 {
+			compatible = "ramoops";
+			reg = <0x0 0x8ee00000 0x0 0x80000>;
+			no-map;
+			record-size = <0x4000>;
+			console-size = <0x40000>;
+			pmsg-size = <0x20000>;
+			ftrace-size = <0x10000>;
+			ecc-size = <0>;
+		};
+	};
+};
+
+&blsp1_uart2 {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	panel@0 {
+		/* Replace lk2nd placeholder "lenovo,tbx304x-panel" with exact physical panel */
+		compatible = "lenovo,tbx304x-nt35521s-boe";
+	};
+};
