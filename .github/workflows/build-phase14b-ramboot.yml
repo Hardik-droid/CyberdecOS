@@ -1,0 +1,240 @@
+name: build-phase14b-ramboot
+
+# Phase 14B: MicroSD-Free USB-Assisted RAM-Resident Debian 13 Boot Image
+# Triggered strictly by p14b-* tags or manual workflow_dispatch.
+# Reuses verified p13e-b03-r3 kernel+DTB (run 51411496290) WITHOUT rebuilding
+# the kernel, Debian rootfs (p14a-b01, run 51412505612), QEMU, or lk2nd.
+# NEVER executes fastboot boot, flash, erase, or physical tablet writes.
+on:
+  push:
+    tags:
+      - "p14b-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: build-phase14b-ramboot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tablet-p14b-ramboot:
+    name: Build & Verify TB-X304L Phase 14B RAM-Boot Image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install ARM64 static C cross-compiler & verification tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross \
+            binutils-aarch64-linux-gnu cpio gzip curl xz-utils \
+            qemu-user-static python3 python3-yaml file dpkg
+
+      - name: Compile & test CDFT v1 receiver on host + run Phase 14B regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out-p14b/reports
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -o /tmp/cyberdeck-usb-rx-host scripts/linux/cyberdeck_usb_rx.c
+          CYBERDECK_USB_RX_HOST_BIN=/tmp/cyberdeck-usb-rx-host \
+            python3 -m unittest tests/vm/test_phase14b_ramboot.py -v
+          python3 -m unittest tests/vm/test_android_bootimg.py -v
+
+      - name: Cross-compile static ARM64 cyberdeck-usb-rx
+        shell: bash
+        run: |
+          set -euo pipefail
+          aarch64-linux-gnu-gcc -std=c99 -O2 -Wall -Wextra -Werror -static \
+            -o /tmp/cyberdeck-usb-rx-arm64 scripts/linux/cyberdeck_usb_rx.c
+          file /tmp/cyberdeck-usb-rx-arm64 | tee out-p14b/reports/usb-rx-file.txt
+          file /tmp/cyberdeck-usb-rx-arm64 | grep -q "ARM aarch64"
+          file /tmp/cyberdeck-usb-rx-arm64 | grep -q "statically linked"
+          aarch64-linux-gnu-strip /tmp/cyberdeck-usb-rx-arm64
+          qemu-aarch64-static /tmp/cyberdeck-usb-rx-arm64 --stdio --out /tmp/unused --max-bytes 1024 --stage 1K 2>&1 || true
+
+      - name: Download & verify reused p13e-b03-r3 Image.gz-dtb (no kernel rebuild)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/p13e-reuse
+          gh run download 51411496290 \
+            --repo "${{ github.repository }}" \
+            -n cyberdeck-tbx304l-p13e-51411496290 \
+            -D /tmp/p13e-reuse
+          ls -la /tmp/p13e-reuse
+          (
+            cd /tmp/p13e-reuse
+            grep -E '  (Image\.gz-dtb|msm8917-lenovo-tbx304l-cyberdeck\.dtb)$' SHA256SUMS | sha256sum -c -
+          )
+          cp /tmp/p13e-reuse/Image.gz-dtb out-p14b/Image.gz-dtb
+          cp /tmp/p13e-reuse/msm8917-lenovo-tbx304l-cyberdeck.dtb out-p14b/msm8917-lenovo-tbx304l-cyberdeck.dtb
+          (cd out-p14b && sha256sum Image.gz-dtb msm8917-lenovo-tbx304l-cyberdeck.dtb > reports/reused-kernel-sha256.txt)
+          cat out-p14b/reports/reused-kernel-sha256.txt
+
+      - name: Build minimal ARM64 RAM-boot initramfs (busybox-static + cyberdeck-usb-rx)
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="/tmp/ramboot-initramfs-root"
+          rm -rf "${STAGE}"
+          mkdir -p "${STAGE}"/{bin,sbin,etc,proc,sys,dev,run,tmp,newroot}
+
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/dists/trixie/main/binary-arm64/Packages.xz" -o /tmp/arm64-pkgs.xz
+          BB_META="$(python3 - <<'PY'
+          import lzma
+          data = lzma.decompress(open('/tmp/arm64-pkgs.xz','rb').read()).decode('utf-8','replace')
+          cur = {}
+          for line in data.splitlines():
+              if not line.strip():
+                  if cur.get('Package') == 'busybox-static':
+                      print(cur['Filename'], cur['SHA256'])
+                      break
+                  cur = {}
+              elif ': ' in line and not line.startswith(' '):
+                  k, v = line.split(': ', 1)
+                  cur[k] = v.strip()
+          PY
+          )"
+          BB_FILE="${BB_META%% *}"
+          BB_SHA="${BB_META##* }"
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/${BB_FILE}" -o /tmp/busybox-static-arm64.deb
+          echo "${BB_SHA}  /tmp/busybox-static-arm64.deb" | sha256sum -c -
+          mkdir -p /tmp/bb-extract
+          dpkg-deb -x /tmp/busybox-static-arm64.deb /tmp/bb-extract
+          cp /tmp/bb-extract/usr/bin/busybox "${STAGE}/bin/busybox" 2>/dev/null || cp /tmp/bb-extract/bin/busybox "${STAGE}/bin/busybox"
+          chmod 0755 "${STAGE}/bin/busybox"
+          file "${STAGE}/bin/busybox" | grep -q "ARM aarch64"
+
+          REQUIRED_APPLETS="sh mount umount ls cat cp mv rm mkdir chmod ln echo tr grep head tail dmesg uname sleep poweroff halt reboot sync find readlink awk sed printf basename dirname wc sort cut sha256sum unxz tar switch_root test"
+          qemu-aarch64-static "${STAGE}/bin/busybox" --list > out-p14b/reports/busybox-applets.txt
+          for applet in ${REQUIRED_APPLETS}; do
+            if ! grep -qx "${applet}" out-p14b/reports/busybox-applets.txt; then
+              echo "ERROR: Required BusyBox applet missing in arm64 busybox-static: ${applet}" >&2
+              exit 1
+            fi
+            ln -sfn /bin/busybox "${STAGE}/bin/${applet}"
+          done
+          ln -sfn /bin/busybox "${STAGE}/bin/["
+          ln -sfn /bin/busybox "${STAGE}/sbin/switch_root"
+
+          for forbidden in telnetd httpd sshd nc netcat socat dropbear getty agetty login; do
+            if [ -e "${STAGE}/bin/${forbidden}" ] || [ -e "${STAGE}/sbin/${forbidden}" ]; then
+              echo "ERROR: Forbidden applet present in ramboot initramfs: ${forbidden}" >&2
+              exit 1
+            fi
+          done
+
+          install -m 0755 /tmp/cyberdeck-usb-rx-arm64 "${STAGE}/bin/cyberdeck-usb-rx"
+          install -m 0755 distro/init/tablet-ramboot-init.sh "${STAGE}/init"
+
+          (cd "${STAGE}" && find . -print0 | sort -z | cpio --null -o -H newc | gzip -9) > out-p14b/ramboot-initramfs.cpio.gz
+          gzip -t out-p14b/ramboot-initramfs.cpio.gz
+          zcat out-p14b/ramboot-initramfs.cpio.gz | cpio -t > out-p14b/reports/initramfs-contents.txt
+          ls -lh out-p14b/ramboot-initramfs.cpio.gz
+
+      - name: Pack & verify cyberdeck-ramboot-tbx304l-p14b.img + manifest + SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/linux/android_bootimg.py pack \
+            --kernel out-p14b/Image.gz-dtb \
+            --ramdisk out-p14b/ramboot-initramfs.cpio.gz \
+            --out out-p14b/cyberdeck-ramboot-tbx304l-p14b.img \
+            --base 0x80000000 \
+            --pagesize 2048 \
+            --kernel-offset 0x00000000 \
+            --tags-offset 0x03400000 \
+            --ramdisk-offset 0x03600000 \
+            --cmdline "console=ttyMSM1,115200n8 console=tty0 earlycon=msm_serial_dm,0x78b0000 loglevel=7 clk_ignore_unused pd_ignore_unused cyberdeck.ramboot=1" \
+            --verify-json out-p14b/reports/bootimg-verify.json
+
+          if [ -f docs/phase-reports/phase-14b-ramboot.md ]; then
+            cp docs/phase-reports/phase-14b-ramboot.md out-p14b/reports/phase-14b-ramboot.md
+          fi
+          cp scripts/windows/Send-TabletRootfs.ps1 out-p14b/Send-TabletRootfs.ps1
+
+          (cd out-p14b && sha256sum Image.gz-dtb msm8917-lenovo-tbx304l-cyberdeck.dtb ramboot-initramfs.cpio.gz cyberdeck-ramboot-tbx304l-p14b.img Send-TabletRootfs.ps1 > SHA256SUMS)
+          python3 - <<'PY'
+          import json, pathlib
+          verify = json.loads(pathlib.Path("out-p14b/reports/bootimg-verify.json").read_text(encoding="utf-8"))
+          max_ramdisk = 37 * 1024 * 1024
+          assert verify["ramdisk_size_bytes"] <= max_ramdisk, (
+              f"ramdisk exceeds 37 MiB safety window: {verify['ramdisk_size_bytes']}"
+          )
+          assert verify["reserved_memory_conflicts"] == 0, (
+              f"reserved_memory_conflicts={verify['reserved_memory_conflicts']}"
+          )
+          assert verify["within_64mib_limit"] is True
+          manifest = {
+              "schema_version": 1,
+              "phase": "14B",
+              "build_id": "p14b-b01",
+              "target": "tablet-tbx304l",
+              "arch": "arm64",
+              "transport": "CDFT_V1_RAW_USB_CDC_ACM",
+              "reused_kernel_run": 51411496290,
+              "reused_kernel_tag": "p13e-b03-r3",
+              "target_rootfs_run": 51412505612,
+              "target_rootfs_tag": "p14a-b01",
+              "target_rootfs_sha256": "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb",
+              "boot_image": "cyberdeck-ramboot-tbx304l-p14b.img",
+              "boot_image_sha256": verify["image_sha256"],
+              "boot_image_bytes": verify["total_size_bytes"],
+              "ramdisk_size_bytes": verify["ramdisk_size_bytes"],
+              "ramdisk_sha256": verify["ramdisk_sha256"],
+              "within_64mib_limit": verify["within_64mib_limit"],
+              "reserved_memory_conflicts": verify["reserved_memory_conflicts"],
+              "kernel_addr": verify["kernel_addr"],
+              "tags_addr": verify["tags_addr"],
+              "ramdisk_addr": verify["ramdisk_addr"],
+              "allow_flash": False,
+              "emmc_writes_allowed": False,
+              "hardware_boot": "NOT_STARTED",
+              "ci_only": True,
+          }
+          pathlib.Path("out-p14b/manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+          (cd out-p14b && sha256sum manifest.json >> SHA256SUMS)
+          (cd out-p14b && sha256sum -c SHA256SUMS)
+          cat out-p14b/manifest.json
+          cat out-p14b/SHA256SUMS
+
+      - name: Upload Phase 14B RAM-boot artifact bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-tbx304l-p14b-${{ github.run_id }}
+          path: |
+            out-p14b/cyberdeck-ramboot-tbx304l-p14b.img
+            out-p14b/ramboot-initramfs.cpio.gz
+            out-p14b/Image.gz-dtb
+            out-p14b/msm8917-lenovo-tbx304l-cyberdeck.dtb
+            out-p14b/Send-TabletRootfs.ps1
+            out-p14b/manifest.json
+            out-p14b/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Phase 14B build reports
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-tbx304l-p14b-reports-${{ github.run_id }}
+          path: |
+            out-p14b/reports/
+            out-p14b/manifest.json
+            out-p14b/SHA256SUMS
+          if-no-files-found: warn
+          retention-days: 14
