@@ -248,8 +248,14 @@ jobs:
                   f"ERROR: Expected exactly 1 embedded msm8917-qrd-sku5 / lenovo,tbx304x DTB, found {len(matched)}."
               )
 
-          if total_size % page_size != 0:
-              raise SystemExit(f"lk2nd.img ({total_size}) is not aligned to page_size ({page_size})")
+          SEANDROID_TRAILER = b"SEANDROIDENFORCE"
+          has_seandroid_trailer = raw.endswith(SEANDROID_TRAILER)
+          core_size = total_size - (len(SEANDROID_TRAILER) if has_seandroid_trailer else 0)
+          if core_size % page_size != 0:
+              raise SystemExit(
+                  f"lk2nd.img core image ({core_size} B, seandroid_trailer={has_seandroid_trailer}) "
+                  f"is not aligned to page_size ({page_size})"
+              )
 
           qrd = matched[0]
           dts = qrd["dts_text"]
@@ -304,6 +310,8 @@ jobs:
               "image_file": "lk2nd-msm8952.img",
               "image_sha256": img_sha,
               "image_bytes": total_size,
+              "core_aligned_bytes": core_size,
+              "seandroid_trailer_bytes": len(SEANDROID_TRAILER) if has_seandroid_trailer else 0,
               "within_512kib_partition_slot": total_size <= 524_288,
               "within_64mib_boot_partition": total_size <= 67_108_864,
               "android_boot_header": {
