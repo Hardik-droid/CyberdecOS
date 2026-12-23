@@ -90,7 +90,7 @@ jobs:
           set -euo pipefail
           STAGE="/tmp/ramboot-initramfs-root"
           rm -rf "${STAGE}"
-          mkdir -p "${STAGE}"/{bin,sbin,etc,proc,sys,dev,run,tmp,newroot}
+          mkdir -p "${STAGE}"/{bin,sbin,etc,etc/cyberdeck-firstboot,proc,sys,dev,run,tmp,newroot}
 
           curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/dists/trixie/main/binary-arm64/Packages.xz" -o /tmp/arm64-pkgs.xz
           BB_META="$(python3 - <<'PY'
@@ -137,12 +137,22 @@ jobs:
             fi
           done
 
+          if qemu-aarch64-static "${STAGE}/bin/busybox" sh -c 'set -o pipefail' 2>/dev/null; then
+            echo "BUSYBOX_ASH_PIPEFAIL=SUPPORTED" | tee out-p14b/reports/busybox-pipefail.txt
+          else
+            echo "BUSYBOX_ASH_PIPEFAIL=UNSUPPORTED (guarded by explicit unxz.rc + tar_rc check in init)" | tee out-p14b/reports/busybox-pipefail.txt
+          fi
+
           install -m 0755 /tmp/cyberdeck-usb-rx-arm64 "${STAGE}/bin/cyberdeck-usb-rx"
           install -m 0755 distro/init/tablet-ramboot-init.sh "${STAGE}/init"
+          install -m 0755 distro/init/cyberdeck-firstboot-password.sh "${STAGE}/etc/cyberdeck-firstboot/firstboot-password.sh"
+          install -m 0644 distro/init/cyberdeck-firstboot-password.service "${STAGE}/etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service"
 
           (cd "${STAGE}" && find . -print0 | sort -z | cpio --null -o -H newc | gzip -9) > out-p14b/ramboot-initramfs.cpio.gz
           gzip -t out-p14b/ramboot-initramfs.cpio.gz
           zcat out-p14b/ramboot-initramfs.cpio.gz | cpio -t > out-p14b/reports/initramfs-contents.txt
+          grep -qx "./etc/cyberdeck-firstboot/firstboot-password.sh" out-p14b/reports/initramfs-contents.txt
+          grep -qx "./etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service" out-p14b/reports/initramfs-contents.txt
           ls -lh out-p14b/ramboot-initramfs.cpio.gz
 
       - name: Pack & verify cyberdeck-ramboot-tbx304l-p14b.img + manifest + SHA256SUMS
@@ -174,14 +184,14 @@ jobs:
           assert verify["ramdisk_size_bytes"] <= max_ramdisk, (
               f"ramdisk exceeds 37 MiB safety window: {verify['ramdisk_size_bytes']}"
           )
-          assert verify["reserved_memory_conflicts"] == 0, (
-              f"reserved_memory_conflicts={verify['reserved_memory_conflicts']}"
+          assert verify["memory_layout"]["reserved_memory_conflicts"] == 0, (
+              f"reserved_memory_conflicts={verify['memory_layout']['reserved_memory_conflicts']}"
           )
           assert verify["within_64mib_limit"] is True
           manifest = {
               "schema_version": 1,
               "phase": "14B",
-              "build_id": "p14b-b01",
+              "build_id": "p14b-b03",
               "target": "tablet-tbx304l",
               "arch": "arm64",
               "transport": "CDFT_V1_RAW_USB_CDC_ACM",
@@ -196,7 +206,7 @@ jobs:
               "ramdisk_size_bytes": verify["ramdisk_size_bytes"],
               "ramdisk_sha256": verify["ramdisk_sha256"],
               "within_64mib_limit": verify["within_64mib_limit"],
-              "reserved_memory_conflicts": verify["reserved_memory_conflicts"],
+              "reserved_memory_conflicts": verify["memory_layout"]["reserved_memory_conflicts"],
               "kernel_addr": verify["kernel_addr"],
               "tags_addr": verify["tags_addr"],
               "ramdisk_addr": verify["ramdisk_addr"],

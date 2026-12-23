@@ -131,9 +131,15 @@ HOST_RX_BIN = os.environ.get("CYBERDECK_USB_RX_HOST_BIN", "")
 
 
 class TestPhase14BStaticSafety(unittest.TestCase):
-    def test_lf_line_endings(self) -> None:
-        for p in (RX_C, INIT_SH, PS_SENDER, WORKFLOW, REPORT_MD, Path(__file__)):
-            self.assertNotIn(b"\r", p.read_bytes(), f"CRLF detected in {p}")
+    def test_line_endings_match_gitattributes(self) -> None:
+        for p in (RX_C, INIT_SH, WORKFLOW, REPORT_MD, Path(__file__)):
+            self.assertNotIn(b"\r", p.read_bytes(), f"CRLF detected in LF-enforced file {p}")
+        # .gitattributes enforces *.ps1 text eol=crlf (LF blobs checked out as CRLF).
+        ps_raw = PS_SENDER.read_bytes()
+        stripped = ps_raw.replace(b"\r\n", b"")
+        self.assertNotIn(b"\r", stripped, "Lone CR detected in Send-TabletRootfs.ps1")
+        if b"\r\n" in ps_raw:
+            self.assertNotIn(b"\n", stripped, "Mixed LF/CRLF line endings in Send-TabletRootfs.ps1")
 
     def test_usb_rx_c_no_shell_and_bounded(self) -> None:
         text = RX_C.read_text(encoding="utf-8")
@@ -175,9 +181,13 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             'rm -f "${ROOTFS_TAR}"',
             "switch_root",
             "cyberdeck-firstboot-password.service",
+            "firstboot-password.sh",
+            "RB_STAGE_07_EXTRACT_FAIL",
+            "unxz_rc_file",
             "cyberdeck-daemon.service",
             "WLR_RENDERER",
             "SLINT_BACKEND",
+            "p14b-b03",
             "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb",
         ):
             self.assertIn(required, text, f"Missing invariant in tablet-ramboot-init.sh: {required}")
@@ -235,11 +245,89 @@ class TestRambootInitShell(unittest.TestCase):
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
             self.assertIn("RB_STAGE_04_MEM_OK", ok.stdout)
 
+    def test_extract_fails_when_unxz_fails_even_if_tar_succeeds(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / "run"
+            newroot = root / "newroot"
+            run_dir.mkdir()
+            newroot.mkdir()
+            (run_dir / "rootfs-tablet-arm64.tar.xz").write_bytes(b"corrupt")
+            env = os.environ.copy()
+            env["CYBERDECK_RAMBOOT_SOURCE_ONLY"] = "1"
+            env["CYBERDECK_RAMBOOT_ROOT_PREFIX"] = root.as_posix()
+            script = (
+                f'. "{INIT_SH.as_posix()}"; '
+                "mount() { return 0; }; "
+                "unxz() { return 1; }; "
+                "tar() { cat >/dev/null; return 0; }; "
+                "rb_extract_and_validate_newroot"
+            )
+            res = subprocess.run(
+                [NON_WSL_BASH, "-c", script],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("RB_STAGE_07_EXTRACT_FAIL", res.stdout)
+            self.assertIn("unxz_rc=1", res.stdout)
+            # Archive must NOT be deleted inside extract failure branch.
+            self.assertTrue((run_dir / "rootfs-tablet-arm64.tar.xz").exists())
+
+    def test_firstboot_overlay_installed_and_verified(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            newroot = root / "newroot"
+            fb_src = root / "fb-src"
+            (newroot / "home" / "cyber").mkdir(parents=True)
+            (newroot / "etc" / "systemd" / "system").mkdir(parents=True)
+            (newroot / "etc" / "systemd" / "system" / "cyberdeck-daemon.service").write_text("[Unit]\n", encoding="utf-8")
+            fb_src.mkdir()
+            sh_src = fb_src / "firstboot-password.sh"
+            svc_src = fb_src / "cyberdeck-firstboot-password.service"
+            sh_src.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            svc_src.write_text("[Unit]\n", encoding="utf-8")
+            env = os.environ.copy()
+            env["CYBERDECK_RAMBOOT_SOURCE_ONLY"] = "1"
+            env["CYBERDECK_RAMBOOT_ROOT_PREFIX"] = root.as_posix()
+            env["CYBERDECK_FIRSTBOOT_SH_SRC"] = sh_src.as_posix()
+            env["CYBERDECK_FIRSTBOOT_SVC_SRC"] = svc_src.as_posix()
+            ln_shim = ""
+            if os.name == "nt":
+                ln_shim = "ln() { printf 'SYMLINK:%s->%s\\n' \"$2\" \"$3\"; return 0; }; "
+            res = subprocess.run(
+                [NON_WSL_BASH, "-c", f'. "{INIT_SH.as_posix()}"; {ln_shim}rb_configure_ram_debian'],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertTrue((newroot / "usr/local/lib/cyberdeck/firstboot-password.sh").is_file())
+            self.assertTrue((newroot / "etc/systemd/system/cyberdeck-firstboot-password.service").is_file())
+            if os.name == "nt":
+                self.assertIn("cyberdeck-firstboot-password.service", res.stdout)
+            else:
+                self.assertTrue((newroot / "etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service").is_symlink())
+            self.assertTrue((newroot / "etc/udev/rules.d/99-cyberdeck-no-automount-emmc.rules").is_file())
+            self.assertTrue((newroot / "run/cyberdeck-ramboot-info").is_file())
+            self.assertIn("BUILD_ID=p14b-b03", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
+            self.assertIn("RB_STAGE_09_CONFIGURED", res.stdout)
+
 
 @unittest.skipIf(yaml is None, "PyYAML not installed")
 class TestPhase14BWorkflow(unittest.TestCase):
     def test_workflow_isolation_and_syntax(self) -> None:
-        doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        raw = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('verify["memory_layout"]["reserved_memory_conflicts"]', raw)
+        self.assertNotIn('verify["reserved_memory_conflicts"]', raw)
+        self.assertIn('"build_id": "p14b-b03"', raw)
+        self.assertIn("cyberdeck-firstboot-password.sh", raw)
+        self.assertIn("cyberdeck-firstboot-password.service", raw)
+        self.assertIn("set -o pipefail", raw)
+        doc = yaml.safe_load(raw)
         triggers = doc.get("on", doc.get(True))
         self.assertEqual(triggers["push"], {"tags": ["p14b-*"]})
         self.assertEqual(doc.get("permissions"), {"contents": "read", "actions": "read"})

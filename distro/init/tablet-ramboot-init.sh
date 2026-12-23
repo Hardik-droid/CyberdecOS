@@ -40,8 +40,10 @@ BOOT_LOG="${RUN_DIR}/ramboot.log"
 ROOTFS_TAR="${RUN_DIR}/rootfs-tablet-arm64.tar.xz"
 STAGE_TMP_DIR="${RUN_DIR}/rx-stage"
 STAGES_ORDER="${CYBERDECK_RAMBOOT_STAGES:-1K 1M 16M ROOTFS}"
+FIRSTBOOT_SH_SRC="${CYBERDECK_FIRSTBOOT_SH_SRC:-/etc/cyberdeck-firstboot/firstboot-password.sh}"
+FIRSTBOOT_SVC_SRC="${CYBERDECK_FIRSTBOOT_SVC_SRC:-/etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service}"
 EXPECTED_ROOTFS_SHA256="${CYBERDECK_EXPECTED_ROOTFS_SHA256:-410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb}"
-BUILD_ID="${CYBERDECK_BUILD_ID:-p14b-b01}"
+BUILD_ID="${CYBERDECK_BUILD_ID:-p14b-b03}"
 
 # Worst-case RAM budget constants (KiB) derived from Phase 14A artifact metrics:
 #   tar.xz archive:      136.59 MiB  (139,868 KiB) -> rounded up 144 MiB (147,456 KiB)
@@ -327,9 +329,30 @@ rb_extract_and_validate_newroot() {
     # Size /newroot dynamically inside RAM while keeping headroom for systemd/Wayland.
     newroot_mb=$(( (EXTRACTED_BUDGET_KIB + RUNTIME_BUDGET_KIB) / 1024 ))
     rb_emit "RB_STAGE_07_EXTRACT_START tmpfs_size=${newroot_mb}M"
-    mount -t tmpfs -o "mode=0755,size=${newroot_mb}M" tmpfs "${NEWROOT_DIR}"
+    if ! mount -t tmpfs -o "mode=0755,size=${newroot_mb}M" tmpfs "${NEWROOT_DIR}"; then
+        rb_emit "RB_STAGE_07_EXTRACT_FAIL tmpfs_mount_failed"
+        return 1
+    fi
 
-    unxz -c "${ROOTFS_TAR}" | tar -xpf - -C "${NEWROOT_DIR}"
+    # Explicitly capture both unxz and tar exit codes so a corrupt/failing unxz
+    # stream fails closed even if BusyBox ash lacks CONFIG_ASH_PIPEFAIL.
+    unxz_rc_file="${RUN_DIR}/unxz.rc"
+    rm -f "${unxz_rc_file}"
+    if ( unxz -c "${ROOTFS_TAR}"; echo "$?" > "${unxz_rc_file}" ) | tar -xpf - -C "${NEWROOT_DIR}"; then
+        tar_rc=0
+    else
+        tar_rc=$?
+    fi
+    if [ -r "${unxz_rc_file}" ]; then
+        unxz_rc="$(cat "${unxz_rc_file}")"
+    else
+        unxz_rc="1"
+    fi
+    rm -f "${unxz_rc_file}"
+    if [ "${unxz_rc}" != "0" ] || [ "${tar_rc}" -ne 0 ]; then
+        rb_emit "RB_STAGE_07_EXTRACT_FAIL unxz_rc=${unxz_rc} tar_rc=${tar_rc}"
+        return 1
+    fi
     # Immediately release ~137 MiB compressed archive RAM before starting systemd.
     rm -f "${ROOTFS_TAR}"
 
@@ -339,8 +362,7 @@ rb_extract_and_validate_newroot() {
         "${NEWROOT_DIR}/usr/bin/cyberdeckd" \
         "${NEWROOT_DIR}/usr/bin/cyberdeckctl" \
         "${NEWROOT_DIR}/usr/bin/cyberdeck-shell" \
-        "${NEWROOT_DIR}/usr/local/bin/cyberdeck-session" \
-        "${NEWROOT_DIR}/usr/local/lib/cyberdeck/firstboot-password.sh"; do
+        "${NEWROOT_DIR}/usr/local/bin/cyberdeck-session"; do
         if [ ! -e "${req}" ]; then
             rb_emit "RB_STAGE_08_VALIDATE_FAIL missing=${req}"
             return 1
@@ -364,16 +386,31 @@ EOF
 KERNEL=="mmcblk0*", ENV{UDISKS_IGNORE}="1", ENV{SYSTEMD_READY}="0"
 EOF
 
+    # Install interactive first-boot password setup script and systemd unit
+    # bundled in initramfs (p14a-b01 rootfs did not include them; keep root locked).
+    fb_sh_dst="${NEWROOT_DIR}/usr/local/lib/cyberdeck/firstboot-password.sh"
+    fb_svc_dst="${NEWROOT_DIR}/etc/systemd/system/cyberdeck-firstboot-password.service"
+    mkdir -p "${NEWROOT_DIR}/usr/local/lib/cyberdeck" "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants"
+    if [ ! -x "${fb_sh_dst}" ] && [ -f "${FIRSTBOOT_SH_SRC}" ]; then
+        cp "${FIRSTBOOT_SH_SRC}" "${fb_sh_dst}"
+        chmod 0755 "${fb_sh_dst}"
+    fi
+    if [ ! -f "${fb_svc_dst}" ] && [ -f "${FIRSTBOOT_SVC_SRC}" ]; then
+        cp "${FIRSTBOOT_SVC_SRC}" "${fb_svc_dst}"
+        chmod 0644 "${fb_svc_dst}"
+    fi
+    if [ ! -x "${fb_sh_dst}" ] || [ ! -f "${fb_svc_dst}" ]; then
+        rb_emit "RB_STAGE_09_FAIL firstboot_missing"
+        return 1
+    fi
+
     # Ensure root remains locked and interactive first-boot setup runs on tty1.
-    mkdir -p "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants"
     if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-daemon.service" ]; then
         ln -sfn /etc/systemd/system/cyberdeck-daemon.service \
             "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-daemon.service"
     fi
-    if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-firstboot-password.service" ]; then
-        ln -sfn /etc/systemd/system/cyberdeck-firstboot-password.service \
-            "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service"
-    fi
+    ln -sfn /etc/systemd/system/cyberdeck-firstboot-password.service \
+        "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service"
 
     # Install non-root Wayland/Cage/Slint auto-launch after interactive tty1 login.
     cyber_home="${NEWROOT_DIR}/home/cyber"
@@ -393,6 +430,7 @@ EOF
     fi
 
     # Preserve build provenance for runtime inspection.
+    mkdir -p "${NEWROOT_DIR}/run"
     cat > "${NEWROOT_DIR}/run/cyberdeck-ramboot-info" <<EOF
 BUILD_ID=${BUILD_ID}
 MODE=RAM_RESIDENT_USB_CDC_ACM
