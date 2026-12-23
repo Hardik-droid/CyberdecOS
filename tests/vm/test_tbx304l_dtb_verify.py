@@ -37,6 +37,17 @@ def build_p13c_dtb(
     fb.prop_u32s("qcom,msm-id", [303, 0])
     fb.prop_u32s("qcom,board-id", [0x1000B, 0])
 
+    fb.begin_node("chosen")
+    fb.begin_node("framebuffer@90001000")
+    fb.prop_strs("compatible", ["simple-framebuffer"])
+    fb.prop_u32s("width", [800])
+    fb.prop_u32s("height", [1280])
+    fb.prop_u32s("stride", [2400])
+    fb.prop_strs("format", ["r8g8b8"])
+    fb.prop_strs("status", ["disabled"])
+    fb.end_node()
+    fb.end_node()  # chosen
+
     fb.begin_node("reserved-memory")
     fb.begin_node("ramoops@8ee00000")
     fb.prop_strs("compatible", ["ramoops"])
@@ -97,6 +108,11 @@ class TestTbX304lDtbVerify(unittest.TestCase):
         self.assertEqual(rep["touchscreen"]["i2c_addr"], "0x5d")
         self.assertEqual(rep["uart2_console"]["status"], "okay")
         self.assertEqual(rep["backlight_wled"]["status"], "okay")
+        self.assertTrue(rep["simple_framebuffer"]["present"])
+        self.assertEqual(rep["simple_framebuffer"]["status"], "disabled")
+        self.assertFalse(rep["simple_framebuffer"]["active_at_boot"])
+        self.assertEqual(rep["simple_framebuffer"]["width"], 800)
+        self.assertEqual(rep["simple_framebuffer"]["height"], 1280)
 
     def test_rejects_generic_lk2nd_panel_placeholder(self) -> None:
         with self.assertRaises(ValueError) as ctx:

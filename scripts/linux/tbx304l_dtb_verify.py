@@ -187,6 +187,45 @@ def verify_tbx304l_dtb_nodes(nodes: dict[str, dict[str, bytes]]) -> dict[str, An
     if w_status != ["okay"]:
         raise ValueError(f"{wled_hits[0]} status is {w_status!r}, expected ['okay']")
 
+    # 6. Inspect simple-framebuffer node (do NOT assume SimpleDRM is active if status == "disabled")
+    simplefb_hits = [
+        p
+        for p, pr in sorted(nodes.items())
+        if "compatible" in pr and "simple-framebuffer" in fdt.decode_string_list(pr["compatible"])
+    ]
+    if simplefb_hits:
+        sf_path = simplefb_hits[0]
+        sf_props = nodes[sf_path]
+        sf_status = fdt.decode_string_list(sf_props["status"])[0] if "status" in sf_props else "okay"
+        sf_width = fdt.decode_u32_list(sf_props["width"])[0] if "width" in sf_props else None
+        sf_height = fdt.decode_u32_list(sf_props["height"])[0] if "height" in sf_props else None
+        sf_stride = fdt.decode_u32_list(sf_props["stride"])[0] if "stride" in sf_props else None
+        sf_format = fdt.decode_string_list(sf_props["format"])[0] if "format" in sf_props else None
+        simplefb_info: dict[str, Any] = {
+            "present": True,
+            "path": sf_path,
+            "status": sf_status,
+            "active_at_boot": sf_status == "okay",
+            "width": sf_width,
+            "height": sf_height,
+            "stride": sf_stride,
+            "format": sf_format,
+            "note": (
+                "SimpleDRM will bind only if bootloader (e.g. lk2nd) enables this node; "
+                "primary display path is msm_drm + lenovo,tbx304x-nt35521s-boe + qcom,pmi8950-wled."
+                if sf_status != "okay"
+                else "SimpleDRM framebuffer node is enabled."
+            ),
+        }
+    else:
+        simplefb_info = {
+            "present": False,
+            "path": None,
+            "status": "absent",
+            "active_at_boot": False,
+            "note": "No simple-framebuffer node in DTB; rely solely on msm_drm + panel + WLED.",
+        }
+
     return {
         "model": model,
         "qcom_msm_id": 303,
@@ -223,6 +262,7 @@ def verify_tbx304l_dtb_nodes(nodes: dict[str, dict[str, bytes]]) -> dict[str, An
             "compatible": "qcom,pmi8950-wled",
             "status": "okay",
         },
+        "simple_framebuffer": simplefb_info,
     }
 
 

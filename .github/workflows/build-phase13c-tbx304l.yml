@@ -6,6 +6,8 @@ name: build-phase13c-tbx304l
 #   - Panel: qcom,mdss_dsi_nt35521s_boe_wxga_video -> lenovo,tbx304x-nt35521s-boe
 #   - Touch: Goodix GT9xx (IC 9111_4011, I2C 0x5d, 800x1280)
 #   - Ramoops: 0x8ee00000 size 0x80000 (record 0x4000, console 0x40000, pmsg 0x20000, ftrace 0x10000, ecc 0)
+# Display path: preserves CONFIG_DRM_SIMPLEDRM=y (no conflicting CONFIG_FB_SIMPLE);
+# keeps DRM_MSM, DRM_FBDEV_EMULATION, FRAMEBUFFER_CONSOLE, NT35521S_BOE, and QCOM_WLED mandatory (=y).
 # Triggered strictly by p13c-* tags or manual workflow_dispatch.
 # NEVER rebuilds Debian, QEMU, or the desktop.
 # NEVER executes fastboot boot, flash, erase, or physical tablet writes.
@@ -58,7 +60,7 @@ jobs:
           ACTUAL_SHA="$(git rev-parse HEAD)"
           [ "${ACTUAL_SHA}" = "${PINNED_SHA}" ]
 
-      - name: Cross-compile Image.gz & Phase 13C msm8917-lenovo-tbx304l-cyberdeck.dtb
+      - name: Pre-compile Kconfig validation & DTB verification (fail fast before Image.gz)
         shell: bash
         run: |
           set -euo pipefail
@@ -78,19 +80,16 @@ jobs:
           echo "UPSTREAM_DTS_UNMODIFIED=true" > out-p13c/reports/upstream-dts-preserved.txt
           sha256sum "${KSRC}/arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304x.dts" >> out-p13c/reports/upstream-dts-preserved.txt
 
+          # Generate merged config & run full pre-compilation Kconfig conflict/dependency audit
           make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- msm8916_defconfig
           KCONFIG_CONFIG="${KBUILD}/.config" "${KSRC}/scripts/kconfig/merge_config.sh" -m -O "${KBUILD}" \
-            "${KBUILD}/.config" "${PWD}/device/lenovo-tbx304l/kernel/cyberdeck-diag.fragment.conf"
+            "${KBUILD}/.config" "${PWD}/device/lenovo-tbx304l/kernel/cyberdeck-diag.fragment.conf" \
+            2>&1 | tee out-p13c/reports/merge-config.log
           make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" \
-            Image.gz qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb
-
-          cp "${KBUILD}/arch/arm64/boot/Image.gz" out-p13c/Image.gz
-          cp "${KBUILD}/arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb" out-p13c/msm8917-lenovo-tbx304l-cyberdeck.dtb
-          cat out-p13c/Image.gz out-p13c/msm8917-lenovo-tbx304l-cyberdeck.dtb > out-p13c/Image.gz-dtb
           cp "${KBUILD}/.config" out-p13c/reports/kernel.config
 
-          # Hard-fail if any runtime-required driver is NOT built-in (=y)
+          # Hard-fail BEFORE wasting ~11 minutes compiling Image.gz if ANY required built-in is missing
+          # or if mutually-exclusive CONFIG_DRM_SIMPLEDRM + CONFIG_FB_SIMPLE are both enabled.
           REQUIRED_BUILTIN="
             CONFIG_ARM64 CONFIG_ARCH_QCOM CONFIG_OF CONFIG_BLK_DEV_INITRD CONFIG_RD_GZIP
             CONFIG_DEVTMPFS CONFIG_DEVTMPFS_MOUNT CONFIG_PROC_FS CONFIG_SYSFS CONFIG_TMPFS
@@ -98,7 +97,7 @@ jobs:
             CONFIG_KALLSYMS CONFIG_PRINTK CONFIG_PRINTK_TIME
             CONFIG_SERIAL_EARLYCON CONFIG_SERIAL_MSM CONFIG_SERIAL_MSM_CONSOLE
             CONFIG_BACKLIGHT_CLASS_DEVICE CONFIG_BACKLIGHT_QCOM_WLED
-            CONFIG_FB_SIMPLE CONFIG_DRM CONFIG_DRM_FBDEV_EMULATION CONFIG_FRAMEBUFFER_CONSOLE
+            CONFIG_DRM CONFIG_DRM_SIMPLEDRM CONFIG_DRM_FBDEV_EMULATION CONFIG_FRAMEBUFFER_CONSOLE
             CONFIG_DRM_MSM CONFIG_DRM_MSM_MDP5 CONFIG_DRM_MSM_DSI CONFIG_DRM_MSM_DSI_28NM_PHY
             CONFIG_DRM_PANEL_LENOVO_TBX304X_NT35521S_BOE
             CONFIG_INPUT_TOUCHSCREEN CONFIG_TOUCHSCREEN_GOODIX
@@ -106,31 +105,54 @@ jobs:
             CONFIG_USB_CONFIGFS_ACM CONFIG_USB_F_ACM CONFIG_USB_CONFIGFS_SERIAL
             CONFIG_MMC_SDHCI_MSM
           "
+          PRECHECK_FAIL=0
           {
-            echo "# TB-X304L Phase 13C Kernel Config Audit (msm89x7-mainline/linux @ ff52314fba7f)"
+            echo "# TB-X304L Phase 13C PRE-COMPILE Kernel Config Audit (msm89x7-mainline/linux @ ff52314fba7f)"
             echo "# Built-in count (=y): $(grep -c '=y$' "${KBUILD}/.config" || true)"
             echo "# Module count (=m): $(grep -c '=m$' "${KBUILD}/.config" || true)"
+            echo "# DRM/FB path check:"
+            grep -E "^CONFIG_(DRM_SIMPLEDRM|FB_SIMPLE|FB|DRM_FBDEV_EMULATION|FRAMEBUFFER_CONSOLE|DRM_CLIENT_SELECTION)=" "${KBUILD}/.config" || true
+            if grep -q "^CONFIG_DRM_SIMPLEDRM=y$" "${KBUILD}/.config" && grep -q "^CONFIG_FB_SIMPLE=y$" "${KBUILD}/.config"; then
+              echo "CONFLICT:CONFIG_DRM_SIMPLEDRM=y_and_CONFIG_FB_SIMPLE=y"
+              PRECHECK_FAIL=1
+            fi
             for opt in ${REQUIRED_BUILTIN}; do
-              grep -E "^${opt}=y$" "${KBUILD}/.config" || {
+              if ! grep -qE "^${opt}=y$" "${KBUILD}/.config"; then
                 echo "MISSING_BUILTIN:${opt}"
                 grep -E "^${opt}=" "${KBUILD}/.config" || echo "# ${opt} is not set"
-              }
+                PRECHECK_FAIL=1
+              else
+                echo "${opt}=y"
+              fi
             done
-          } | tee out-p13c/reports/config-audit.txt
-          if grep -q "^MISSING_BUILTIN:" out-p13c/reports/config-audit.txt; then
-            echo "ERROR: One or more required Phase 13C drivers are not built-in (=y)!" >&2
-            exit 1
-          fi
+          } > out-p13c/reports/config-audit.txt
+          cat out-p13c/reports/config-audit.txt
 
-      - name: Verify compiled Phase 13C DTB (panel, ramoops, touch, UART2, WLED)
-        shell: bash
-        run: |
-          set -euo pipefail
+          # Compile & semantically verify DTB BEFORE long Image.gz build (catches DTS errors in seconds)
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb
+          cp "${KBUILD}/arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb" out-p13c/msm8917-lenovo-tbx304l-cyberdeck.dtb
           python3 -m unittest tests/vm/test_tbx304l_dtb_verify.py -v
           python3 scripts/linux/tbx304l_dtb_verify.py \
             --dtb out-p13c/msm8917-lenovo-tbx304l-cyberdeck.dtb \
             --dts-out out-p13c/reports/msm8917-lenovo-tbx304l-cyberdeck.dts \
             --json-out out-p13c/reports/dtb-verify.json
+
+          if [ "${PRECHECK_FAIL}" -ne 0 ] || grep -qE "^(MISSING_BUILTIN|CONFLICT):" out-p13c/reports/config-audit.txt; then
+            echo "ERROR: Pre-compilation Kconfig audit failed! See out-p13c/reports/config-audit.txt (all failures listed above)." >&2
+            exit 1
+          fi
+          echo "PRECOMPILE_KCONFIG_AND_DTB_OK"
+
+      - name: Cross-compile Image.gz & assemble Image.gz-dtb
+        shell: bash
+        run: |
+          set -euo pipefail
+          KSRC="/tmp/linux-msm89x7"
+          KBUILD="/tmp/kbuild-tbx304l-p13c"
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image.gz
+          cp "${KBUILD}/arch/arm64/boot/Image.gz" out-p13c/Image.gz
+          cat out-p13c/Image.gz out-p13c/msm8917-lenovo-tbx304l-cyberdeck.dtb > out-p13c/Image.gz-dtb
 
       - name: Build RAM-only ARM64 diagnostic initramfs (busybox-static, zero RW mounts)
         shell: bash
@@ -232,7 +254,9 @@ jobs:
               "kernel_commit": "ff52314fba7f37c54a1d859572ead3784be6e241",
               "dts_override": "device/lenovo-tbx304l/dts/msm8917-lenovo-tbx304l-cyberdeck.dts",
               "upstream_dts_preserved": True,
+              "display_fb_strategy": "DRM_SIMPLEDRM + DRM_MSM + DRM_FBDEV_EMULATION + FRAMEBUFFER_CONSOLE (FB_SIMPLE omitted due to !DRM_SIMPLEDRM)",
               "panel_compatible": dtb_v["panel_compatible"],
+              "simple_framebuffer": dtb_v["simple_framebuffer"],
               "ramoops": dtb_v["ramoops"],
               "touchscreen": dtb_v["touchscreen"],
               "uart2_console": dtb_v["uart2_console"],
