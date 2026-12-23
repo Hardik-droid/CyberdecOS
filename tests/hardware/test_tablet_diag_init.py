@@ -843,7 +843,7 @@ cat "${{LOG_FILE}}"
             "CD_RUNTIME_HOLD_BEGIN",
             "CD_RUNTIME_HOLD_END",
             "CD_SHUTDOWN_REQUESTED",
-            "CYBERDECK_SERIAL_ALIVE\\r\\nBUILD_ID=%s\\r\\nUPTIME=%s\\r\\n",
+            "CYBERDECK_SERIAL_ALIVE\\r\\nBUILD_ID=%s\\r\\nUPTIME=%s",
             "CYBERDECK_RUNTIME_HOLD_SECONDS:-20",
         ):
             self.assertIn(marker, self.text)
@@ -920,6 +920,7 @@ diag_serial_close_fd
             self.assertIn("reason=ok", r.stdout)
             tty_bytes = (root / "dev" / "ttyGS0").read_bytes()
             self.assertIn(b"CYBERDECK_SERIAL_ALIVE\r\nBUILD_ID=p13e-b03\r\nUPTIME=42\r\n", tty_bytes)
+            self.assertNotIn(b"\r\r\n", tty_bytes)
             self.assertEqual(tty_bytes.count(b"LOG_LINE_1\n"), 1)
 
     def test_p13e_b03_serial_beacon_captures_stderr_and_timeout(self) -> None:

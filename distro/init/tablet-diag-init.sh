@@ -889,7 +889,7 @@ diag_serial_beacon_emit_once() {
         return 1
     fi
 
-    bc_payload="$(printf 'CYBERDECK_SERIAL_ALIVE\r\nBUILD_ID=%s\r\nUPTIME=%s\r\n' "${BUILD_ID}" "${bc_uptime}")"
+    bc_payload="$(printf 'CYBERDECK_SERIAL_ALIVE\r\nBUILD_ID=%s\r\nUPTIME=%s' "${BUILD_ID}" "${bc_uptime}")"
     bc_payload_len=$((${#bc_payload} + 2))
     if [ "${DEV_OK}" -eq 1 ]; then
         : > "${SERIAL_BEACON_ERR_FILE}" 2>/dev/null || true
