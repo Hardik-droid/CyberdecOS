@@ -12,6 +12,9 @@ import { FilesPanel, FileRowData } from "files_panel.slint";
 import { NetworkPanel } from "network_panel.slint";
 import { SettingsPanel } from "settings_panel.slint";
 import { GamingPanel, GameRowData } from "gaming_panel.slint";
+import { TerminalPanel } from "terminal_panel.slint";
+import { DiagnosticsPanel } from "diagnostics_panel.slint";
+import { VirtualKeyboard } from "virtual_keyboard.slint";
 import { FirstBootWindow } from "firstboot.slint";
 
 export { AppEntryData, NetworkEntryData, FileRowData, GameRowData, FirstBootWindow }
@@ -99,6 +102,36 @@ export component CyberDeckShell inherits Window {
     callback game-toggle-favorite(int);
     callback game-reload();
     callback back-to-overview();
+
+    // Built-in Terminal, Diagnostics, Keyboard & Tablet Navigation state (Phase 14C)
+    in property <string> term-cwd: "~";
+    in property <string> term-output: "";
+    in property <string> term-input: "";
+    in property <string> term-status: "Ready";
+    in property <bool> term-has-error: false;
+    in property <string> diag-summary: "No diagnostic snapshot loaded yet.";
+    in property <string> diag-usb-status: "UNKNOWN";
+    in property <string> diag-touch-status: "UNKNOWN";
+    in property <string> diag-drm-status: "UNKNOWN";
+    in property <string> diag-mem-status: "UNKNOWN";
+    in property <string> diag-services-status: "UNKNOWN";
+    in-out property <bool> kb-visible: false;
+    in property <string> kb-layout: "terminal";
+    in property <bool> kb-shift: false;
+    in property <bool> kb-caps: false;
+    in property <bool> kb-ctrl: false;
+    in property <bool> kb-alt: false;
+
+    callback term-quick-command(string);
+    callback term-run();
+    callback term-clear();
+    callback diag-refresh();
+    callback diag-export();
+    callback nav-open-view(string);
+    callback kb-text(string);
+    callback kb-action(string);
+    callback kb-layout-selected(string);
+    callback kb-backspace-hold(bool);
 
     property <bool> is-compact: root.width < 1140px;
 
@@ -413,6 +446,41 @@ export component CyberDeckShell inherits Window {
                 }
             }
 
+            if root.active-view == "terminal" : VerticalLayout {
+                vertical-stretch: 1;
+                padding: Theme.space-sm;
+                TerminalPanel {
+                    vertical-stretch: 1;
+                    cwd-text: root.term-cwd;
+                    output-text: root.term-output;
+                    input-text: root.term-input;
+                    status-text: root.term-status;
+                    has-error: root.term-has-error;
+                    quick-command(cmd) => { root.term-quick-command(cmd); }
+                    run-requested => { root.term-run(); }
+                    clear-requested => { root.term-clear(); }
+                    toggle-keyboard => { root.kb-visible = !root.kb-visible; }
+                    back-requested => { root.back-to-overview(); }
+                }
+            }
+
+            if root.active-view == "diagnostics" : VerticalLayout {
+                vertical-stretch: 1;
+                padding: Theme.space-sm;
+                DiagnosticsPanel {
+                    vertical-stretch: 1;
+                    summary-text: root.diag-summary;
+                    usb-dev-status: root.diag-usb-status;
+                    touch-status: root.diag-touch-status;
+                    drm-status: root.diag-drm-status;
+                    mem-status: root.diag-mem-status;
+                    services-status: root.diag-services-status;
+                    refresh-requested => { root.diag-refresh(); }
+                    export-requested => { root.diag-export(); }
+                    back-requested => { root.back-to-overview(); }
+                }
+            }
+
             if root.active-view == "overview" : DetailPanel {
                 selected-app: root.selected-app;
                 activity-line-0: root.activity-line-0;
@@ -435,6 +503,119 @@ export component CyberDeckShell inherits Window {
                 }
                 exit-requested => {
                     root.exit-requested();
+                }
+            }
+
+            // Docked CyberDeck Virtual Keyboard (manual toggle or Terminal view)
+            if root.kb-visible : VirtualKeyboard {
+                height: root.height * 0.36;
+                is-portrait: false;
+                active-layout: root.kb-layout;
+                shift-active: root.kb-shift;
+                caps-lock: root.kb-caps;
+                ctrl-active: root.kb-ctrl;
+                alt-active: root.kb-alt;
+                password-mode: false;
+                show-terminal-tab: true;
+                show-hide-button: true;
+                key-text(t) => { root.kb-text(t); }
+                key-action(a) => { root.kb-action(a); }
+                layout-selected(l) => { root.kb-layout-selected(l); }
+                backspace-hold(h) => { root.kb-backspace-hold(h); }
+            }
+
+            // Persistent tablet navigation bar (prevents fullscreen app traps)
+            Rectangle {
+                height: 46px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                HorizontalLayout {
+                    padding-left: Theme.space-sm;
+                    padding-right: Theme.space-sm;
+                    spacing: Theme.space-sm;
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: Theme.space-sm;
+                        Rectangle {
+                            width: 88px; height: 40px;
+                            border-radius: Theme.radius-control;
+                            border-width: 1px;
+                            border-color: root.active-view == "overview" ? Theme.accent : Theme.border-control;
+                            background: root.active-view == "overview" ? Theme.surface-active : Theme.surface-raised;
+                            Text { text: "Home"; color: Theme.text; font-size: Theme.font-sm; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.kb-visible = false; root.back-to-overview(); } }
+                        }
+                        Rectangle {
+                            width: 80px; height: 40px;
+                            border-radius: Theme.radius-control;
+                            border-width: 1px;
+                            border-color: Theme.border-control;
+                            background: Theme.surface-raised;
+                            Text { text: "Back"; color: Theme.text; font-size: Theme.font-sm; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.back-to-overview(); } }
+                        }
+                        Rectangle {
+                            width: 96px; height: 40px;
+                            border-radius: Theme.radius-control;
+                            border-width: 1px;
+                            border-color: root.active-view == "terminal" ? Theme.accent : Theme.border-control;
+                            background: root.active-view == "terminal" ? Theme.surface-active : Theme.surface-raised;
+                            Text { text: "Terminal"; color: Theme.text; font-size: Theme.font-sm; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.nav-open-view("terminal"); } }
+                        }
+                        Rectangle {
+                            width: 80px; height: 40px;
+                            border-radius: Theme.radius-control;
+                            border-width: 1px;
+                            border-color: root.active-view == "files" ? Theme.accent : Theme.border-control;
+                            background: root.active-view == "files" ? Theme.surface-active : Theme.surface-raised;
+                            Text { text: "Files"; color: Theme.text; font-size: Theme.font-sm; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.nav-open-view("files"); } }
+                        }
+                        Rectangle {
+                            width: 96px; height: 40px;
+                            border-radius: Theme.radius-control;
+                            border-width: 1px;
+                            border-color: root.active-view == "settings" ? Theme.accent : Theme.border-control;
+                            background: root.active-view == "settings" ? Theme.surface-active : Theme.surface-raised;
+                            Text { text: "Settings"; color: Theme.text; font-size: Theme.font-sm; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.nav-open-view("settings"); } }
+                        }
+                        Rectangle {
+                            width: 108px; height: 40px;
+                            border-radius: Theme.radius-control;
+                            border-width: 1px;
+                            border-color: root.active-view == "diagnostics" ? Theme.accent : Theme.border-control;
+                            background: root.active-view == "diagnostics" ? Theme.surface-active : Theme.surface-raised;
+                            Text { text: "Diagnostics"; color: Theme.text; font-size: Theme.font-sm; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.nav-open-view("diagnostics"); } }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Theme.space-sm;
+                        Rectangle {
+                            width: 72px; height: 40px;
+                            border-radius: Theme.radius-control;
+                            border-width: 1px;
+                            border-color: root.kb-visible ? Theme.accent : Theme.border-control;
+                            background: root.kb-visible ? Theme.surface-active : Theme.surface-raised;
+                            Text { text: "KB"; color: Theme.text; font-size: Theme.font-sm; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.kb-visible = !root.kb-visible; } }
+                        }
+                        Rectangle {
+                            width: 76px; height: 40px;
+                            border-radius: Theme.radius-control;
+                            border-width: 1px;
+                            border-color: Theme.border-control;
+                            background: Theme.surface-raised;
+                            Text { text: "Exit"; color: Theme.warning; font-size: Theme.font-sm; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.exit-requested(); } }
+                        }
+                    }
                 }
             }
         }

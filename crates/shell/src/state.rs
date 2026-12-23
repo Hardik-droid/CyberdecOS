@@ -118,7 +118,11 @@ impl AppEntry {
                     icon_kind: spec.icon_kind,
                     is_optional: spec.is_optional,
                     is_available: true,
-                    availability_label: "READY".to_owned(),
+                    availability_label: if spec.is_builtin_view() {
+                        "Available".to_owned()
+                    } else {
+                        "Experimental".to_owned()
+                    },
                     command_summary: format!("Exec: {} {} (no shell)", path.display(), arg_summary),
                     status_detail: format!("Verified executable on host: {}.", path.display()),
                 }
@@ -134,9 +138,9 @@ impl AppEntry {
                         icon_kind: spec.icon_kind,
                         is_optional: spec.is_optional,
                         is_available: true,
-                        availability_label: "READY".to_owned(),
+                        availability_label: "Available".to_owned(),
                         command_summary: spec.policy_summary.to_owned(),
-                        status_detail: format!("Integrated {} view ready.", spec.name),
+                        status_detail: format!("Integrated {} view available.", spec.name),
                     };
                 }
                 Self {
@@ -149,9 +153,13 @@ impl AppEntry {
                     is_optional: spec.is_optional,
                     is_available: false,
                     availability_label: if spec.is_optional {
-                        "OPTIONAL".to_owned()
+                        if spec.candidates.is_empty() {
+                            "Disabled".to_owned()
+                        } else {
+                            "Missing dep".to_owned()
+                        }
                     } else {
-                        "UNAVAILABLE".to_owned()
+                        "Missing dep".to_owned()
                     },
                     command_summary: spec.policy_summary.to_owned(),
                     status_detail: reason.clone(),

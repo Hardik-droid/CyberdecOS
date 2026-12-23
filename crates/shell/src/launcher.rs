@@ -28,9 +28,9 @@ pub struct AppSpec {
 }
 
 impl AppSpec {
-    /// Built-in Phase 06/07 shell views (`files`, `network`, `settings`, `gaming`) open inline.
+    /// Built-in inline shell views (`terminal`, `files`, `network`, `settings`, `gaming`, `diagnostics`).
     pub fn is_builtin_view(&self) -> bool {
-        matches!(self.id, "files" | "network" | "settings" | "gaming")
+        matches!(self.id, "terminal" | "files" | "network" | "settings" | "gaming" | "diagnostics")
     }
 }
 
@@ -309,11 +309,24 @@ pub fn spawn_app(spec: &AppSpec) -> Result<(PathBuf, Child), LaunchError> {
     let path_str = path.to_string_lossy();
     validate_command_spec(&path_str, args)?;
 
-    let child = Command::new(&path)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+    let mut cmd = Command::new(&path);
+    cmd.args(args).stdin(Stdio::null());
+    // Capture external app stderr into bounded volatile diag log instead of swallowing errors.
+    if let Ok(log_file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(format!("/run/cyberdeck-diag/{}.log", spec.id))
+    {
+        if let Ok(err_file) = log_file.try_clone() {
+            cmd.stdout(Stdio::from(log_file));
+            cmd.stderr(Stdio::from(err_file));
+        } else {
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+    } else {
+        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    }
+    let child = cmd
         .spawn()
         .map_err(|e| LaunchError::SpawnFailed(format!("{}: {e}", path.display())))?;
 

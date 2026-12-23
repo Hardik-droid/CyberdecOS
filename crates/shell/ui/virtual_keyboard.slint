@@ -498,6 +498,22 @@ export component VirtualKeyboard inherits Rectangle {
                 vertical-stretch: 1;
                 spacing: root.key-gap;
 
+                KeyButton { label: "|"; accessible-name: "Pipe"; clicked => { root.key-text("|"); } }
+                KeyButton { label: "/"; accessible-name: "Slash"; clicked => { root.key-text("/"); } }
+                KeyButton { label: "\\"; accessible-name: "Backslash"; clicked => { root.key-text("\\"); } }
+                KeyButton { label: "~"; accessible-name: "Tilde"; clicked => { root.key-text("~"); } }
+                KeyButton { label: "$"; accessible-name: "Dollar"; clicked => { root.key-text("$"); } }
+                KeyButton { label: "-"; accessible-name: "Dash"; clicked => { root.key-text("-"); } }
+                KeyButton { label: "_"; accessible-name: "Underscore"; clicked => { root.key-text("_"); } }
+                KeyButton { label: ";"; accessible-name: "Semicolon"; clicked => { root.key-text(";"); } }
+                KeyButton { label: "&&"; accessible-name: "And"; clicked => { root.key-text("&&"); } }
+                KeyButton { label: "RET"; accent: true; clicked => { root.key-action("enter"); } }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: root.key-gap;
+
                 KeyButton { label: "F1"; clicked => { root.key-action("f1"); } }
                 KeyButton { label: "F2"; clicked => { root.key-action("f2"); } }
                 KeyButton { label: "F3"; clicked => { root.key-action("f3"); } }

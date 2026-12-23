@@ -1,0 +1,246 @@
+import { Theme } from "theme.slint";
+
+component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> accent: false;
+    in property <length> min-btn-width: 68px;
+    callback clicked();
+
+    height: Theme.touch-min;
+    min-width: root.min-btn-width;
+    background: root.accent ? Theme.accent : Theme.surface-raised;
+    border-width: root.accent ? 0px : 1px;
+    border-color: Theme.border-control;
+    border-radius: Theme.radius-control;
+
+    Text {
+        text: root.label;
+        color: root.accent ? Theme.text-on-accent : Theme.text;
+        font-size: Theme.font-sm;
+        font-weight: root.accent ? 700 : 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component QuickChip inherits Rectangle {
+    in property <string> command;
+    callback triggered(string);
+
+    height: Theme.touch-min;
+    min-width: 72px;
+    background: Theme.surface-raised;
+    border-width: 1px;
+    border-color: Theme.border-control;
+    border-radius: Theme.radius-control;
+
+    HorizontalLayout {
+        padding-left: Theme.space-md;
+        padding-right: Theme.space-md;
+        Text {
+            text: root.command;
+            color: Theme.accent;
+            font-family: "monospace";
+            font-size: Theme.font-sm;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.triggered(root.command); }
+    }
+}
+
+export component TerminalPanel inherits Rectangle {
+    in property <string> cwd-text: "~";
+    in property <string> output-text: "";
+    in property <string> input-text: "";
+    in property <string> status-text: "Ready";
+    in property <bool> has-error: false;
+
+    callback quick-command(string);
+    callback run-requested();
+    callback clear-requested();
+    callback toggle-keyboard();
+    callback back-requested();
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius-panel;
+
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-md;
+
+        // Top bar: title, cwd, status, Clear, KB, Home.
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+
+            Text {
+                text: "TERMINAL";
+                color: Theme.text;
+                font-size: Theme.font-lg;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                height: Theme.touch-min;
+                horizontal-stretch: 1;
+                background: Theme.bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: Theme.radius-control;
+
+                HorizontalLayout {
+                    padding-left: Theme.space-sm;
+                    padding-right: Theme.space-sm;
+                    spacing: Theme.space-sm;
+
+                    Text {
+                        text: root.cwd-text;
+                        color: Theme.text-muted;
+                        font-family: "monospace";
+                        font-size: Theme.font-sm;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.status-text;
+                        color: root.has-error ? Theme.warning : Theme.accent;
+                        font-size: Theme.font-xs;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            ActionButton {
+                label: "Clear";
+                min-btn-width: 68px;
+                clicked => { root.clear-requested(); }
+            }
+
+            ActionButton {
+                label: "KB";
+                min-btn-width: 56px;
+                clicked => { root.toggle-keyboard(); }
+            }
+
+            ActionButton {
+                label: "Home";
+                min-btn-width: 76px;
+                clicked => { root.back-requested(); }
+            }
+        }
+
+        // Quick-command touch chips row.
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+
+            QuickChip {
+                command: "whoami";
+                triggered(cmd) => { root.quick-command(cmd); }
+            }
+            QuickChip {
+                command: "uname -a";
+                triggered(cmd) => { root.quick-command(cmd); }
+            }
+            QuickChip {
+                command: "free -m";
+                triggered(cmd) => { root.quick-command(cmd); }
+            }
+            QuickChip {
+                command: "pwd";
+                triggered(cmd) => { root.quick-command(cmd); }
+            }
+            QuickChip {
+                command: "ls";
+                triggered(cmd) => { root.quick-command(cmd); }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        // Scrollable monospace output pane.
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: root.has-error ? Theme.warning : Theme.border;
+            border-radius: Theme.radius-control;
+            clip: true;
+
+            Flickable {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                content-width: parent.width;
+                content-height: max(parent.height, output-view.preferred-height + 24px);
+
+                output-view := Text {
+                    x: 12px;
+                    y: 12px;
+                    width: parent.width - 24px;
+                    text: root.output-text != ""
+                        ? root.output-text
+                        : "Tap a quick chip above or enter a command below.";
+                    color: root.output-text != "" ? Theme.text : Theme.text-muted;
+                    font-family: "monospace";
+                    font-size: Theme.font-sm;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        // Bottom command input bar (tap to open virtual keyboard) + Run button.
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+
+            Rectangle {
+                height: Theme.touch-min;
+                horizontal-stretch: 1;
+                background: Theme.bg;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: Theme.radius-control;
+
+                HorizontalLayout {
+                    padding-left: Theme.space-md;
+                    padding-right: Theme.space-md;
+
+                    Text {
+                        text: "> " + root.input-text + "_";
+                        color: Theme.text;
+                        font-family: "monospace";
+                        font-size: Theme.font-md;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+
+                TouchArea {
+                    clicked => { root.toggle-keyboard(); }
+                }
+            }
+
+            ActionButton {
+                label: "Run";
+                accent: true;
+                min-btn-width: 88px;
+                clicked => { root.run-requested(); }
+            }
+        }
+    }
+}

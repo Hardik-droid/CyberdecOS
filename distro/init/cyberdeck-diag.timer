@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic CyberDeck OS Bounded Diagnostic Snapshot
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=60s
+Unit=cyberdeck-diag.service
+
+[Install]
+WantedBy=timers.target

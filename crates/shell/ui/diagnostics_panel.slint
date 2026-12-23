@@ -1,0 +1,198 @@
+import { Theme } from "theme.slint";
+
+component DiagButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> accent: false;
+    in property <length> min-btn-width: 84px;
+    callback clicked();
+
+    height: Theme.touch-min;
+    min-width: root.min-btn-width;
+    background: root.accent ? Theme.accent : Theme.surface-raised;
+    border-width: root.accent ? 0px : 1px;
+    border-color: Theme.border-control;
+    border-radius: Theme.radius-control;
+
+    Text {
+        text: root.label;
+        color: root.accent ? Theme.text-on-accent : Theme.text;
+        font-size: Theme.font-sm;
+        font-weight: root.accent ? 700 : 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component StatusCard inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+
+    property <bool> is-healthy:
+        root.value == "OK"
+        || root.value == "READY"
+        || root.value == "ACTIVE"
+        || root.value == "UP";
+    property <bool> is-warn:
+        root.value == "UNKNOWN"
+        || root.value == "WARN"
+        || root.value == "DEGRADED"
+        || root.value == "OFFLINE"
+        || root.value == "MISSING"
+        || root.value == "ERROR";
+
+    horizontal-stretch: 1;
+    height: 76px;
+    background: Theme.surface-raised;
+    border-width: 1px;
+    border-color: root.is-healthy ? Theme.accent : (root.is-warn ? Theme.warning : Theme.border);
+    border-radius: Theme.radius-control;
+
+    VerticalLayout {
+        padding: Theme.space-md;
+        spacing: Theme.space-xs;
+
+        Text {
+            text: root.title;
+            color: Theme.text-muted;
+            font-size: Theme.font-xs;
+            font-weight: 600;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.value;
+            color: root.is-healthy ? Theme.accent : (root.is-warn ? Theme.warning : Theme.text);
+            font-family: "monospace";
+            font-size: Theme.font-md;
+            font-weight: 700;
+            overflow: elide;
+        }
+    }
+}
+
+export component DiagnosticsPanel inherits Rectangle {
+    in property <string> summary-text: "No diagnostic snapshot loaded yet.";
+    in property <string> usb-dev-status: "UNKNOWN";
+    in property <string> touch-status: "UNKNOWN";
+    in property <string> drm-status: "UNKNOWN";
+    in property <string> mem-status: "UNKNOWN";
+    in property <string> services-status: "UNKNOWN";
+
+    callback refresh-requested();
+    callback export-requested();
+    callback back-requested();
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.radius-panel;
+
+    VerticalLayout {
+        padding: Theme.space-lg;
+        spacing: Theme.space-md;
+
+        // Top bar: title + Refresh, Export Snapshot, Home.
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+
+            Text {
+                text: "DIAGNOSTICS";
+                color: Theme.text;
+                font-size: Theme.font-lg;
+                font-weight: 700;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            DiagButton {
+                label: "Refresh";
+                min-btn-width: 92px;
+                clicked => { root.refresh-requested(); }
+            }
+
+            DiagButton {
+                label: "Export Snapshot";
+                accent: true;
+                min-btn-width: 148px;
+                clicked => { root.export-requested(); }
+            }
+
+            DiagButton {
+                label: "Home";
+                min-btn-width: 76px;
+                clicked => { root.back-requested(); }
+            }
+        }
+
+        // Flat industrial status cards row.
+        HorizontalLayout {
+            spacing: Theme.space-sm;
+
+            StatusCard {
+                title: "USB Dev";
+                value: root.usb-dev-status;
+            }
+
+            StatusCard {
+                title: "Touch";
+                value: root.touch-status;
+            }
+
+            StatusCard {
+                title: "DRM / GPU";
+                value: root.drm-status;
+            }
+
+            StatusCard {
+                title: "RAM";
+                value: root.mem-status;
+            }
+
+            StatusCard {
+                title: "Services";
+                value: root.services-status;
+            }
+        }
+
+        Text {
+            text: "Snapshot Readout";
+            color: Theme.text-muted;
+            font-size: Theme.font-sm;
+            font-weight: 600;
+        }
+
+        // Scrollable full snapshot readout.
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: Theme.radius-control;
+            clip: true;
+
+            Flickable {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                content-width: parent.width;
+                content-height: max(parent.height, summary-view.preferred-height + 24px);
+
+                summary-view := Text {
+                    x: 12px;
+                    y: 12px;
+                    width: parent.width - 24px;
+                    text: root.summary-text;
+                    color: Theme.text;
+                    font-family: "monospace";
+                    font-size: Theme.font-sm;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

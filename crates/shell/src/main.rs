@@ -14,7 +14,8 @@ use cyberdeck_shell::gaming::{
     resolve_retroarch_binary, GameFilter, GameLibrary, ResolvedGameEntry,
 };
 use cyberdeck_shell::ipc::{configured_endpoint_label, IpcEvent, IpcWorker};
-use cyberdeck_shell::launcher::{default_app_specs, resolve_app, spawn_app, ResolvedApp};
+use cyberdeck_shell::keyboard::{KeyKind, KeyOutput, KeyboardLayout, KeyboardState};
+use cyberdeck_shell::launcher::{default_app_specs, spawn_app};
 use cyberdeck_shell::network::probe_network_provider;
 use cyberdeck_shell::power::{query_power_capabilities, request_power_action, PowerAction};
 use cyberdeck_shell::settings::{
@@ -22,6 +23,8 @@ use cyberdeck_shell::settings::{
     MAX_HIDDEN_POLL_INTERVAL_MS, MAX_POLL_INTERVAL_MS, MIN_POLL_INTERVAL_MS,
 };
 use cyberdeck_shell::state::{format_bytes, AppEntry, ShellState};
+use cyberdeck_shell::terminal::{TerminalAction, TerminalSession};
+use cyberdeck_shell::touchscreen::probe_touchscreen_devices;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::process::{Command, ExitCode, Stdio};
 use std::rc::Rc;
@@ -103,6 +106,9 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
     let game_lib = Arc::new(Mutex::new(initial_games));
     let game_filter = Arc::new(Mutex::new(GameFilter::All));
     let game_resolved: Arc<Mutex<Vec<ResolvedGameEntry>>> = Arc::new(Mutex::new(Vec::new()));
+    let term_session = Arc::new(Mutex::new(TerminalSession::new()));
+    let term_input = Arc::new(Mutex::new(String::new()));
+    let shell_kb = Arc::new(Mutex::new(KeyboardState::new()));
 
     {
         let guard = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -193,6 +199,9 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
         let game_lib_act = Arc::clone(&game_lib);
         let game_filter_act = Arc::clone(&game_filter);
         let game_resolved_act = Arc::clone(&game_resolved);
+        let term_session_act = Arc::clone(&term_session);
+        let term_input_act = Arc::clone(&term_input);
+        let shell_kb_act = Arc::clone(&shell_kb);
         ui.on_app_activated(move |index| {
             let Some(ui) = ui_weak.upgrade() else {
                 return;
@@ -237,6 +246,20 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
                         let flt = *game_filter_act.lock().unwrap_or_else(|e| e.into_inner());
                         refresh_gaming_ui(&ui, &lib, flt, &game_resolved_act);
                         ui.set_active_view(SharedString::from("gaming"));
+                    }
+                    "terminal" => {
+                        let ts = term_session_act.lock().unwrap_or_else(|e| e.into_inner());
+                        let inp = term_input_act.lock().unwrap_or_else(|e| e.into_inner());
+                        sync_terminal_ui(&ui, &ts, &inp);
+                        let mut kb = shell_kb_act.lock().unwrap_or_else(|e| e.into_inner());
+                        kb.set_layout(KeyboardLayout::Terminal);
+                        sync_shell_kb_ui(&ui, &kb);
+                        ui.set_kb_visible(true);
+                        ui.set_active_view(SharedString::from("terminal"));
+                    }
+                    "diagnostics" => {
+                        refresh_diagnostics_ui(&ui);
+                        ui.set_active_view(SharedString::from("diagnostics"));
                     }
                     _ => {}
                 }
@@ -301,7 +324,7 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // Phase 06 view callbacks (Overview, Files, Network, Settings/Power).
+    // Phase 06 view callbacks (Overview, Files, Network, Settings/Power) + Phase 14C nav/term/diag/kb.
     {
         let ui_weak = ui.as_weak();
         ui.on_back_to_overview(move || {
@@ -309,6 +332,201 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
                 ui.set_active_view(SharedString::from("overview"));
             }
         });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let term_session = Arc::clone(&term_session);
+        let term_input = Arc::clone(&term_input);
+        let shell_kb = Arc::clone(&shell_kb);
+        let current_dir_nav = Arc::clone(&current_dir);
+        let current_entries_nav = Arc::clone(&current_entries);
+        let cfg_state_nav = Arc::clone(&cfg_state);
+        let settings_path_nav = settings_path.clone();
+        ui.on_nav_open_view(move |view_id| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            match view_id.as_str() {
+                "terminal" => {
+                    let ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                    let inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                    sync_terminal_ui(&ui, &ts, &inp);
+                    let mut kb = shell_kb.lock().unwrap_or_else(|e| e.into_inner());
+                    kb.set_layout(KeyboardLayout::Qwerty);
+                    sync_shell_kb_ui(&ui, &kb);
+                    ui.set_kb_visible(true);
+                    ui.set_active_view(SharedString::from("terminal"));
+                }
+                "diagnostics" => {
+                    refresh_diagnostics_ui(&ui);
+                    ui.set_active_view(SharedString::from("diagnostics"));
+                }
+                "files" => {
+                    let dir = current_dir_nav.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    refresh_files_ui(&ui, &dir, &current_entries_nav);
+                    ui.set_active_view(SharedString::from("files"));
+                }
+                "settings" => {
+                    let cfg = cfg_state_nav.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    refresh_settings_ui(&ui, &cfg, settings_path_nav.as_deref());
+                    ui.set_active_view(SharedString::from("settings"));
+                }
+                _ => ui.set_active_view(SharedString::from("overview")),
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let term_session = Arc::clone(&term_session);
+        let term_input = Arc::clone(&term_input);
+        ui.on_term_quick_command(move |cmd| {
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                let action = ts.execute_line(cmd.as_str());
+                let inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                sync_terminal_ui(&ui, &ts, &inp);
+                if matches!(action, TerminalAction::Close) {
+                    ui.set_kb_visible(false);
+                    ui.set_active_view(SharedString::from("overview"));
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let term_session = Arc::clone(&term_session);
+        let term_input = Arc::clone(&term_input);
+        ui.on_term_run(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let line = {
+                    let mut inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                    std::mem::take(&mut *inp)
+                };
+                let mut ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                let action = ts.execute_line(&line);
+                sync_terminal_ui(&ui, &ts, "");
+                if matches!(action, TerminalAction::Close) {
+                    ui.set_kb_visible(false);
+                    ui.set_active_view(SharedString::from("overview"));
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let term_session = Arc::clone(&term_session);
+        let term_input = Arc::clone(&term_input);
+        ui.on_term_clear(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                ts.clear();
+                let inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                sync_terminal_ui(&ui, &ts, &inp);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_diag_refresh(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                refresh_diagnostics_ui(&ui);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_diag_export(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                let _ = Command::new("/usr/local/bin/cyberdeck-diag-collect")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+                refresh_diagnostics_ui(&ui);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let shell_kb = Arc::clone(&shell_kb);
+        let term_input = Arc::clone(&term_input);
+        let term_session = Arc::clone(&term_session);
+        ui.on_kb_text(move |txt| {
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut kb = shell_kb.lock().unwrap_or_else(|e| e.into_inner());
+                let out = kb.press_key(KeyKind::Char, txt.as_str());
+                let mut inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                kb.apply_to_buffer(&mut inp, &out);
+                sync_shell_kb_ui(&ui, &kb);
+                let ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                sync_terminal_ui(&ui, &ts, &inp);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let shell_kb = Arc::clone(&shell_kb);
+        let term_input = Arc::clone(&term_input);
+        let term_session = Arc::clone(&term_session);
+        ui.on_kb_action(move |action| {
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut kb = shell_kb.lock().unwrap_or_else(|e| e.into_inner());
+                match action.as_str() {
+                    "shift" => { let _ = kb.press_key(KeyKind::Shift, ""); }
+                    "caps" => { let _ = kb.press_key(KeyKind::CapsLock, ""); }
+                    "ctrl" => { let _ = kb.press_key(KeyKind::Ctrl, ""); }
+                    "alt" => { let _ = kb.press_key(KeyKind::Alt, ""); }
+                    "backspace" => {
+                        let mut inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                        kb.apply_to_buffer(&mut inp, &KeyOutput::Backspace);
+                        let ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                        sync_terminal_ui(&ui, &ts, &inp);
+                    }
+                    "space" => {
+                        let mut inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                        inp.push(' ');
+                        let ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                        sync_terminal_ui(&ui, &ts, &inp);
+                    }
+                    "enter" | "confirm" => {
+                        drop(kb);
+                        ui.invoke_term_run();
+                        return;
+                    }
+                    "up" => {
+                        let mut ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(prev) = ts.history_prev() {
+                            let mut inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                            *inp = prev;
+                            sync_terminal_ui(&ui, &ts, &inp);
+                        }
+                    }
+                    "down" => {
+                        let mut ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                        let next = ts.history_next().unwrap_or_default();
+                        let mut inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                        *inp = next;
+                        sync_terminal_ui(&ui, &ts, &inp);
+                    }
+                    "hide" => ui.set_kb_visible(false),
+                    _ => {}
+                }
+                sync_shell_kb_ui(&ui, &kb);
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let shell_kb = Arc::clone(&shell_kb);
+        ui.on_kb_layout_selected(move |layout_name| {
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut kb = shell_kb.lock().unwrap_or_else(|e| e.into_inner());
+                let layout = KeyboardLayout::from_id(layout_name.as_str()).unwrap_or(KeyboardLayout::Qwerty);
+                kb.set_layout(layout);
+                sync_shell_kb_ui(&ui, &kb);
+            }
+        });
+    }
+    {
+        ui.on_kb_backspace_hold(|_| {});
     }
     {
         let ui_weak = ui.as_weak();
@@ -473,41 +691,24 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
     {
         let ui_weak = ui.as_weak();
         let current_dir = Arc::clone(&current_dir);
+        let term_session = Arc::clone(&term_session);
+        let term_input = Arc::clone(&term_input);
+        let shell_kb = Arc::clone(&shell_kb);
         ui.on_files_open_terminal_here(move || {
             let Some(ui) = ui_weak.upgrade() else { return };
             let dir = current_dir
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .clone();
-            let Some(term_spec) = default_app_specs().iter().find(|s| s.id == "terminal") else {
-                return;
-            };
-            match resolve_app(term_spec) {
-                ResolvedApp::Found { path, args } => {
-                    match Command::new(&path)
-                        .args(args)
-                        .current_dir(&dir)
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .spawn()
-                    {
-                        Ok(mut child) => {
-                            let _ = thread::spawn(move || {
-                                let _ = child.wait();
-                            });
-                            ui.set_files_status_text(SharedString::from(format!(
-                                "Opened terminal in {}",
-                                dir.display()
-                            )));
-                        }
-                        Err(err) => ui.set_files_status_text(SharedString::from(err.to_string())),
-                    }
-                }
-                ResolvedApp::NotFound { reason } => {
-                    ui.set_files_status_text(SharedString::from(reason));
-                }
-            }
+            let mut ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = ts.execute_line(&format!("cd '{}'", dir.display()));
+            let inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+            sync_terminal_ui(&ui, &ts, &inp);
+            let mut kb = shell_kb.lock().unwrap_or_else(|e| e.into_inner());
+            kb.set_layout(KeyboardLayout::Qwerty);
+            sync_shell_kb_ui(&ui, &kb);
+            ui.set_kb_visible(true);
+            ui.set_active_view(SharedString::from("terminal"));
         });
     }
     {
@@ -977,4 +1178,39 @@ fn sync_ui(ui: &CyberDeckShell, state: &ShellState) {
         .collect();
     ui.set_networks(ModelRc::from(Rc::new(VecModel::from(net_models))));
     ui.set_notice_text(SharedString::from(state.notice.as_str()));
+}
+
+fn sync_terminal_ui(ui: &CyberDeckShell, ts: &TerminalSession, input: &str) {
+    ui.set_term_cwd(SharedString::from(ts.cwd_display()));
+    ui.set_term_output(SharedString::from(ts.transcript_text()));
+    ui.set_term_input(SharedString::from(input));
+    let has_err = ts.lines().last().is_some_and(|l| l.kind == "err");
+    ui.set_term_has_error(has_err);
+    ui.set_term_status(SharedString::from(if has_err { "Error" } else { "Ready" }));
+}
+
+fn sync_shell_kb_ui(ui: &CyberDeckShell, kb: &KeyboardState) {
+    ui.set_kb_layout(SharedString::from(kb.layout.as_str()));
+    ui.set_kb_shift(kb.shift_active);
+    ui.set_kb_caps(kb.caps_lock);
+    ui.set_kb_ctrl(kb.ctrl_active);
+    ui.set_kb_alt(kb.alt_active);
+}
+
+fn refresh_diagnostics_ui(ui: &CyberDeckShell) {
+    let touch = probe_touchscreen_devices();
+    ui.set_diag_touch_status(SharedString::from(touch.status_label));
+    let drm_ok = std::path::Path::new("/dev/dri/card0").exists();
+    ui.set_diag_drm_status(SharedString::from(if drm_ok { "card0 OK (sw)" } else { "NO DRM" }));
+    let usb_ok = std::path::Path::new("/run/cyberdeck-dev/dev.key").exists();
+    ui.set_diag_usb_status(SharedString::from(if usb_ok { "DEV KEY READY" } else { "DISABLED" }));
+    let mem = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|s| s.lines().find(|l| l.starts_with("MemAvailable:")).map(str::to_owned))
+        .unwrap_or_else(|| "Unknown".to_owned());
+    ui.set_diag_mem_status(SharedString::from(mem));
+    ui.set_diag_services_status(SharedString::from("See snapshot"));
+    let summary = std::fs::read_to_string("/run/cyberdeck-diag/latest.txt")
+        .unwrap_or_else(|_| "No /run/cyberdeck-diag/latest.txt snapshot yet. Tap 'Export Snapshot'.".to_owned());
+    ui.set_diag_summary(SharedString::from(summary));
 }

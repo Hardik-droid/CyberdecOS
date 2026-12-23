@@ -1,0 +1,11 @@
+[Unit]
+Description=CyberDeck OS Bounded Diagnostic Snapshot Collector
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cyberdeck-diag-collect
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

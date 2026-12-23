@@ -18,6 +18,7 @@ pub mod protocol;
 pub mod security;
 pub mod settings;
 pub mod state;
+pub mod terminal;
 pub mod touchscreen;
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ on:
   push:
     tags:
       - "p14b-*"
+      - "p14c-*"
   workflow_dispatch:
 
 permissions:
@@ -62,6 +63,8 @@ jobs:
           gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -o /tmp/cyberdeck-usb-rx-host scripts/linux/cyberdeck_usb_rx.c 2>&1 | tee out-p14b/reports/step4-gcc.log
           gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -o /tmp/cyberdeck-provision-host scripts/linux/cyberdeck_provision.c 2>&1 | tee out-p14b/reports/step4-provision-gcc.log
           /tmp/cyberdeck-provision-host --check-self | tee out-p14b/reports/step4-provision-selfcheck.log
+          gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -o /tmp/cyberdeck-devd-host scripts/linux/cyberdeck_devd.c 2>&1 | tee out-p14b/reports/step4-devd-gcc.log
+          /tmp/cyberdeck-devd-host --check-self | tee out-p14b/reports/step4-devd-selfcheck.log
           CYBERDECK_USB_RX_HOST_BIN=/tmp/cyberdeck-usb-rx-host \
             python3 -m unittest tests/vm/test_phase14b_ramboot.py -v 2>&1 | tee out-p14b/reports/step4-p14b-tests.log
           python3 -m unittest tests/vm/test_android_bootimg.py -v 2>&1 | tee out-p14b/reports/step4-bootimg-tests.log
@@ -140,13 +143,15 @@ jobs:
           export PKG_CONFIG_PATH="${SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
           export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=--sysroot=${SYSROOT}"
 
-          cargo build --release --manifest-path crates/shell/Cargo.toml --bin cyberdeck-firstboot --locked --target aarch64-unknown-linux-gnu
-          FB_BIN="crates/shell/target/aarch64-unknown-linux-gnu/release/cyberdeck-firstboot"
-          aarch64-linux-gnu-readelf -h "${FB_BIN}" | grep -q "AArch64"
-          aarch64-linux-gnu-readelf -l "${FB_BIN}" | grep -q "ld-linux-aarch64.so.1"
-          cp "${FB_BIN}" /tmp/cyberdeck-firstboot-arm64
-          aarch64-linux-gnu-strip /tmp/cyberdeck-firstboot-arm64
-          ls -lh /tmp/cyberdeck-firstboot-arm64 | tee out-p14b/reports/firstboot-bin-size.txt
+          cargo build --release --manifest-path crates/shell/Cargo.toml --bins --locked --target aarch64-unknown-linux-gnu
+          for bname in cyberdeck-firstboot cyberdeck-shell; do
+            BIN_P="crates/shell/target/aarch64-unknown-linux-gnu/release/${bname}"
+            aarch64-linux-gnu-readelf -h "${BIN_P}" | grep -q "AArch64"
+            aarch64-linux-gnu-readelf -l "${BIN_P}" | grep -q "ld-linux-aarch64.so.1"
+            cp "${BIN_P}" "/tmp/${bname}-arm64"
+            aarch64-linux-gnu-strip "/tmp/${bname}-arm64"
+          done
+          ls -lh /tmp/cyberdeck-firstboot-arm64 /tmp/cyberdeck-shell-arm64 | tee out-p14b/reports/firstboot-bin-size.txt
 
       - name: Cross-compile static ARM64 cyberdeck-usb-rx & cyberdeck-provision
         shell: bash
@@ -156,13 +161,18 @@ jobs:
             -o /tmp/cyberdeck-usb-rx-arm64 scripts/linux/cyberdeck_usb_rx.c
           aarch64-linux-gnu-gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -static \
             -o /tmp/cyberdeck-provision-arm64 scripts/linux/cyberdeck_provision.c
-          file /tmp/cyberdeck-usb-rx-arm64 /tmp/cyberdeck-provision-arm64 | tee out-p14b/reports/usb-rx-file.txt
+          aarch64-linux-gnu-gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -static \
+            -o /tmp/cyberdeck-devd-arm64 scripts/linux/cyberdeck_devd.c
+          file /tmp/cyberdeck-usb-rx-arm64 /tmp/cyberdeck-provision-arm64 /tmp/cyberdeck-devd-arm64 | tee out-p14b/reports/usb-rx-file.txt
           file /tmp/cyberdeck-usb-rx-arm64 | grep -q "ARM aarch64"
           file /tmp/cyberdeck-usb-rx-arm64 | grep -q "statically linked"
           file /tmp/cyberdeck-provision-arm64 | grep -q "ARM aarch64"
           file /tmp/cyberdeck-provision-arm64 | grep -q "statically linked"
-          aarch64-linux-gnu-strip /tmp/cyberdeck-usb-rx-arm64 /tmp/cyberdeck-provision-arm64
+          file /tmp/cyberdeck-devd-arm64 | grep -q "ARM aarch64"
+          file /tmp/cyberdeck-devd-arm64 | grep -q "statically linked"
+          aarch64-linux-gnu-strip /tmp/cyberdeck-usb-rx-arm64 /tmp/cyberdeck-provision-arm64 /tmp/cyberdeck-devd-arm64
           qemu-aarch64-static /tmp/cyberdeck-provision-arm64 --check-self | tee out-p14b/reports/arm64-provision-selfcheck.txt
+          qemu-aarch64-static /tmp/cyberdeck-devd-arm64 --check-self | tee out-p14b/reports/arm64-devd-selfcheck.txt
 
       - name: Download & verify reused p13e-b03-r3 Image.gz-dtb (no kernel rebuild)
         shell: bash
@@ -248,13 +258,20 @@ jobs:
           install -m 0755 distro/init/cyberdeck-firstboot-password.sh "${STAGE}/etc/cyberdeck-firstboot/firstboot-password.sh"
           install -m 0644 distro/init/cyberdeck-firstboot-password.service "${STAGE}/etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service"
 
-          # Additive Phase 14B-b05 / 14C touch-first overlay (reuses p14a-b01 rootfs unchanged)
+          # Additive Phase 14C overlay (reuses p14a-b01 rootfs unchanged)
           install -m 0755 /tmp/cyberdeck-firstboot-arm64 "${STAGE}/etc/cyberdeck-overlay/cyberdeck-firstboot"
+          install -m 0755 /tmp/cyberdeck-shell-arm64 "${STAGE}/etc/cyberdeck-overlay/cyberdeck-shell"
           install -m 0755 /tmp/cyberdeck-provision-arm64 "${STAGE}/etc/cyberdeck-overlay/cyberdeck-provision"
+          install -m 0755 /tmp/cyberdeck-devd-arm64 "${STAGE}/etc/cyberdeck-overlay/cyberdeck-devd"
           install -m 0755 distro/init/cyberdeck-firstboot-launch.sh "${STAGE}/etc/cyberdeck-overlay/cyberdeck-firstboot-launch.sh"
+          install -m 0755 distro/init/cyberdeck-usb-dev-gadget.sh "${STAGE}/etc/cyberdeck-overlay/cyberdeck-usb-dev-gadget.sh"
+          install -m 0755 scripts/linux/cyberdeck-diag-collect.sh "${STAGE}/etc/cyberdeck-overlay/cyberdeck-diag-collect.sh"
           install -m 0644 distro/init/cyberdeck-provision.service "${STAGE}/etc/cyberdeck-overlay/cyberdeck-provision.service"
           install -m 0644 distro/init/cyberdeck-firstboot-gui.service "${STAGE}/etc/cyberdeck-overlay/cyberdeck-firstboot-gui.service"
           install -m 0644 distro/init/cyberdeck-desktop-autostart.service "${STAGE}/etc/cyberdeck-overlay/cyberdeck-desktop-autostart.service"
+          install -m 0644 distro/init/cyberdeck-devd.service "${STAGE}/etc/cyberdeck-overlay/cyberdeck-devd.service"
+          install -m 0644 distro/init/cyberdeck-diag.service "${STAGE}/etc/cyberdeck-overlay/cyberdeck-diag.service"
+          install -m 0644 distro/init/cyberdeck-diag.timer "${STAGE}/etc/cyberdeck-overlay/cyberdeck-diag.timer"
 
           (cd "${STAGE}" && find . -print0 | sort -z | cpio --null -o -H newc | gzip -9) > out-p14b/ramboot-initramfs.cpio.gz
           gzip -t out-p14b/ramboot-initramfs.cpio.gz
@@ -262,7 +279,9 @@ jobs:
           grep -qx "etc/cyberdeck-firstboot/firstboot-password.sh" out-p14b/reports/initramfs-contents.txt
           grep -qx "etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service" out-p14b/reports/initramfs-contents.txt
           grep -qx "etc/cyberdeck-overlay/cyberdeck-firstboot" out-p14b/reports/initramfs-contents.txt
+          grep -qx "etc/cyberdeck-overlay/cyberdeck-shell" out-p14b/reports/initramfs-contents.txt
           grep -qx "etc/cyberdeck-overlay/cyberdeck-provision" out-p14b/reports/initramfs-contents.txt
+          grep -qx "etc/cyberdeck-overlay/cyberdeck-devd" out-p14b/reports/initramfs-contents.txt
           ls -lh out-p14b/ramboot-initramfs.cpio.gz | tee out-p14b/reports/initramfs-size.txt
 
       - name: Pack & verify cyberdeck-ramboot-tbx304l-p14b.img + manifest + SHA256SUMS
@@ -285,8 +304,13 @@ jobs:
           cp docs/phase-reports/phase-14c-touchscreen-audit.md out-p14b/reports/phase-14c-touchscreen-audit.md || true
           cp docs/phase-reports/phase-14c-wayland-keyboard-audit.md out-p14b/reports/phase-14c-wayland-keyboard-audit.md || true
           cp scripts/windows/Send-TabletRootfs.ps1 out-p14b/Send-TabletRootfs.ps1
+          cp scripts/windows/CyberDeck-Dev.ps1 out-p14b/CyberDeck-Dev.ps1
+          cp scripts/windows/cyberdeck_dev.py out-p14b/cyberdeck_dev.py
+          for rep in docs/phase-reports/phase-14-defect-register.md docs/phase-reports/phase-14d-f-g-hardware-matrix.md docs/phase-reports/phase-14c-compositor-decision.md; do
+            [ -f "${rep}" ] && cp "${rep}" out-p14b/reports/ || true
+          done
 
-          (cd out-p14b && sha256sum Image.gz-dtb msm8917-lenovo-tbx304l-cyberdeck.dtb ramboot-initramfs.cpio.gz cyberdeck-ramboot-tbx304l-p14b.img Send-TabletRootfs.ps1 > SHA256SUMS)
+          (cd out-p14b && sha256sum Image.gz-dtb msm8917-lenovo-tbx304l-cyberdeck.dtb ramboot-initramfs.cpio.gz cyberdeck-ramboot-tbx304l-p14b.img Send-TabletRootfs.ps1 CyberDeck-Dev.ps1 cyberdeck_dev.py > SHA256SUMS)
           python3 - <<'PY'
           import json, pathlib
           verify = json.loads(pathlib.Path("out-p14b/reports/bootimg-verify.json").read_text(encoding="utf-8"))
@@ -301,8 +325,9 @@ jobs:
           manifest = {
               "schema_version": 1,
               "phase": "14B+14C",
-              "build_id": "p14b-b07",
-              "rollback_tag": "p14b-b04",
+              "build_id": "p14c-b01",
+              "rollback_tag": "p14b-b07",
+              "prior_baseline_tag": "p14b-b04",
               "target": "tablet-tbx304l",
               "arch": "arm64",
               "transport": "CDFT_V1_RAW_USB_CDC_ACM",
@@ -346,6 +371,8 @@ jobs:
             out-p14b/Image.gz-dtb
             out-p14b/msm8917-lenovo-tbx304l-cyberdeck.dtb
             out-p14b/Send-TabletRootfs.ps1
+            out-p14b/CyberDeck-Dev.ps1
+            out-p14b/cyberdeck_dev.py
             out-p14b/manifest.json
             out-p14b/SHA256SUMS
           if-no-files-found: error

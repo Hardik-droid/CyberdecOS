@@ -1,0 +1,19 @@
+[Unit]
+Description=CyberDeck OS Authenticated USB CDC-ACM Development Daemon (dev only)
+ConditionPathExists=!/etc/cyberdeck-production
+After=local-fs.target systemd-udevd.service cyberdeck-diag.service
+Wants=cyberdeck-diag.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStartPre=/usr/local/bin/cyberdeck-usb-dev-gadget
+ExecStart=/usr/local/libexec/cyberdeck-devd --device /dev/ttyGS0 --key /run/cyberdeck-dev/dev.key
+Restart=on-failure
+RestartSec=3s
+UMask=0077
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

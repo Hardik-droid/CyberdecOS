@@ -187,7 +187,7 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             "cyberdeck-daemon.service",
             "WLR_RENDERER",
             "SLINT_BACKEND",
-            "p14b-b07",
+            "p14c-b01",
             "provision_expected=1",
             "RB_STAGE_06_PROVISION_WAIT",
             "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb",
@@ -226,6 +226,17 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             "O_NOFOLLOW",
         ):
             self.assertIn(required, prov, f"Missing security invariant in cyberdeck_provision.c: {required}")
+
+        # Verify cyberdeck_devd.c security invariants (no shell, HMAC auth, prod guard, -D_FORTIFY_SOURCE=3).
+        devd_p = REPO_ROOT / "scripts" / "linux" / "cyberdeck_devd.c"
+        self.assertNotIn(b"\r", devd_p.read_bytes())
+        devd = devd_p.read_text(encoding="utf-8")
+        devd_code = "\n".join(l for l in devd.splitlines() if not l.lstrip().startswith("*"))
+        for forbidden in ("system(", "popen(", "execl(", "execvp("):
+            self.assertNotIn(forbidden, devd_code)
+        self.assertIsNone(re.search(r"/bin/sh\b", devd_code))
+        for required in ("hmac_sha256(", "ct_memeq(", "PROD_MARKER", "verify_elf64_aarch64(", "allowed_deploy_target(", "allowed_restart_unit(", "ROLLBACK_DIR"):
+            self.assertIn(required, devd, f"Missing security invariant in cyberdeck_devd.c: {required}")
 
         # Verify graphical systemd units match p14a-b01 (no seat group, no ExecStartPost systemctl,
         # systemd-logind ordering, exclusive tty1 ownership, and 0700 XDG_RUNTIME_DIR).
@@ -349,7 +360,7 @@ class TestRambootInitShell(unittest.TestCase):
                 self.assertTrue((newroot / "etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service").is_symlink())
             self.assertTrue((newroot / "etc/udev/rules.d/99-cyberdeck-no-automount-emmc.rules").is_file())
             self.assertTrue((newroot / "run/cyberdeck-ramboot-info").is_file())
-            self.assertIn("BUILD_ID=p14b-b07", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
+            self.assertIn("BUILD_ID=p14c-b01", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
             self.assertIn("RB_STAGE_09_CONFIGURED", res.stdout)
 
 
@@ -359,8 +370,11 @@ class TestPhase14BWorkflow(unittest.TestCase):
         raw = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('verify["memory_layout"]["reserved_memory_conflicts"]', raw)
         self.assertNotIn('verify["reserved_memory_conflicts"]', raw)
-        self.assertIn('"build_id": "p14b-b07"', raw)
-        self.assertIn('"rollback_tag": "p14b-b04"', raw)
+        self.assertIn('"build_id": "p14c-b01"', raw)
+        self.assertIn('"rollback_tag": "p14b-b07"', raw)
+        self.assertIn('"p14c-*"', raw)
+        self.assertIn("cyberdeck-devd", raw)
+        self.assertIn("cyberdeck-shell", raw)
         self.assertIn("libfontconfig1-dev libwayland-dev libxkbcommon-dev", raw)
         self.assertIn("pkg-config --modversion fontconfig", raw)
         self.assertIn("-D_FORTIFY_SOURCE=3", raw)
@@ -373,7 +387,7 @@ class TestPhase14BWorkflow(unittest.TestCase):
         self.assertIn("set -o pipefail", raw)
         doc = yaml.safe_load(raw)
         triggers = doc.get("on", doc.get(True))
-        self.assertEqual(triggers["push"], {"tags": ["p14b-*"]})
+        self.assertEqual(triggers["push"], {"tags": ["p14b-*", "p14c-*"]})
         self.assertEqual(doc.get("permissions"), {"contents": "read", "actions": "read"})
         for step in doc["jobs"]["tablet-p14b-ramboot"]["steps"]:
             if "uses" in step:

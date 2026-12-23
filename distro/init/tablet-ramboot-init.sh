@@ -45,7 +45,7 @@ OVERLAY_DIR="${CYBERDECK_OVERLAY_DIR:-/etc/cyberdeck-overlay}"
 FIRSTBOOT_SH_SRC="${CYBERDECK_FIRSTBOOT_SH_SRC:-/etc/cyberdeck-firstboot/firstboot-password.sh}"
 FIRSTBOOT_SVC_SRC="${CYBERDECK_FIRSTBOOT_SVC_SRC:-/etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service}"
 EXPECTED_ROOTFS_SHA256="${CYBERDECK_EXPECTED_ROOTFS_SHA256:-410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb}"
-BUILD_ID="${CYBERDECK_BUILD_ID:-p14b-b07}"
+BUILD_ID="${CYBERDECK_BUILD_ID:-p14c-b01}"
 
 # Worst-case RAM budget constants (KiB) derived from Phase 14A artifact metrics:
 #   tar.xz archive:      136.59 MiB  (139,868 KiB) -> rounded up 144 MiB (147,456 KiB)
@@ -436,12 +436,30 @@ EOF
         chmod 0755 "${NEWROOT_DIR}/usr/local/libexec/cyberdeck-provision"
         cp "${OVERLAY_DIR}/cyberdeck-firstboot-launch.sh" "${NEWROOT_DIR}/usr/local/bin/cyberdeck-firstboot-launch"
         chmod 0755 "${NEWROOT_DIR}/usr/local/bin/cyberdeck-firstboot-launch"
-        for unit in cyberdeck-provision.service cyberdeck-firstboot-gui.service cyberdeck-desktop-autostart.service; do
+        for unit in cyberdeck-provision.service cyberdeck-firstboot-gui.service cyberdeck-desktop-autostart.service cyberdeck-devd.service cyberdeck-diag.service cyberdeck-diag.timer; do
             if [ -f "${OVERLAY_DIR}/${unit}" ]; then
                 cp "${OVERLAY_DIR}/${unit}" "${NEWROOT_DIR}/etc/systemd/system/${unit}"
                 chmod 0644 "${NEWROOT_DIR}/etc/systemd/system/${unit}"
             fi
         done
+
+        # Install Phase 14C updated cyberdeck-shell + remote dev + diag collector if bundled.
+        if [ -f "${OVERLAY_DIR}/cyberdeck-shell" ]; then
+            cp "${OVERLAY_DIR}/cyberdeck-shell" "${NEWROOT_DIR}/usr/bin/cyberdeck-shell"
+            chmod 0755 "${NEWROOT_DIR}/usr/bin/cyberdeck-shell"
+        fi
+        if [ -f "${OVERLAY_DIR}/cyberdeck-devd" ]; then
+            cp "${OVERLAY_DIR}/cyberdeck-devd" "${NEWROOT_DIR}/usr/local/libexec/cyberdeck-devd"
+            chmod 0755 "${NEWROOT_DIR}/usr/local/libexec/cyberdeck-devd"
+        fi
+        if [ -f "${OVERLAY_DIR}/cyberdeck-usb-dev-gadget.sh" ]; then
+            cp "${OVERLAY_DIR}/cyberdeck-usb-dev-gadget.sh" "${NEWROOT_DIR}/usr/local/bin/cyberdeck-usb-dev-gadget"
+            chmod 0755 "${NEWROOT_DIR}/usr/local/bin/cyberdeck-usb-dev-gadget"
+        fi
+        if [ -f "${OVERLAY_DIR}/cyberdeck-diag-collect.sh" ]; then
+            cp "${OVERLAY_DIR}/cyberdeck-diag-collect.sh" "${NEWROOT_DIR}/usr/local/bin/cyberdeck-diag-collect"
+            chmod 0755 "${NEWROOT_DIR}/usr/local/bin/cyberdeck-diag-collect"
+        fi
 
         # Create restricted unprivileged setup user 'cyberdeck-setup' (locked, nologin, no sudo).
         if [ -f "${NEWROOT_DIR}/etc/passwd" ] && ! grep -q "^cyberdeck-setup:" "${NEWROOT_DIR}/etc/passwd"; then
@@ -479,6 +497,14 @@ EOF
             "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-gui.service"
         ln -sfn /etc/systemd/system/cyberdeck-desktop-autostart.service \
             "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-desktop-autostart.service"
+        if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-diag.service" ]; then
+            ln -sfn /etc/systemd/system/cyberdeck-diag.service \
+                "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-diag.service"
+        fi
+        if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-devd.service" ]; then
+            ln -sfn /etc/systemd/system/cyberdeck-devd.service \
+                "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-devd.service"
+        fi
     else
         ln -sfn /etc/systemd/system/cyberdeck-firstboot-password.service \
             "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service"
