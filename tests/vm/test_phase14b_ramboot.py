@@ -187,7 +187,7 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             "cyberdeck-daemon.service",
             "WLR_RENDERER",
             "SLINT_BACKEND",
-            "p14b-b06",
+            "p14b-b07",
             "provision_expected=1",
             "RB_STAGE_06_PROVISION_WAIT",
             "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb",
@@ -226,6 +226,21 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             "O_NOFOLLOW",
         ):
             self.assertIn(required, prov, f"Missing security invariant in cyberdeck_provision.c: {required}")
+
+        # Verify graphical systemd units match p14a-b01 (no seat group, no ExecStartPost systemctl,
+        # systemd-logind ordering, exclusive tty1 ownership, and 0700 XDG_RUNTIME_DIR).
+        fb_unit = (REPO_ROOT / "distro" / "init" / "cyberdeck-firstboot-gui.service").read_text(encoding="utf-8")
+        dt_unit = (REPO_ROOT / "distro" / "init" / "cyberdeck-desktop-autostart.service").read_text(encoding="utf-8")
+        for u in (fb_unit, dt_unit):
+            self.assertNotIn("seat", u.replace("SupplementaryGroups=", ""), "Unexpected seat group reference")
+            self.assertNotIn("ExecStartPost", u, "Must use systemd dependency ordering, not ExecStartPost systemctl")
+            self.assertIn("systemd-logind.service", u)
+            self.assertIn("Conflicts=getty@tty1.service", u)
+            self.assertIn("TTYPath=/dev/tty1", u)
+        self.assertIn("RuntimeDirectory=cyberdeck-setup-xdg", fb_unit)
+        self.assertIn("RuntimeDirectoryMode=0700", fb_unit)
+        self.assertIn("Before=cyberdeck-desktop-autostart.service", fb_unit)
+        self.assertIn("cyberdeck-firstboot-gui.service", dt_unit)
 
 
 @unittest.skipIf(NON_WSL_BASH is None, "Non-WSL bash not available")
@@ -334,7 +349,7 @@ class TestRambootInitShell(unittest.TestCase):
                 self.assertTrue((newroot / "etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service").is_symlink())
             self.assertTrue((newroot / "etc/udev/rules.d/99-cyberdeck-no-automount-emmc.rules").is_file())
             self.assertTrue((newroot / "run/cyberdeck-ramboot-info").is_file())
-            self.assertIn("BUILD_ID=p14b-b06", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
+            self.assertIn("BUILD_ID=p14b-b07", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
             self.assertIn("RB_STAGE_09_CONFIGURED", res.stdout)
 
 
@@ -344,8 +359,10 @@ class TestPhase14BWorkflow(unittest.TestCase):
         raw = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('verify["memory_layout"]["reserved_memory_conflicts"]', raw)
         self.assertNotIn('verify["reserved_memory_conflicts"]', raw)
-        self.assertIn('"build_id": "p14b-b06"', raw)
+        self.assertIn('"build_id": "p14b-b07"', raw)
         self.assertIn('"rollback_tag": "p14b-b04"', raw)
+        self.assertIn("libfontconfig1-dev libwayland-dev libxkbcommon-dev", raw)
+        self.assertIn("pkg-config --modversion fontconfig", raw)
         self.assertIn("-D_FORTIFY_SOURCE=3", raw)
         self.assertIn('grep -qx "etc/cyberdeck-firstboot/firstboot-password.sh"', raw)
         self.assertIn('grep -qx "etc/cyberdeck-overlay/cyberdeck-firstboot"', raw)

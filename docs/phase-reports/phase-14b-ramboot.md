@@ -1,7 +1,7 @@
-# Phase 14B-b06 + Phase 14C — MicroSD-Free RAM-Boot with Touch-First First-Boot UI (`p14b-b06`)
+# Phase 14B-b07 + Phase 14C — MicroSD-Free RAM-Boot with Touch-First First-Boot UI (`p14b-b07`)
 
 - **Physical rollback preserved:** **`p14b-b04`** (`c32c329`, run `51426653979`).
-- **Fixes over `p14b-b05`:** All 5 `-Werror=unused-result` checks resolved in `cyberdeck_provision.c` (`-D_FORTIFY_SOURCE=3` enabled for both C helpers on host and ARM64), plus zero-delay optional `PROVISION` handshake via `CDFT` v1 `HELLO.payload[1]` (`0x01`) so default touch-first boots unbind USB immediately while `-ProvisionUserPassword` waits cleanly for the salted hash.
+- **Fixes over `p14b-b06`:** Installed `libfontconfig1-dev`, `libwayland-dev`, and `libxkbcommon-dev` on the Ubuntu CI host before `cargo test` (`pkg-config --modversion fontconfig`), removed non-existent `seat` group from `SupplementaryGroups` (integrating `systemd-logind.service` directly), replaced unprivileged `ExecStartPost` `systemctl` handoff with strict systemd ordering (`Before=cyberdeck-desktop-autostart.service` + `ConditionPathExists=/var/lib/cyberdeck/password-initialized`), and enforced exclusive `/dev/tty1` (`Conflicts=getty@tty1.service`) + `RuntimeDirectoryMode=0700` for `cyberdeck-setup`.
 
 - **Target:** Lenovo TB-X304L (Qualcomm MSM8917-PMI8937, ARM64, 2 GiB DDR, 1280×800 display)
 - **Host constraint:** Windows 11 Home (PowerShell 5.1; no WSL, no Docker Desktop, no microSD card, no physical keyboard, no OTG adapter)
