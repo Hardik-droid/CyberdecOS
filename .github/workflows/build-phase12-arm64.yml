@@ -8,6 +8,16 @@ on:
     tags:
       - "virtual-build-p12-*"
   workflow_dispatch:
+    inputs:
+      build_target:
+        description: "Targets to build (preserves already-verified artifacts when targeted)"
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - tablet-only
+          - virtual-only
 
 permissions:
   contents: read
@@ -19,6 +29,7 @@ concurrency:
 jobs:
   virtual-arm64:
     name: Phase 12B/C Generic ARM64 QEMU virt Build & Boot
+    if: ${{ !contains(github.event.head_commit.message, '[tablet-only]') && (github.event_name != 'workflow_dispatch' || inputs.build_target != 'tablet-only') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -310,6 +321,7 @@ jobs:
 
   tablet-tbx304l-diag:
     name: Phase 12D/E/F TB-X304L MSM8917 Kernel, DTB & Diag boot.img
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_target != 'virtual-only' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -327,7 +339,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu bc bison flex \
             libssl-dev libelf-dev device-tree-compiler cpio gzip curl xz-utils \
-            python3 file dpkg
+            qemu-user-static python3 file dpkg
 
       - name: Fetch pinned msm89x7-mainline/linux (ff52314fba7f37c54a1d859572ead3784be6e241)
         shell: bash
@@ -391,6 +403,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 -m unittest tests/hardware/test_tablet_diag_init.py -v
           STAGE="/tmp/diag-initramfs-root"
           rm -rf "${STAGE}"
           mkdir -p "${STAGE}"/{bin,sbin,etc,proc,sys,dev,run,tmp}
@@ -422,14 +435,32 @@ jobs:
           chmod 0755 "${STAGE}/bin/busybox"
           file "${STAGE}/bin/busybox" | grep -q "ARM aarch64"
 
-          # Symlink core diagnostic utilities to busybox (read-only; no telnetd/httpd/unauth shell!)
-          for applet in sh mount umount ls cat cp mkdir chmod ln echo tr grep head tail dmesg uname sleep timeout poweroff halt reboot sync find readlink awk sed printf basename dirname wc sort cut; do
+          # Verify every required applet is actually compiled into this arm64 busybox-static binary
+          REQUIRED_APPLETS="sh mount umount ls cat cp mkdir chmod ln echo tr grep head tail dmesg uname sleep timeout poweroff halt reboot sync find readlink awk sed printf basename dirname wc sort cut"
+          qemu-aarch64-static "${STAGE}/bin/busybox" --list > out-tablet/reports/busybox-applets.txt
+          for applet in ${REQUIRED_APPLETS}; do
+            if ! grep -qx "${applet}" out-tablet/reports/busybox-applets.txt; then
+              echo "ERROR: Required BusyBox applet missing in arm64 busybox-static: ${applet}" >&2
+              exit 1
+            fi
             ln -sfn /bin/busybox "${STAGE}/bin/${applet}"
           done
+          # Verify timeout supports -k flag used for USB CDC-ACM write-only replay
+          qemu-aarch64-static "${STAGE}/bin/busybox" timeout -k 1 1 true
+
+          # Confirm zero forbidden shell/network daemons were linked into initramfs
+          for forbidden in telnetd httpd sshd nc netcat socat dropbear getty agetty login; do
+            if [ -e "${STAGE}/bin/${forbidden}" ] || [ -e "${STAGE}/sbin/${forbidden}" ]; then
+              echo "ERROR: Forbidden applet present in diagnostic initramfs: ${forbidden}" >&2
+              exit 1
+            fi
+          done
+
           install -m 0755 distro/init/tablet-diag-init.sh "${STAGE}/init"
 
           (cd "${STAGE}" && find . -print0 | sort -z | cpio --null -o -H newc | gzip -9) > out-tablet/diag-initramfs.cpio.gz
           gzip -t out-tablet/diag-initramfs.cpio.gz
+          zcat out-tablet/diag-initramfs.cpio.gz | cpio -t > out-tablet/reports/initramfs-contents.txt
           ls -lh out-tablet/diag-initramfs.cpio.gz
 
       - name: Pack & independently verify cyberdeck-diag-tbx304l.img (Android boot.img v0)
