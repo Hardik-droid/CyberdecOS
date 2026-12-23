@@ -151,8 +151,8 @@ jobs:
           (cd "${STAGE}" && find . -print0 | sort -z | cpio --null -o -H newc | gzip -9) > out-p14b/ramboot-initramfs.cpio.gz
           gzip -t out-p14b/ramboot-initramfs.cpio.gz
           zcat out-p14b/ramboot-initramfs.cpio.gz | cpio -t > out-p14b/reports/initramfs-contents.txt
-          grep -qx "./etc/cyberdeck-firstboot/firstboot-password.sh" out-p14b/reports/initramfs-contents.txt
-          grep -qx "./etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service" out-p14b/reports/initramfs-contents.txt
+          grep -qx "etc/cyberdeck-firstboot/firstboot-password.sh" out-p14b/reports/initramfs-contents.txt
+          grep -qx "etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service" out-p14b/reports/initramfs-contents.txt
           ls -lh out-p14b/ramboot-initramfs.cpio.gz
 
       - name: Pack & verify cyberdeck-ramboot-tbx304l-p14b.img + manifest + SHA256SUMS
@@ -191,7 +191,7 @@ jobs:
           manifest = {
               "schema_version": 1,
               "phase": "14B",
-              "build_id": "p14b-b03",
+              "build_id": "p14b-b04",
               "target": "tablet-tbx304l",
               "arch": "arm64",
               "transport": "CDFT_V1_RAW_USB_CDC_ACM",

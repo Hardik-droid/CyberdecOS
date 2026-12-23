@@ -43,7 +43,7 @@ STAGES_ORDER="${CYBERDECK_RAMBOOT_STAGES:-1K 1M 16M ROOTFS}"
 FIRSTBOOT_SH_SRC="${CYBERDECK_FIRSTBOOT_SH_SRC:-/etc/cyberdeck-firstboot/firstboot-password.sh}"
 FIRSTBOOT_SVC_SRC="${CYBERDECK_FIRSTBOOT_SVC_SRC:-/etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service}"
 EXPECTED_ROOTFS_SHA256="${CYBERDECK_EXPECTED_ROOTFS_SHA256:-410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb}"
-BUILD_ID="${CYBERDECK_BUILD_ID:-p14b-b03}"
+BUILD_ID="${CYBERDECK_BUILD_ID:-p14b-b04}"
 
 # Worst-case RAM budget constants (KiB) derived from Phase 14A artifact metrics:
 #   tar.xz archive:      136.59 MiB  (139,868 KiB) -> rounded up 144 MiB (147,456 KiB)

@@ -1,4 +1,4 @@
-# Phase 14B — MicroSD-Free USB-Assisted RAM-Resident Debian 13 Boot (`p14b-b03`)
+# Phase 14B — MicroSD-Free USB-Assisted RAM-Resident Debian 13 Boot (`p14b-b04`)
 
 - **Target:** Lenovo TB-X304L (Qualcomm MSM8917-PMI8937, ARM64, 2 GiB DDR, 1280×800 display)
 - **Host constraint:** Windows 11 Home (PowerShell 5.1; no WSL, no Docker Desktop, no microSD card)

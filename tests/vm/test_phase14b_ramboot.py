@@ -187,7 +187,7 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             "cyberdeck-daemon.service",
             "WLR_RENDERER",
             "SLINT_BACKEND",
-            "p14b-b03",
+            "p14b-b04",
             "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb",
         ):
             self.assertIn(required, text, f"Missing invariant in tablet-ramboot-init.sh: {required}")
@@ -313,7 +313,7 @@ class TestRambootInitShell(unittest.TestCase):
                 self.assertTrue((newroot / "etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service").is_symlink())
             self.assertTrue((newroot / "etc/udev/rules.d/99-cyberdeck-no-automount-emmc.rules").is_file())
             self.assertTrue((newroot / "run/cyberdeck-ramboot-info").is_file())
-            self.assertIn("BUILD_ID=p14b-b03", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
+            self.assertIn("BUILD_ID=p14b-b04", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
             self.assertIn("RB_STAGE_09_CONFIGURED", res.stdout)
 
 
@@ -323,7 +323,9 @@ class TestPhase14BWorkflow(unittest.TestCase):
         raw = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn('verify["memory_layout"]["reserved_memory_conflicts"]', raw)
         self.assertNotIn('verify["reserved_memory_conflicts"]', raw)
-        self.assertIn('"build_id": "p14b-b03"', raw)
+        self.assertIn('"build_id": "p14b-b04"', raw)
+        self.assertIn('grep -qx "etc/cyberdeck-firstboot/firstboot-password.sh"', raw)
+        self.assertNotIn('grep -qx "./etc/cyberdeck-firstboot/', raw)
         self.assertIn("cyberdeck-firstboot-password.sh", raw)
         self.assertIn("cyberdeck-firstboot-password.service", raw)
         self.assertIn("set -o pipefail", raw)
