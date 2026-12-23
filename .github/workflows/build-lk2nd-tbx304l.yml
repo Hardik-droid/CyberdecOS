@@ -120,11 +120,39 @@ jobs:
 
           if page_size == 0 or (page_size & (page_size - 1)) != 0:
               raise SystemExit(f"Invalid page_size: {page_size}")
-          if total_size % page_size != 0:
-              raise SystemExit(f"lk2nd.img ({total_size}) is not aligned to page_size ({page_size})")
 
-          def align_up(n: int, p: int) -> int:
-              return ((n + p - 1) // p) * p
+          debug_lines = [
+              f"total_size={total_size}",
+              f"page_size={page_size}",
+              f"page_aligned={total_size % page_size == 0}",
+              f"kernel_size={kernel_size}",
+              f"kernel_addr={hex(kernel_addr)}",
+              f"ramdisk_size={ramdisk_size}",
+              f"ramdisk_addr={hex(ramdisk_addr)}",
+              f"second_size={second_size}",
+              f"second_addr={hex(second_addr)}",
+              f"tags_addr={hex(tags_addr)}",
+              f"word9={dt_size}",
+              f"cmdline={cmdline!r}",
+              f"kernel_magic_hex={raw[page_size:page_size+8].hex()}",
+          ]
+          pathlib.Path("out-lk2nd/reports/lk2nd-verify-debug.txt").write_text(
+              "\n".join(debug_lines) + "\n", encoding="utf-8"
+          )
+
+          def parse_u32_cells(dts_src: str, prop_name: str) -> list[int]:
+              m = re.search(rf"\b{re.escape(prop_name)}\s*=\s*([^;]+);", dts_src)
+              if not m:
+                  return []
+              return [int(t, 0) for t in re.findall(r"0x[0-9a-fA-F]+|\b\d+\b", m.group(1))]
+
+          def check_id_pair(tokens: list[int], target_id: int, target_rev: int) -> bool:
+              # Accept both 2-cell (<id rev>) and 3-cell (<id rev extra>) defensively
+              if any(tokens[i] == target_id and tokens[i + 1] == target_rev for i in range(0, len(tokens) - 1, 2)):
+                  return True
+              if len(tokens) >= 3 and len(tokens) % 3 == 0:
+                  return any(tokens[i] == target_id and tokens[i + 1] == target_rev for i in range(0, len(tokens) - 2, 3))
+              return False
 
           # Scan entire image payload (after header page) for all valid embedded FDT blobs
           FDT_MAGIC = b"\xd0\x0d\xfe\xed"
@@ -142,14 +170,13 @@ jobs:
                   version, last_comp = struct.unpack_from(">II", raw, idx + 20)
                   if (
                       40 <= totalsize <= (total_size - idx)
-                      and totalsize <= 262_144
+                      and totalsize <= 524_288
                       and 16 <= version <= 17
                       and last_comp <= version
                       and 0 < off_struct < totalsize
                       and 0 < off_strings < totalsize
                   ):
                       blob = raw[idx : idx + totalsize]
-                      # Verify dtc can decompile cleanly (eliminates false magic hits)
                       proc = subprocess.run(
                           ["dtc", "-I", "dtb", "-O", "dts"],
                           input=blob,
@@ -161,8 +188,8 @@ jobs:
                           dts_text = proc.stdout.decode("utf-8", errors="replace")
                           m_model = re.search(r'model\s*=\s*"([^"]+)"', dts_text)
                           model = m_model.group(1) if m_model else "<no-model>"
-                          m_msm = re.search(r"qcom,msm-id\s*=\s*<([^>]+)>", dts_text)
-                          m_brd = re.search(r"qcom,board-id\s*=\s*<([^>]+)>", dts_text)
+                          msm_tokens = parse_u32_cells(dts_text, "qcom,msm-id")
+                          brd_tokens = parse_u32_cells(dts_text, "qcom,board-id")
                           if sha not in seen_hashes:
                               seen_hashes.add(sha)
                               safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", model)[:48]
@@ -175,14 +202,32 @@ jobs:
                                   "size_bytes": totalsize,
                                   "sha256": sha,
                                   "model": model,
-                                  "qcom_msm_id": m_msm.group(1).strip() if m_msm else None,
-                                  "qcom_board_id": m_brd.group(1).strip() if m_brd else None,
+                                  "qcom_msm_id": " ".join(hex(x) for x in msm_tokens) if msm_tokens else None,
+                                  "qcom_board_id": " ".join(hex(x) for x in brd_tokens) if brd_tokens else None,
+                                  "msm_tokens": msm_tokens,
+                                  "brd_tokens": brd_tokens,
                                   "file": dtb_file.name,
                                   "dts_text": dts_text,
                               })
                           pos = idx + totalsize
                           continue
               pos = idx + 4
+
+          inv_lines = [
+              "# Embedded DTBs extracted from lk2nd-msm8952.img (commit de1b35f4bf19b2ea47339fa30e2fd54ca4d0cfca)",
+              f"# Total valid DTBs found: {len(extracted)}",
+              "",
+          ]
+          for e in extracted:
+              inv_lines.append(
+                  f"[{e['index']:02d}] offset={e['offset_hex']} size={e['size_bytes']} B "
+                  f"model={e['model']!r} msm-id=<{e['qcom_msm_id']}> board-id=<{e['qcom_board_id']}> "
+                  f"sha256={e['sha256']}"
+              )
+          pathlib.Path("out-lk2nd/reports/lk2nd-embedded-dtbs.txt").write_text(
+              "\n".join(inv_lines) + "\n", encoding="utf-8"
+          )
+          print("\n".join(inv_lines))
 
           if not extracted:
               raise SystemExit("ERROR: Zero valid embedded DTBs extracted from lk2nd.img!")
@@ -191,28 +236,20 @@ jobs:
           matched = []
           for entry in extracted:
               dts = entry["dts_text"]
-              msm_tokens = [int(t, 0) for t in (entry["qcom_msm_id"] or "").split()]
-              brd_tokens = [int(t, 0) for t in (entry["qcom_board_id"] or "").split()]
-              has_msm_303 = any(
-                  msm_tokens[i] == 303 and msm_tokens[i + 1] == 0
-                  for i in range(0, len(msm_tokens) - 1, 2)
-              )
-              has_brd_1000b = any(
-                  brd_tokens[i] == 0x1000B and brd_tokens[i + 1] == 0
-                  for i in range(0, len(brd_tokens) - 1, 2)
-              )
-              if has_msm_303 and has_brd_1000b and "lenovo,tbx304x" in dts:
+              if (
+                  check_id_pair(entry["msm_tokens"], 303, 0)
+                  and check_id_pair(entry["brd_tokens"], 0x1000B, 0)
+                  and "lenovo,tbx304x" in dts
+              ):
                   matched.append(entry)
 
           if len(matched) != 1:
-              summary = [
-                  f"  [{e['index']:02d}] off={e['offset_hex']} size={e['size_bytes']} model={e['model']} msm={e['qcom_msm_id']} brd={e['qcom_board_id']}"
-                  for e in extracted
-              ]
               raise SystemExit(
-                  f"ERROR: Expected exactly 1 embedded msm8917-qrd-sku5 / lenovo,tbx304x DTB, found {len(matched)}.\n"
-                  + "\n".join(summary)
+                  f"ERROR: Expected exactly 1 embedded msm8917-qrd-sku5 / lenovo,tbx304x DTB, found {len(matched)}."
               )
+
+          if total_size % page_size != 0:
+              raise SystemExit(f"lk2nd.img ({total_size}) is not aligned to page_size ({page_size})")
 
           qrd = matched[0]
           dts = qrd["dts_text"]
@@ -313,6 +350,15 @@ jobs:
           PY
           (cd out-lk2nd && sha256sum lk2nd-msm8952.img msm8917-qrd-sku5.dtb manifest.json > SHA256SUMS)
           cat out-lk2nd/SHA256SUMS
+
+      - name: Upload lk2nd diagnostic reports (always)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-lk2nd-reports-${{ github.run_id }}
+          path: out-lk2nd/reports/
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload verified lk2nd-msm8952 artifact bundle
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
