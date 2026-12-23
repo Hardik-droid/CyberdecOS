@@ -1,0 +1,328 @@
+name: build-lk2nd-tbx304l
+
+# Phase 13B: Dedicated device-specific lk2nd-msm8952 build for Lenovo TB-X304L
+# Confirmed hardware: MSM8917-PMI8937 QRD SKU5, MSM ID 303 (0x12f), Board ID 0x1000b
+# Triggered strictly by lk2nd-p13b-* tags or manual workflow_dispatch.
+# NEVER rebuilds CyberDeck b04/Debian/QEMU. NEVER flashes, erases, or touches hardware.
+on:
+  push:
+    tags:
+      - "lk2nd-p13b-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-lk2nd-tbx304l-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-lk2nd-msm8952:
+    name: Build & Verify lk2nd-msm8952 (QRD SKU5 / TB-X304L)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install upstream lk2nd build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            make python3 gcc-arm-none-eabi device-tree-compiler libfdt-dev \
+            tar git file curl ca-certificates
+          arm-none-eabi-gcc --version
+          dtc --version
+          python3 --version
+
+      - name: Fetch pinned msm8916-mainline/lk2nd & verify QRD SKU5 / TB-X304x sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          PINNED_SHA="de1b35f4bf19b2ea47339fa30e2fd54ca4d0cfca"
+          mkdir -p /tmp/lk2nd
+          cd /tmp/lk2nd
+          git init
+          git remote add origin https://github.com/msm8916-mainline/lk2nd.git
+          git fetch --depth 1 origin "${PINNED_SHA}"
+          git checkout --detach FETCH_HEAD
+          ACTUAL_SHA="$(git rev-parse HEAD)"
+          [ "${ACTUAL_SHA}" = "${PINNED_SHA}" ]
+
+          # Verify Makefile / rules.mk inclusion of msm8917-qrd-sku5.dtb
+          grep -q "msm8917-qrd-sku5.dtb" lk2nd/device/dts/msm8952/rules.mk
+          # Verify exact TB-X304x DTS fields & all 3 panel configurations
+          DTS="lk2nd/device/dts/msm8952/msm8917-qrd-sku5.dts"
+          test -f "${DTS}"
+          grep -q "QCOM_ID_MSM8917" "${DTS}"
+          grep -q "QCOM_BOARD_ID(QRD, 1, 0)" "${DTS}"
+          grep -q 'compatible = "lenovo,tbx304x"' "${DTS}"
+          grep -q 'lk2nd,dtb-files = "msm8917-lenovo-tbx304x"' "${DTS}"
+          grep -q "lk2nd,match-panel" "${DTS}"
+          grep -q 'lenovo,tbx304x-nt35521s"' "${DTS}"
+          grep -q 'lenovo,tbx304x-nt35521s-boe"' "${DTS}"
+          grep -q 'lenovo,tbx304x-jd9364-boe"' "${DTS}"
+
+          # Verify QCOM_ID_MSM8917 == 303 and QCOM_BOARD_ID(QRD, 1, 0) == 0x1000b
+          IDS_H="lk2nd/include/dt-bindings/arm/qcom,ids.h"
+          grep -qE "#define QCOM_ID_MSM8917[[:space:]]+303$" "${IDS_H}"
+          grep -qE "#define QCOM_BOARD_ID_QRD[[:space:]]+11$" "${IDS_H}"
+          echo "PREBUILD_SOURCE_CHECK_OK: commit=${ACTUAL_SHA} msm_id=303 board_id=0x1000b"
+
+      - name: Build lk2nd-msm8952 using upstream documented command
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out-lk2nd/reports out-lk2nd/extracted-dtbs
+          cd /tmp/lk2nd
+          make TOOLCHAIN_PREFIX=arm-none-eabi- lk2nd-msm8952 2>&1 | tee "${GITHUB_WORKSPACE}/out-lk2nd/reports/build-log.txt"
+          cd "${GITHUB_WORKSPACE}"
+          test -f /tmp/lk2nd/build-lk2nd-msm8952/lk2nd.img
+          cp /tmp/lk2nd/build-lk2nd-msm8952/lk2nd.img out-lk2nd/lk2nd-msm8952.img
+          cp /tmp/lk2nd/lk2nd/device/dts/msm8952/msm8917-qrd-sku5.dts out-lk2nd/reports/source-msm8917-qrd-sku5.dts
+          cp /tmp/lk2nd/lk2nd/device/dts/msm8952/rules.mk out-lk2nd/reports/source-msm8952-rules.mk
+          ls -lh out-lk2nd/lk2nd-msm8952.img
+          file out-lk2nd/lk2nd-msm8952.img
+
+      - name: Inspect Android boot.img, extract embedded DTBs & verify QRD SKU5 + 3 panels
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, pathlib, re, struct, subprocess
+
+          img_path = pathlib.Path("out-lk2nd/lk2nd-msm8952.img")
+          raw = img_path.read_bytes()
+          total_size = len(raw)
+          if total_size < 2048:
+              raise SystemExit(f"lk2nd.img too small: {total_size}")
+          if total_size > 67_108_864:
+              raise SystemExit(f"lk2nd.img exceeds 64 MiB boot partition: {total_size}")
+
+          # Legacy Android boot header v0 (first 1632 bytes)
+          fields = struct.unpack("<8s10I16s512s32s1024s", raw[:1632])
+          magic = fields[0]
+          if magic != b"ANDROID!":
+              raise SystemExit(f"Invalid Android boot magic: {magic!r}")
+
+          kernel_size, kernel_addr = fields[1], fields[2]
+          ramdisk_size, ramdisk_addr = fields[3], fields[4]
+          second_size, second_addr = fields[5], fields[6]
+          tags_addr, page_size, header_version = fields[7], fields[8], fields[9]
+          dt_size = fields[9]  # In legacy QC boot.img v0, word[9] can be dt_size instead of header_version
+          cmdline = fields[12].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+
+          if page_size == 0 or (page_size & (page_size - 1)) != 0:
+              raise SystemExit(f"Invalid page_size: {page_size}")
+          if total_size % page_size != 0:
+              raise SystemExit(f"lk2nd.img ({total_size}) is not aligned to page_size ({page_size})")
+
+          def align_up(n: int, p: int) -> int:
+              return ((n + p - 1) // p) * p
+
+          # Scan entire image payload (after header page) for all valid embedded FDT blobs
+          FDT_MAGIC = b"\xd0\x0d\xfe\xed"
+          extracted = []
+          out_dtbs = pathlib.Path("out-lk2nd/extracted-dtbs")
+          out_dtbs.mkdir(parents=True, exist_ok=True)
+          pos = page_size
+          seen_hashes = set()
+          while True:
+              idx = raw.find(FDT_MAGIC, pos)
+              if idx < 0:
+                  break
+              if idx + 40 <= total_size:
+                  totalsize, off_struct, off_strings = struct.unpack_from(">III", raw, idx + 4)
+                  version, last_comp = struct.unpack_from(">II", raw, idx + 20)
+                  if (
+                      40 <= totalsize <= (total_size - idx)
+                      and totalsize <= 262_144
+                      and 16 <= version <= 17
+                      and last_comp <= version
+                      and 0 < off_struct < totalsize
+                      and 0 < off_strings < totalsize
+                  ):
+                      blob = raw[idx : idx + totalsize]
+                      # Verify dtc can decompile cleanly (eliminates false magic hits)
+                      proc = subprocess.run(
+                          ["dtc", "-I", "dtb", "-O", "dts"],
+                          input=blob,
+                          capture_output=True,
+                          check=False,
+                      )
+                      if proc.returncode == 0 and proc.stdout:
+                          sha = hashlib.sha256(blob).hexdigest()
+                          dts_text = proc.stdout.decode("utf-8", errors="replace")
+                          m_model = re.search(r'model\s*=\s*"([^"]+)"', dts_text)
+                          model = m_model.group(1) if m_model else "<no-model>"
+                          m_msm = re.search(r"qcom,msm-id\s*=\s*<([^>]+)>", dts_text)
+                          m_brd = re.search(r"qcom,board-id\s*=\s*<([^>]+)>", dts_text)
+                          if sha not in seen_hashes:
+                              seen_hashes.add(sha)
+                              safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", model)[:48]
+                              dtb_file = out_dtbs / f"{len(extracted):02d}-{safe_name}.dtb"
+                              dtb_file.write_bytes(blob)
+                              extracted.append({
+                                  "index": len(extracted),
+                                  "offset": idx,
+                                  "offset_hex": hex(idx),
+                                  "size_bytes": totalsize,
+                                  "sha256": sha,
+                                  "model": model,
+                                  "qcom_msm_id": m_msm.group(1).strip() if m_msm else None,
+                                  "qcom_board_id": m_brd.group(1).strip() if m_brd else None,
+                                  "file": dtb_file.name,
+                                  "dts_text": dts_text,
+                              })
+                          pos = idx + totalsize
+                          continue
+              pos = idx + 4
+
+          if not extracted:
+              raise SystemExit("ERROR: Zero valid embedded DTBs extracted from lk2nd.img!")
+
+          # Locate exact QRD SKU5 / Lenovo TB-X304x DTB (MSM ID 303 = 0x12f, Board ID 0x1000b)
+          matched = []
+          for entry in extracted:
+              dts = entry["dts_text"]
+              msm_tokens = [int(t, 0) for t in (entry["qcom_msm_id"] or "").split()]
+              brd_tokens = [int(t, 0) for t in (entry["qcom_board_id"] or "").split()]
+              has_msm_303 = any(
+                  msm_tokens[i] == 303 and msm_tokens[i + 1] == 0
+                  for i in range(0, len(msm_tokens) - 1, 2)
+              )
+              has_brd_1000b = any(
+                  brd_tokens[i] == 0x1000B and brd_tokens[i + 1] == 0
+                  for i in range(0, len(brd_tokens) - 1, 2)
+              )
+              if has_msm_303 and has_brd_1000b and "lenovo,tbx304x" in dts:
+                  matched.append(entry)
+
+          if len(matched) != 1:
+              summary = [
+                  f"  [{e['index']:02d}] off={e['offset_hex']} size={e['size_bytes']} model={e['model']} msm={e['qcom_msm_id']} brd={e['qcom_board_id']}"
+                  for e in extracted
+              ]
+              raise SystemExit(
+                  f"ERROR: Expected exactly 1 embedded msm8917-qrd-sku5 / lenovo,tbx304x DTB, found {len(matched)}.\n"
+                  + "\n".join(summary)
+              )
+
+          qrd = matched[0]
+          dts = qrd["dts_text"]
+
+          # Verify ALL 3 Lenovo TB-X304x panel configurations inside the ACTUAL embedded DTB
+          required_strings = [
+              'compatible = "lenovo,tbx304x"',
+              'lk2nd,dtb-files = "msm8917-lenovo-tbx304x"',
+              "lk2nd,match-panel",
+              'compatible = "lenovo,tbx304x-panel", "lk2nd,panel"',
+              "qcom,mdss_dsi_nt35521s_wxga_video",
+              'compatible = "lenovo,tbx304x-nt35521s"',
+              "qcom,mdss_dsi_nt35521s_boe_wxga_video",
+              'compatible = "lenovo,tbx304x-nt35521s-boe"',
+              "qcom,mdss_dsi_jd9364_boe_video",
+              'compatible = "lenovo,tbx304x-jd9364-boe"',
+              "sdcard-regulator",
+          ]
+          missing = [s for s in required_strings if s not in dts]
+          if missing:
+              raise SystemExit(f"ERROR: Embedded QRD SKU5 DTB missing expected entries: {missing}")
+
+          # Save exact extracted QRD SKU5 DTB + decompiled DTS
+          src_dtb = out_dtbs / qrd["file"]
+          pathlib.Path("out-lk2nd/msm8917-qrd-sku5.dtb").write_bytes(src_dtb.read_bytes())
+          pathlib.Path("out-lk2nd/reports/msm8917-qrd-sku5.dts").write_text(dts, encoding="utf-8")
+
+          # Write full inventory report
+          inv_lines = [
+              "# Embedded DTBs extracted from lk2nd-msm8952.img (commit de1b35f4bf19b2ea47339fa30e2fd54ca4d0cfca)",
+              f"# Total valid DTBs found: {len(extracted)}",
+              "",
+          ]
+          for e in extracted:
+              mark = "  <-- MATCHED QRD SKU5 / TB-X304L" if e["index"] == qrd["index"] else ""
+              inv_lines.append(
+                  f"[{e['index']:02d}] offset={e['offset_hex']} size={e['size_bytes']} B "
+                  f"model={e['model']!r} msm-id=<{e['qcom_msm_id']}> board-id=<{e['qcom_board_id']}> "
+                  f"sha256={e['sha256']}{mark}"
+              )
+          pathlib.Path("out-lk2nd/reports/lk2nd-embedded-dtbs.txt").write_text(
+              "\n".join(inv_lines) + "\n", encoding="utf-8"
+          )
+
+          img_sha = hashlib.sha256(raw).hexdigest()
+          report = {
+              "schema_version": 1,
+              "target": "tablet-tbx304l-lk2nd",
+              "lk2nd_repo": "https://github.com/msm8916-mainline/lk2nd",
+              "lk2nd_commit": "de1b35f4bf19b2ea47339fa30e2fd54ca4d0cfca",
+              "make_target": "lk2nd-msm8952",
+              "image_file": "lk2nd-msm8952.img",
+              "image_sha256": img_sha,
+              "image_bytes": total_size,
+              "within_512kib_partition_slot": total_size <= 524_288,
+              "within_64mib_boot_partition": total_size <= 67_108_864,
+              "android_boot_header": {
+                  "magic": "ANDROID!",
+                  "page_size": page_size,
+                  "kernel_size": kernel_size,
+                  "kernel_addr": hex(kernel_addr),
+                  "ramdisk_size": ramdisk_size,
+                  "ramdisk_addr": hex(ramdisk_addr),
+                  "second_size": second_size,
+                  "second_addr": hex(second_addr),
+                  "tags_addr": hex(tags_addr),
+                  "word9_header_version_or_dt_size": dt_size,
+                  "cmdline": cmdline,
+              },
+              "embedded_dtb_count": len(extracted),
+              "matched_qrd_sku5_dtb": {
+                  "offset": qrd["offset_hex"],
+                  "size_bytes": qrd["size_bytes"],
+                  "sha256": qrd["sha256"],
+                  "model": qrd["model"],
+                  "qcom_msm_id": 303,
+                  "qcom_board_id": "0x1000b",
+                  "compatible": "lenovo,tbx304x",
+                  "panels_verified": [
+                      "lenovo,tbx304x-nt35521s",
+                      "lenovo,tbx304x-nt35521s-boe",
+                      "lenovo,tbx304x-jd9364-boe",
+                  ],
+                  "sdcard_regulator_verified": True,
+              },
+              "allow_flash": False,
+              "hardware_boot": "NOT_STARTED",
+              "ram_only_temporary_boot_only": True,
+          }
+          pathlib.Path("out-lk2nd/reports/lk2nd-verify.json").write_text(
+              json.dumps(report, indent=2) + "\n", encoding="utf-8"
+          )
+          pathlib.Path("out-lk2nd/manifest.json").write_text(
+              json.dumps(report, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(report, indent=2))
+          print("LK2ND_QRD_SKU5_AND_3_PANELS_VERIFIED_OK")
+          PY
+          (cd out-lk2nd && sha256sum lk2nd-msm8952.img msm8917-qrd-sku5.dtb manifest.json > SHA256SUMS)
+          cat out-lk2nd/SHA256SUMS
+
+      - name: Upload verified lk2nd-msm8952 artifact bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-lk2nd-msm8952-tbx304l-${{ github.run_id }}
+          path: |
+            out-lk2nd/lk2nd-msm8952.img
+            out-lk2nd/msm8917-qrd-sku5.dtb
+            out-lk2nd/manifest.json
+            out-lk2nd/SHA256SUMS
+            out-lk2nd/reports/
+          if-no-files-found: error
+          retention-days: 30
