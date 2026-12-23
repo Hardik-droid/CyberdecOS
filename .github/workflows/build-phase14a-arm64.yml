@@ -1,0 +1,242 @@
+name: build-phase14a-arm64
+
+# Phase 14A Minimal Debian 13 (trixie) ARM64 Tablet Userspace Rootfs Build
+# Triggered strictly by p14a-* tags or manual workflow_dispatch.
+# NEVER triggers Phase 12/13/virtual workflows and NEVER performs fastboot or tablet writes.
+on:
+  push:
+    tags:
+      - "p14a-*"
+  workflow_dispatch:
+    inputs:
+      squashfs_comp:
+        description: "SquashFS compression codec for rootfs-tablet-arm64.squashfs"
+        type: choice
+        required: false
+        default: xz
+        options:
+          - xz
+          - zstd
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-phase14a-arm64-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tablet-p14a-rootfs:
+    name: Phase 14A Debian 13 ARM64 Tablet Rootfs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install ARM64 cross-build, mmdebstrap, squashfs, and QEMU binfmt tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
+            binutils-aarch64-linux-gnu mmdebstrap arch-test qemu-user-static \
+            binfmt-support pkg-config squashfs-tools xz-utils file curl \
+            ca-certificates gpgv python3 python3-yaml dpkg
+          if [ ! -e /proc/sys/fs/binfmt_misc/register ]; then
+            sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+          fi
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            sudo update-binfmts --enable qemu-aarch64
+          fi
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            echo "ERROR: /proc/sys/fs/binfmt_misc/qemu-aarch64 is not registered." >&2
+            exit 1
+          fi
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64
+          grep -qx "enabled" /proc/sys/fs/binfmt_misc/qemu-aarch64
+          grep -q "^flags:.*F" /proc/sys/fs/binfmt_misc/qemu-aarch64
+          arch-test arm64
+
+      - name: Run Phase 14A static safety and unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest tests/vm/test_phase14a_rootfs.py -v
+
+      - name: Install Rust 1.97.1 with aarch64-unknown-linux-gnu target
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+          rustup target add aarch64-unknown-linux-gnu
+
+      - name: Cross-compile cyberdeckd & cyberdeckctl for aarch64-unknown-linux-gnu
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+          cargo build --release --locked --workspace --target aarch64-unknown-linux-gnu
+          mkdir -p /tmp/p14a-bins
+          for bin in cyberdeckd cyberdeckctl; do
+            p="target/aarch64-unknown-linux-gnu/release/${bin}"
+            aarch64-linux-gnu-readelf -h "${p}" | grep -q "AArch64"
+            aarch64-linux-gnu-readelf -l "${p}" | grep -q "ld-linux-aarch64.so.1"
+            cp "${p}" "/tmp/p14a-bins/${bin}"
+          done
+
+      - name: Fetch verified Debian 13 keyring & prepare ARM64 cross-sysroot for cyberdeck-shell
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYRING_DEB="/tmp/debian-archive-keyring_2025.1_all.deb"
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb" -o "${KEYRING_DEB}"
+          echo "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac  ${KEYRING_DEB}" | sha256sum -c -
+          mkdir -p /tmp/p14a-keyring
+          dpkg-deb -x "${KEYRING_DEB}" /tmp/p14a-keyring
+          KEYRING_GPG="/tmp/p14a-keyring/usr/share/keyrings/debian-archive-keyring.gpg"
+          echo "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017  ${KEYRING_GPG}" | sha256sum -c -
+          chmod 0644 "${KEYRING_GPG}"
+
+          SYSROOT="/tmp/p14a-sysroot"
+          sudo rm -rf "${SYSROOT}"
+          sudo mmdebstrap \
+            --variant=minbase \
+            --architectures=arm64 \
+            --components=main \
+            --include=ca-certificates \
+            --keyring="${KEYRING_GPG}" \
+            --aptopt='Acquire::Check-Valid-Until "false"' \
+            --setup-hook='mkdir -p "$1/usr/sbin" && printf "#!/bin/sh\nexit 101\n" > "$1/usr/sbin/policy-rc.d" && chmod 0755 "$1/usr/sbin/policy-rc.d"' \
+            trixie \
+            "${SYSROOT}" \
+            "https://snapshot.debian.org/archive/debian/20261220T204557Z/"
+
+          cleanup_sysroot() {
+            for mp in "${SYSROOT}/dev/pts" "${SYSROOT}/dev" "${SYSROOT}/sys" "${SYSROOT}/proc"; do
+              if mountpoint -q "${mp}" 2>/dev/null; then
+                sudo umount "${mp}" || true
+              fi
+            done
+          }
+          trap cleanup_sysroot EXIT
+
+          sudo mkdir -p "${SYSROOT}/usr/sbin" "${SYSROOT}/usr/share/keyrings" "${SYSROOT}/etc/apt"
+          printf '#!/bin/sh\nexit 101\n' | sudo tee "${SYSROOT}/usr/sbin/policy-rc.d" >/dev/null
+          sudo chmod 0755 "${SYSROOT}/usr/sbin/policy-rc.d"
+          sudo install -m 0644 "${KEYRING_GPG}" "${SYSROOT}/usr/share/keyrings/debian-archive-keyring.gpg"
+          sudo tee "${SYSROOT}/etc/apt/sources.list" >/dev/null <<'APT'
+          deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261220T204557Z/ trixie main
+          deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian/20261220T204557Z/ trixie-updates main
+          deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] https://snapshot.debian.org/archive/debian-security/20261220T231429Z/ trixie-security main
+          APT
+          sudo rm -f "${SYSROOT}/etc/resolv.conf"
+          sudo cp -L /etc/resolv.conf "${SYSROOT}/etc/resolv.conf"
+          sudo chmod 0644 "${SYSROOT}/etc/resolv.conf"
+
+          sudo mkdir -p "${SYSROOT}/proc" "${SYSROOT}/sys" "${SYSROOT}/dev/pts"
+          sudo mount -t proc proc "${SYSROOT}/proc"
+          sudo mount -t sysfs sysfs "${SYSROOT}/sys"
+          sudo mount --bind /dev "${SYSROOT}/dev"
+          sudo mount --bind /dev/pts "${SYSROOT}/dev/pts"
+
+          sudo chroot "${SYSROOT}" env DEBIAN_FRONTEND=noninteractive PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            apt-get -o Acquire::Check-Valid-Until=false update
+          sudo chroot "${SYSROOT}" env DEBIAN_FRONTEND=noninteractive PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+            apt-get -o Acquire::Check-Valid-Until=false install -y --no-install-recommends \
+            libwayland-dev libxkbcommon-dev libfontconfig1-dev pkgconf
+
+          cleanup_sysroot
+          trap - EXIT
+
+      - name: Cross-compile cyberdeck-shell (Slint Wayland) for aarch64-unknown-linux-gnu
+        shell: bash
+        run: |
+          set -euo pipefail
+          SYSROOT="/tmp/p14a-sysroot"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_SYSROOT_DIR="${SYSROOT}"
+          export PKG_CONFIG_PATH="${SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=--sysroot=${SYSROOT}"
+
+          cargo build --release --manifest-path crates/shell/Cargo.toml --locked --target aarch64-unknown-linux-gnu
+          SHELL_BIN="crates/shell/target/aarch64-unknown-linux-gnu/release/cyberdeck-shell"
+          aarch64-linux-gnu-readelf -h "${SHELL_BIN}" | grep -q "AArch64"
+          aarch64-linux-gnu-readelf -l "${SHELL_BIN}" | grep -q "ld-linux-aarch64.so.1"
+          cp "${SHELL_BIN}" /tmp/p14a-bins/cyberdeck-shell
+
+      - name: Build minimal Debian 13 ARM64 tablet rootfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          SQFS_COMP="${{ inputs.squashfs_comp || 'xz' }}"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          BUILD_ID="tablet-tbx304l-p14a-${GITHUB_RUN_ID}-${SHORT_SHA}"
+          sudo rm -rf out-p14a /tmp/p14a-work
+          sudo bash scripts/linux/build-tablet-rootfs.sh \
+            --out "${PWD}/out-p14a" \
+            --lock "${PWD}/config/arm64-sources.lock.json" \
+            --keyring /tmp/p14a-keyring/usr/share/keyrings/debian-archive-keyring.gpg \
+            --cyberdeckd /tmp/p14a-bins/cyberdeckd \
+            --cyberdeckctl /tmp/p14a-bins/cyberdeckctl \
+            --shell-bin /tmp/p14a-bins/cyberdeck-shell \
+            --workspace /tmp/p14a-work \
+            --build-id "${BUILD_ID}" \
+            --squashfs-comp "${SQFS_COMP}"
+          sudo chown -R "$(id -u):$(id -g)" out-p14a
+
+      - name: Audit Phase 14A rootfs bundle, checksums, and forbidden packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd out-p14a && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import pathlib, sys
+          sys.path.insert(0, str(pathlib.Path("tests/vm").resolve()))
+          import test_phase14a_rootfs as audit_mod
+          result = audit_mod.audit_p14a_bundle(pathlib.Path("out-p14a"))
+          print("AUDIT_OK:", result)
+          PY
+          ls -lh out-p14a/
+          cat out-p14a/reports/size-report.txt
+          cat out-p14a/reports/forbidden-audit.txt
+
+      - name: Upload Phase 14A tablet rootfs artifact bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-tablet-p14a-rootfs-${{ github.run_id }}
+          path: |
+            out-p14a/rootfs-tablet-arm64.tar.xz
+            out-p14a/rootfs-tablet-arm64.squashfs
+            out-p14a/package-manifest.txt
+            out-p14a/manifest.json
+            out-p14a/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Phase 14A build reports and logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cyberdeck-tablet-p14a-reports-${{ github.run_id }}
+          path: |
+            out-p14a/reports/
+            out-p14a/build.log
+            out-p14a/package-manifest.txt
+            out-p14a/manifest.json
+            out-p14a/SHA256SUMS
+          if-no-files-found: warn
+          retention-days: 14
