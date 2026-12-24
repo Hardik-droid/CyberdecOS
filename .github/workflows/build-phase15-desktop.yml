@@ -1,0 +1,203 @@
+name: build-phase15-desktop
+
+# CyberDeck OS Phase 15 — Zorin-Inspired Desktop + RootFS v2 + x86_64 Screenshots
+# Triggered strictly by p15-* tags or manual workflow_dispatch.
+# Uses p14-final-b03 pinned kernel & config. NEVER flashes or touches physical tablet.
+on:
+  push:
+    tags:
+      - "p15-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-phase15-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  p15-x86_64-preview:
+    name: x86_64 Labwc Preview & 1280x800 Screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install host Rust build + headless Labwc screenshot tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev pkg-config libfontconfig1-dev libwayland-dev libxkbcommon-dev \
+            labwc grim fonts-dejavu-core python3
+
+      - name: Install Rust 1.97.1 & test/build x86_64 Phase 15 desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+          cargo test --workspace --locked
+          cargo test --manifest-path crates/shell/Cargo.toml --locked --lib
+          cargo build --release --manifest-path crates/shell/Cargo.toml --bins --locked
+
+      - name: Capture 1280x800 desktop screenshots under headless Labwc
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out-preview/screenshots
+          export XDG_RUNTIME_DIR="/tmp/p15-xdg"
+          rm -rf "${XDG_RUNTIME_DIR}" && mkdir -m 0700 "${XDG_RUNTIME_DIR}"
+          export WLR_BACKENDS=headless
+          export WLR_RENDERER=pixman
+          export WLR_HEADLESS_OUTPUTS=1
+          export WLR_LIBINPUT_NO_DEVICES=1
+          export SLINT_BACKEND=winit-software
+          export XDG_SESSION_TYPE=wayland
+
+          BIN="${PWD}/crates/shell/target/release/cyberdeck-desktop"
+          # Start headless Labwc
+          labwc -C distro/labwc >/tmp/labwc.log 2>&1 &
+          LWPID=$!
+          trap 'kill "${LWPID}" 2>/dev/null || true' EXIT
+          sleep 2
+          export WAYLAND_DISPLAY="$(ls "${XDG_RUNTIME_DIR}" | grep '^wayland-[0-9]' | head -n 1 || echo wayland-0)"
+          echo "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}"
+
+          capture() {
+            local name="$1"; shift
+            "${BIN}" "$@" >/tmp/desk-${name}.log 2>&1 &
+            local dpid=$!
+            sleep 3
+            grim "out-preview/screenshots/${name}.png" || echo "WARN: grim failed for ${name}"
+            kill "${dpid}" 2>/dev/null || true
+            wait "${dpid}" 2>/dev/null || true
+          }
+          capture "01-desktop-dark" --layout desktop --theme dark
+          capture "02-desktop-light" --layout desktop --theme light
+          capture "03-dock-dark" --layout dock --theme dark
+          capture "04-tablet-dark" --layout tablet --theme dark
+          capture "05-app-menu" --layout desktop --theme dark --open-menu
+          capture "06-quick-settings" --layout desktop --theme dark --open-quick
+          capture "07-notifications" --layout desktop --theme dark --open-notif
+          ls -lh out-preview/screenshots/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p15-screenshots-${{ github.run_id }}
+          path: out-preview/screenshots/
+          if-no-files-found: warn
+          retention-days: 30
+
+  p15-arm64-release:
+    name: ARM64 Phase 15 Desktop + RootFS v2 + Kernel Modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install ARM64 cross-compilers, mmdebstrap & binfmt
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
+            binutils-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev device-tree-compiler kmod \
+            mmdebstrap arch-test qemu-user-static binfmt-support pkg-config libfontconfig1-dev \
+            libwayland-dev libxkbcommon-dev cpio gzip curl xz-utils ca-certificates gpgv python3 file dpkg
+          [ -e /proc/sys/fs/binfmt_misc/register ] || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+          [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || sudo update-binfmts --enable qemu-aarch64
+          arch-test arm64
+
+      - name: Build consolidated kernel + matching modules tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out-p15/reports
+          PINNED_SHA="ff52314fba7f37c54a1d859572ead3784be6e241"
+          mkdir -p /tmp/linux-msm89x7 /tmp/kbuild-p15 /tmp/p15-modstage
+          git -C /tmp/linux-msm89x7 init
+          git -C /tmp/linux-msm89x7 remote add origin https://github.com/msm89x7-mainline/linux.git
+          git -C /tmp/linux-msm89x7 fetch --depth 1 origin "${PINNED_SHA}"
+          git -C /tmp/linux-msm89x7 checkout --detach FETCH_HEAD
+          cp device/lenovo-tbx304l/dts/msm8917-lenovo-tbx304l-cyberdeck.dts /tmp/linux-msm89x7/arch/arm64/boot/dts/qcom/
+          grep -q "msm8917-lenovo-tbx304l-cyberdeck.dtb" /tmp/linux-msm89x7/arch/arm64/boot/dts/qcom/Makefile || \
+            printf '\ndtb-$(CONFIG_ARCH_QCOM) += msm8917-lenovo-tbx304l-cyberdeck.dtb\n' >> /tmp/linux-msm89x7/arch/arm64/boot/dts/qcom/Makefile
+          make -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- msm8916_defconfig
+          KCONFIG_CONFIG=/tmp/kbuild-p15/.config /tmp/linux-msm89x7/scripts/kconfig/merge_config.sh -m -O /tmp/kbuild-p15 \
+            /tmp/kbuild-p15/.config device/lenovo-tbx304l/kernel/cyberdeck-diag.fragment.conf device/lenovo-tbx304l/kernel/cyberdeck-p14-final.fragment.conf
+          make -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          python3 scripts/linux/kconfig_audit.py --config /tmp/kbuild-p15/.config --report-out out-p15/reports/config-audit.txt
+          make -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image.gz modules qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb
+          KREL="$(make -s -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)"
+          make -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- INSTALL_MOD_PATH=/tmp/p15-modstage INSTALL_MOD_STRIP=1 modules_install
+          depmod -b /tmp/p15-modstage "${KREL}"
+          tar -C /tmp/p15-modstage -cJf /tmp/p15-modules.tar.xz lib/modules
+          cat /tmp/kbuild-p15/arch/arm64/boot/Image.gz /tmp/kbuild-p15/arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb > out-p15/Image.gz-dtb
+
+      - name: Cross-compile all 5 ARM64 Rust bins + build RootFS v2
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+          rustup target add aarch64-unknown-linux-gnu
+
+          mkdir -p /tmp/p15-arm64-bins
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+          cargo build --release --workspace --locked --target aarch64-unknown-linux-gnu
+          for b in cyberdeckd cyberdeckctl; do
+            cp "target/aarch64-unknown-linux-gnu/release/${b}" "/tmp/p15-arm64-bins/${b}"
+            aarch64-linux-gnu-strip "/tmp/p15-arm64-bins/${b}"
+          done
+
+          KEYRING_DEB="/tmp/debian-archive-keyring_2025.1_all.deb"
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb" -o "${KEYRING_DEB}"
+          echo "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac  ${KEYRING_DEB}" | sha256sum -c -
+          mkdir -p /tmp/p15-sr-kr && dpkg-deb -x "${KEYRING_DEB}" /tmp/p15-sr-kr
+          chmod 0644 /tmp/p15-sr-kr/usr/share/keyrings/debian-archive-keyring.gpg
+          SYSROOT="/tmp/p15-sysroot"
+          sudo rm -rf "${SYSROOT}"
+          sudo mmdebstrap --variant=minbase --architectures=arm64 --components=main --include=ca-certificates,libwayland-dev,libxkbcommon-dev,libfontconfig1-dev,pkgconf \
+            --keyring=/tmp/p15-sr-kr/usr/share/keyrings/debian-archive-keyring.gpg \
+            --aptopt='Acquire::Check-Valid-Until "false"' \
+            trixie "${SYSROOT}" "https://snapshot.debian.org/archive/debian/20261220T204557Z/"
+
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_SYSROOT_DIR="${SYSROOT}"
+          export PKG_CONFIG_PATH="${SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=--sysroot=${SYSROOT}"
+          cargo build --release --manifest-path crates/shell/Cargo.toml --bins --locked --target aarch64-unknown-linux-gnu
+          for b in cyberdeck-shell cyberdeck-firstboot cyberdeck-desktop; do
+            cp "crates/shell/target/aarch64-unknown-linux-gnu/release/${b}" "/tmp/p15-arm64-bins/${b}"
+            aarch64-linux-gnu-strip "/tmp/p15-arm64-bins/${b}"
+          done
+
+          CYBERDECK_INCLUDE_NONFREE_FW=0 bash scripts/linux/build-tablet-rootfs-v2.sh out-p15 /tmp/p15-arm64-bins /tmp/p15-modules.tar.xz
+          cp scripts/windows/Phase14Final.py out-p15/Phase14Final.py
+          (cd out-p15 && sha256sum Image.gz-dtb rootfs-tablet-arm64-v2.tar.xz Phase14Final.py manifest-v2.json > SHA256SUMS)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cyberdeck-p15-arm64-${{ github.run_id }}
+          path: out-p15/
+          if-no-files-found: error
+          retention-days: 30

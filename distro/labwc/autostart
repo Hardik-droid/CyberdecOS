@@ -4,10 +4,12 @@ set -u
 
 # System-wide virtual keyboard (layer-shell / zwp_virtual_keyboard_v1) if installed.
 if command -v wvkbd-mobintl >/dev/null 2>&1; then
-    wvkbd-mobintl --hidden -L 280 -bg 161d24 -fg 232e3a -text e8eef5 >/dev/null 2>&1 &
+    wvkbd-mobintl --hidden -L 280 -bg 121b24 -fg 1a2633 -text edf2f7 >/dev/null 2>&1 &
 fi
 
-# Launch CyberDeck Zorin-inspired desktop shell (connects to existing cyberdeckd IPC).
-if command -v cyberdeck-shell >/dev/null 2>&1; then
+# Default desktop: Zorin-inspired wallpaper shell (replaces legacy dashboard).
+if command -v cyberdeck-desktop >/dev/null 2>&1; then
+    cyberdeck-desktop --layout tablet >/dev/null 2>&1 &
+elif command -v cyberdeck-shell >/dev/null 2>&1; then
     cyberdeck-shell --view overview >/dev/null 2>&1 &
 fi
