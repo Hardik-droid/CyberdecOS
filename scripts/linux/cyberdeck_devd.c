@@ -318,13 +318,9 @@ static int send_resp(int wfd, uint8_t op, uint32_t seq, uint32_t status,
     put_le32(hdr + 8, seq);
     put_le32(st4, status);
     {
-        uint32_t crc;
-        uint8_t tmp[4];
-        memcpy(tmp, st4, 4);
-        crc = calc_crc32(hdr, 12, tmp, 4);
         if (len > 0 && body != NULL) {
-            /* Update CRC across body simply by computing over combined stack/heap? Use small helper. */
             uint8_t *comb = (uint8_t *)malloc(4u + len);
+            uint32_t crc;
             if (comb == NULL) { return -ENOMEM; }
             memcpy(comb, st4, 4);
             memcpy(comb + 4, body, len);
@@ -337,7 +333,7 @@ static int send_resp(int wfd, uint8_t op, uint32_t seq, uint32_t status,
             free(comb);
             return 0;
         }
-        put_le32(hdr + 12, crc);
+        put_le32(hdr + 12, calc_crc32(hdr, 12, st4, 4));
     }
     if (write_all(wfd, hdr, sizeof(hdr)) != 0) { return -EIO; }
     return write_all(wfd, st4, 4);
@@ -510,7 +506,6 @@ int main(int argc, char **argv) {
     uint32_t deploy_expected_len = 0;
     uint32_t deploy_got = 0;
     char deploy_stage_path[PATH_MAX] = "";
-    char last_rollback_id[48] = "";
     char last_rollback_dst[128] = "";
     char last_rollback_bak[PATH_MAX] = "";
 
@@ -723,20 +718,33 @@ int main(int argc, char **argv) {
             } else if (op == OP_DEPLOY_BEGIN) {
                 /* Payload: "<id>:<byte_len>" */
                 char *sep = strchr((char *)body, ':');
+                char *sz_end = NULL;
                 int is_elf = 0;
                 unsigned long sz = 0;
+                size_t id_len;
+                size_t stage_dir_len = strlen(STAGE_DIR);
                 if (sep == NULL) { (void)send_resp(wfd, op, seq, ST_BAD_ARG, NULL, 0); continue; }
                 *sep = '\0';
                 if (allowed_deploy_target((const char *)body, &is_elf) == NULL) {
                     (void)send_resp(wfd, op, seq, ST_FORBIDDEN, NULL, 0); continue;
                 }
-                sz = strtoul(sep + 1, NULL, 10);
-                if (sz == 0 || sz > CDDV_MAX_DEPLOY) {
+                id_len = strlen((const char *)body);
+                if (id_len == 0 || id_len >= sizeof(deploy_id) ||
+                    stage_dir_len + 1u + id_len + 7u > sizeof(deploy_stage_path)) {
+                    (void)send_resp(wfd, op, seq, ST_BAD_ARG, NULL, 0); continue;
+                }
+                errno = 0;
+                sz = strtoul(sep + 1, &sz_end, 10);
+                if (errno != 0 || sz_end == sep + 1 || *sz_end != '\0' ||
+                    sz == 0 || sz > CDDV_MAX_DEPLOY) {
                     (void)send_resp(wfd, op, seq, ST_TOO_LARGE, NULL, 0); continue;
                 }
                 if (deploy_fd >= 0) { (void)close(deploy_fd); deploy_fd = -1; }
-                snprintf(deploy_id, sizeof(deploy_id), "%s", (const char *)body);
-                snprintf(deploy_stage_path, sizeof(deploy_stage_path), "%s/%s.stage", STAGE_DIR, deploy_id);
+                memcpy(deploy_id, body, id_len + 1u);
+                memcpy(deploy_stage_path, STAGE_DIR, stage_dir_len);
+                deploy_stage_path[stage_dir_len] = '/';
+                memcpy(deploy_stage_path + stage_dir_len + 1u, deploy_id, id_len);
+                memcpy(deploy_stage_path + stage_dir_len + 1u + id_len, ".stage", 7u);
                 deploy_fd = open(deploy_stage_path, O_WRONLY | O_CREAT | O_TRUNC, 0700);
                 if (deploy_fd < 0) { (void)send_resp(wfd, op, seq, ST_IO_ERR, NULL, 0); continue; }
                 deploy_expected_len = (uint32_t)sz;
@@ -771,12 +779,24 @@ int main(int argc, char **argv) {
                     (void)unlink(deploy_stage_path);
                     (void)send_resp(wfd, op, seq, ST_VERIFY_FAIL, NULL, 0); continue;
                 }
-                snprintf(last_rollback_bak, sizeof(last_rollback_bak), "%s/%s.bak", ROLLBACK_DIR, deploy_id);
-                if (access(dst, F_OK) == 0) {
-                    (void)copy_file_atomic_mode(dst, last_rollback_bak, is_elf ? 0755 : 0644);
+                {
+                    size_t rb_dir_len = strlen(ROLLBACK_DIR);
+                    size_t id_len = strlen(deploy_id);
+                    size_t dst_len = strlen(dst);
+                    if (rb_dir_len + 1u + id_len + 5u > sizeof(last_rollback_bak) ||
+                        dst_len >= sizeof(last_rollback_dst)) {
+                        (void)unlink(deploy_stage_path);
+                        (void)send_resp(wfd, op, seq, ST_IO_ERR, NULL, 0); continue;
+                    }
+                    memcpy(last_rollback_bak, ROLLBACK_DIR, rb_dir_len);
+                    last_rollback_bak[rb_dir_len] = '/';
+                    memcpy(last_rollback_bak + rb_dir_len + 1u, deploy_id, id_len);
+                    memcpy(last_rollback_bak + rb_dir_len + 1u + id_len, ".bak", 5u);
+                    if (access(dst, F_OK) == 0) {
+                        (void)copy_file_atomic_mode(dst, last_rollback_bak, is_elf ? 0755 : 0644);
+                    }
+                    memcpy(last_rollback_dst, dst, dst_len + 1u);
                 }
-                snprintf(last_rollback_id, sizeof(last_rollback_id), "%s", deploy_id);
-                snprintf(last_rollback_dst, sizeof(last_rollback_dst), "%s", dst);
                 if (copy_file_atomic_mode(deploy_stage_path, dst, is_elf ? 0755 : 0644) != 0) {
                     (void)unlink(deploy_stage_path);
                     (void)send_resp(wfd, op, seq, ST_IO_ERR, NULL, 0); continue;
