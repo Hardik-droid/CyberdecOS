@@ -1,0 +1,122 @@
+// CyberDeck OS Phase 15 — Consistent Vector SVG Icon Library (zero emojis).
+// Single-weight 24x24 geometric outlines scaled cleanly under software rendering.
+
+export component VectorIcon inherits Rectangle {
+    in property <string> kind: "apps";
+    in property <color> icon-color: #EDF2F7;
+    in property <length> icon-size: 24px;
+
+    width: root.icon-size;
+    height: root.icon-size;
+    background: transparent;
+
+    // CyberDeck brand diamond/grid mark (Start button)
+    if root.kind == "start" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        fill: root.icon-color;
+        commands: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z";
+    }
+    if root.kind == "search" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 2px; fill: transparent;
+        commands: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0 -14 M16.5 16.5 L20.5 20.5";
+    }
+    if root.kind == "files" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M3 7h6l2 2h10v10H3z";
+    }
+    if root.kind == "terminal" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M3 5h18v14H3z M7 10l3 2.5L7 15 M12 15h5";
+    }
+    if root.kind == "settings" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M12 8.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0 -7 M12 2.5v3 M12 18.5v3 M2.5 12h3 M18.5 12h3 M5.3 5.3l2.1 2.1 M16.6 16.6l2.1 2.1 M18.7 5.3l-2.1 2.1 M7.4 16.6l-2.1 2.1";
+    }
+    if root.kind == "browser" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18 M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18";
+    }
+    if root.kind == "editor" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M5 3h10l4 4v14H5z M14 3v5h5 M8 13h8 M8 17h6";
+    }
+    if root.kind == "keyboard" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M2.5 6.5h19v11h-19z M6 10h2 M10 10h2 M14 10h2 M17.5 10h1 M7 14h10";
+    }
+    if root.kind == "wifi" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M3 9c5-4.5 13-4.5 18 0 M6.5 12.8c3.2-2.8 7.8-2.8 11 0 M10 16.5c1.2-1 2.8-1 4 0 M12 19.5h0.1";
+    }
+    if root.kind == "bluetooth" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M7 7l10 10l-5 4V3l5 4L7 17";
+    }
+    if root.kind == "volume" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M4 9h4l5-4v14l-5-4H4z M16.5 8.5c1.8 1.8 1.8 5.2 0 7 M19 6c3.2 3.2 3.2 8.8 0 12";
+    }
+    if root.kind == "battery" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M3 7.5h15v9H3z M19.5 10v4 M6 10.5h8v3H6z";
+    }
+    if root.kind == "bell" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M6 16v-5a6 6 0 1 1 12 0v5l2 2H4z M10 20a2 2 0 0 0 4 0";
+    }
+    if root.kind == "lock" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 1 1 7 0v3";
+    }
+    if root.kind == "power" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.9px; fill: transparent;
+        commands: "M12 3.5v7 M7.2 6.8a7 7 0 1 0 9.6 0";
+    }
+    if root.kind == "close" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 2px; fill: transparent;
+        commands: "M6 6l12 12 M18 6L6 18";
+    }
+    if root.kind == "show-desktop" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M3 5h18v14H3z M3 15h18";
+    }
+    if root.kind == "apps" || root.kind == "monitor" || root.kind == "diagnostics" : Path {
+        width: parent.width; height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M3 4h18v12H3z M8 20h8 M12 16v4 M6 11l3-3l3 4l3-5l3 4";
+    }
+}

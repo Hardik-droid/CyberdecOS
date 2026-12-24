@@ -1,52 +1,58 @@
 // CyberDeck OS Phase 15 Unified Light/Dark Design System (Zorin-inspired).
-// Preserves every existing token name so all Phase 14 panels inherit theme
-// polarity automatically without rewriting individual components.
+// Exact target metrics for 1280x800: taskbar 52px, icons 24px, touch-min 44px,
+// window radius 10px, spacing 4/8/12/16/24px, normal 14px, title 15px, heading 18px.
 
 export global Theme {
     in-out property <bool> dark-mode: true;
     in-out property <string> layout-mode: "desktop"; // "desktop" | "dock" | "tablet"
+    in-out property <string> accent-name: "blue";    // "blue" | "teal" | "indigo" | "emerald"
+    in-out property <string> taskbar-pos: "bottom";  // "bottom" | "top"
+    in-out property <length> icon-size: 24px;
 
-    // Surface & ink tokens switching dynamically between Dark and Light modes.
-    out property <color> bg: dark-mode ? #0B1117 : #F1F5F9;
-    out property <color> surface: dark-mode ? #121B24 : #FFFFFF;
-    out property <color> surface-raised: dark-mode ? #1A2633 : #E9EFF6;
-    out property <color> surface-active: dark-mode ? #223244 : #DCE6F2;
-    out property <color> border: dark-mode ? #243447 : #CBD5E1;
-    out property <color> border-strong: dark-mode ? #334A63 : #94A3B8;
-    out property <color> border-control: dark-mode ? #5D7B9B : #64748B;
+    out property <color> bg: dark-mode ? #0B121B : #F1F5F9;
+    out property <color> surface: dark-mode ? #121C27 : #FFFFFF;
+    out property <color> surface-raised: dark-mode ? #1A2736 : #E8EEF5;
+    out property <color> surface-active: dark-mode ? #233447 : #D9E4F2;
+    out property <color> border: dark-mode ? #25364A : #CBD5E1;
+    out property <color> border-strong: dark-mode ? #364E6B : #94A3B8;
+    out property <color> border-control: dark-mode ? #5A799B : #64748B;
 
-    out property <color> text: dark-mode ? #EDF2F7 : #0F172A;
-    out property <color> text-muted: dark-mode ? #9FB2C8 : #475569;
+    out property <color> text: dark-mode ? #EEF3F8 : #0F172A;
+    out property <color> text-muted: dark-mode ? #9FB3C8 : #475569;
     out property <color> text-on-accent: #FFFFFF;
 
-    // Zorin-inspired crisp blue accent + calm semantic warning.
-    out property <color> accent: dark-mode ? #3B82F6 : #2563EB;
+    out property <color> accent: accent-name == "teal"
+        ? (dark-mode ? #2DD4BF : #0F766E)
+        : accent-name == "indigo"
+        ? (dark-mode ? #818CF8 : #4F46E5)
+        : accent-name == "emerald"
+        ? (dark-mode ? #34D399 : #059669)
+        : (dark-mode ? #3B82F6 : #2563EB);
     out property <color> warning: dark-mode ? #E2A84B : #B45309;
 
-    // Wallpaper gradient stops (lightweight software-friendly desktop backdrop).
-    out property <color> wallpaper-top: dark-mode ? #0A192F : #DBEAFE;
-    out property <color> wallpaper-mid: dark-mode ? #112D4E : #E0F2FE;
-    out property <color> wallpaper-bottom: dark-mode ? #0B1320 : #F1F5F9;
+    // Abstract deep-blue wallpaper stops (software-renderer fast, zero heavy textures).
+    out property <color> wallpaper-top: dark-mode ? #081529 : #CFE3FC;
+    out property <color> wallpaper-mid: dark-mode ? #0F2B52 : #DCEEFF;
+    out property <color> wallpaper-bottom: dark-mode ? #0A1B33 : #EFF5FC;
+    out property <color> wallpaper-orb: dark-mode ? #1E5AA8 : #93C5FD;
 
-    // Soft restrained Zorin-style corner radii.
-    out property <length> radius-panel: 8px;
+    // Zorin-style restrained radii & exact spec tokens.
+    out property <length> radius-panel: 10px;
     out property <length> radius-control: 6px;
+    out property <length> taskbar-height: 52px;
 
-    // Spacing tokens.
     out property <length> space-xs: 4px;
     out property <length> space-sm: 8px;
     out property <length> space-md: 12px;
     out property <length> space-lg: 16px;
-    out property <length> space-xl: 20px;
+    out property <length> space-xl: 24px;
 
-    // Typography tokens.
     out property <length> font-xs: 11px;
     out property <length> font-sm: 12px;
     out property <length> font-md: 14px;
-    out property <length> font-lg: 18px;
     out property <length> font-title: 15px;
+    out property <length> font-lg: 18px;
 
-    // Minimum touch-safe control dimension.
     out property <length> touch-min: 44px;
 }
 

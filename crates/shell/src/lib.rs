@@ -22,6 +22,7 @@ pub mod settings;
 pub mod state;
 pub mod terminal;
 pub mod touchscreen;
+pub mod xdg_apps;
 
 #[cfg(test)]
 mod tests {

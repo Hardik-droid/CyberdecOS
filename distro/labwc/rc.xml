@@ -14,7 +14,7 @@
 
   <theme>
     <name>CyberDeck</name>
-    <cornerRadius>8</cornerRadius>
+    <cornerRadius>10</cornerRadius>
     <keepBorder>yes</keepBorder>
     <dropShadows>no</dropShadows>
     <font place="ActiveWindow"><name>Sans</name><size>10</size><weight>bold</weight></font>
@@ -39,6 +39,10 @@
     <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
     <keybind key="W-e"><action name="Execute" command="cyberdeck-shell --view files" /></keybind>
     <keybind key="W-space"><action name="ShowMenu" menu="root-menu" /></keybind>
+    <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
+    <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
+    <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
+    <keybind key="W-Down"><action name="Iconify" /></keybind>
     <keybind key="W-k"><action name="Execute" command="pkill -USR1 wvkbd-mobintl || wvkbd-mobintl -L 280" /></keybind>
   </keyboard>
 

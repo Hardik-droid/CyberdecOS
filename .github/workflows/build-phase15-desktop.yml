@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: build-phase15-desktop-${{ github.ref }}
@@ -33,7 +34,7 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             gcc libc6-dev pkg-config libfontconfig1-dev libwayland-dev libxkbcommon-dev \
-            labwc grim fonts-dejavu-core python3
+            labwc grim wlr-randr fonts-dejavu-core python3
 
       - name: Install Rust 1.97.1 & test/build x86_64 Phase 15 desktop
         shell: bash
@@ -72,6 +73,7 @@ jobs:
           sleep 2
           export WAYLAND_DISPLAY="$(ls "${XDG_RUNTIME_DIR}" | grep '^wayland-[0-9]' | head -n 1 || echo wayland-0)"
           echo "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}"
+          wlr-randr --output HEADLESS-1 --custom-mode 1280x800 || true
 
           capture() {
             local name="$1"; shift
@@ -89,6 +91,19 @@ jobs:
           capture "05-app-menu" --layout desktop --theme dark --open-menu
           capture "06-quick-settings" --layout desktop --theme dark --open-quick
           capture "07-notifications" --layout desktop --theme dark --open-notif
+          capture "08-calendar" --layout desktop --theme dark --open-calendar
+          python3 - <<'PY'
+          import pathlib, struct
+          shots = sorted(pathlib.Path("out-preview/screenshots").glob("*.png"))
+          assert len(shots) >= 8, f"Expected 8 screenshots, got {len(shots)}"
+          for s in shots:
+              data = s.read_bytes()
+              assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{s.name} not PNG"
+              w, h = struct.unpack(">II", data[16:24])
+              assert (w, h) == (1280, 800), f"{s.name} size {w}x{h} != 1280x800"
+              assert len(data) > 5000, f"{s.name} suspiciously small ({len(data)} B)"
+              print(f"VERIFIED {s.name}: {w}x{h} ({len(data)} B)")
+          PY
           ls -lh out-preview/screenshots/
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
