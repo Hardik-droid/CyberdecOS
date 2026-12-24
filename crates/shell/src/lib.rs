@@ -5,6 +5,7 @@
 //! launcher safety, and restart-cap backoff can be unit-tested on any host.
 
 pub mod cli;
+pub mod desktop;
 pub mod dev;
 pub mod files;
 pub mod gaming;
@@ -15,6 +16,7 @@ pub mod launcher;
 pub mod network;
 pub mod power;
 pub mod protocol;
+pub mod pty_terminal;
 pub mod security;
 pub mod settings;
 pub mod state;

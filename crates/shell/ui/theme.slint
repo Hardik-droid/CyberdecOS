@@ -1,47 +1,52 @@
-// CyberDeck OS Shell visual tokens.
-// Palette comes directly from CYBERDECK_PLAYBOOK.md Phase 05:
-//   bg:      #090D0F (primary viewport floor)
-//   surface: #11191D (panel and tile base surface)
-//   accent:  #38E5A2 (keyboard/touch focus border and live state marker only)
-//   warning: #D5A657 (offline, retry, unknown, and unavailable semantic states)
-//   text:    #E5E8EB (primary foreground ink, 14.46:1 contrast on #11191D)
-// Derived neutral surface steps keep the active palette minimal and flat (no glow/glass).
+// CyberDeck OS Phase 15 Unified Light/Dark Design System (Zorin-inspired).
+// Preserves every existing token name so all Phase 14 panels inherit theme
+// polarity automatically without rewriting individual components.
 
 export global Theme {
-    out property <color> bg: #090D0F;
-    out property <color> surface: #11191D;
-    out property <color> surface-raised: #172227;
-    out property <color> surface-active: #1D2B31;
-    out property <color> border: #223037;
-    out property <color> border-strong: #31444D;
-    // Interactive control boundary token verified >= 3.49:1 against #090D0F, #11191D, #172227, and #1D2B31.
-    out property <color> border-control: #66808C;
-    out property <color> text: #E5E8EB;
-    out property <color> text-muted: #9BA8AE;
-    out property <color> text-on-accent: #090D0F;
-    out property <color> accent: #38E5A2;
-    out property <color> warning: #D5A657;
+    in-out property <bool> dark-mode: true;
+    in-out property <string> layout-mode: "desktop"; // "desktop" | "dock" | "tablet"
 
-    // Restrained industrial corner radii (not uniform pills).
-    out property <length> radius-panel: 4px;
-    out property <length> radius-control: 3px;
+    // Surface & ink tokens switching dynamically between Dark and Light modes.
+    out property <color> bg: dark-mode ? #0B1117 : #F1F5F9;
+    out property <color> surface: dark-mode ? #121B24 : #FFFFFF;
+    out property <color> surface-raised: dark-mode ? #1A2633 : #E9EFF6;
+    out property <color> surface-active: dark-mode ? #223244 : #DCE6F2;
+    out property <color> border: dark-mode ? #243447 : #CBD5E1;
+    out property <color> border-strong: dark-mode ? #334A63 : #94A3B8;
+    out property <color> border-control: dark-mode ? #5D7B9B : #64748B;
 
-    // Consistent spacing tokens for 1280x800 default and 1024x768 compact layouts.
+    out property <color> text: dark-mode ? #EDF2F7 : #0F172A;
+    out property <color> text-muted: dark-mode ? #9FB2C8 : #475569;
+    out property <color> text-on-accent: #FFFFFF;
+
+    // Zorin-inspired crisp blue accent + calm semantic warning.
+    out property <color> accent: dark-mode ? #3B82F6 : #2563EB;
+    out property <color> warning: dark-mode ? #E2A84B : #B45309;
+
+    // Wallpaper gradient stops (lightweight software-friendly desktop backdrop).
+    out property <color> wallpaper-top: dark-mode ? #0A192F : #DBEAFE;
+    out property <color> wallpaper-mid: dark-mode ? #112D4E : #E0F2FE;
+    out property <color> wallpaper-bottom: dark-mode ? #0B1320 : #F1F5F9;
+
+    // Soft restrained Zorin-style corner radii.
+    out property <length> radius-panel: 8px;
+    out property <length> radius-control: 6px;
+
+    // Spacing tokens.
     out property <length> space-xs: 4px;
     out property <length> space-sm: 8px;
     out property <length> space-md: 12px;
     out property <length> space-lg: 16px;
     out property <length> space-xl: 20px;
 
-    // Typography sizes (system sans default for portability on minimal Debian 13;
-    // monospace used only where tabular alignment helps numeric telemetry/paths).
+    // Typography tokens.
     out property <length> font-xs: 11px;
     out property <length> font-sm: 12px;
     out property <length> font-md: 14px;
     out property <length> font-lg: 18px;
     out property <length> font-title: 15px;
 
-    // Touch-safe minimum control dimension (>= 44px per playbook and accessibility rule).
+    // Minimum touch-safe control dimension.
     out property <length> touch-min: 44px;
 }
 

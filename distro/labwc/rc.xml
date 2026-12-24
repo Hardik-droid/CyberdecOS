@@ -1,0 +1,63 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <!-- CyberDeck OS Phase 15 Labwc Configuration (Zorin-inspired stacking WM) -->
+  <core>
+    <gap>4</gap>
+    <adaptiveSync>no</adaptiveSync>
+    <reuseOutputMode>yes</reuseOutputMode>
+    <decoration>server</decoration>
+  </core>
+
+  <placement>
+    <policy>automatic</policy>
+  </placement>
+
+  <theme>
+    <name>CyberDeck</name>
+    <cornerRadius>8</cornerRadius>
+    <keepBorder>yes</keepBorder>
+    <dropShadows>no</dropShadows>
+    <font place="ActiveWindow"><name>Sans</name><size>10</size><weight>bold</weight></font>
+    <font place="InactiveWindow"><name>Sans</name><size>10</size></font>
+    <font place="MenuItem"><name>Sans</name><size>10</size></font>
+    <font place="OnScreenDisplay"><name>Sans</name><size>11</size></font>
+  </theme>
+
+  <windowSwitcher show="yes" preview="no" outlines="yes">
+    <fields>
+      <field content="icon" width="5%" />
+      <field content="title" width="75%" />
+      <field content="type" width="20%" />
+    </fields>
+  </windowSwitcher>
+
+  <keyboard>
+    <default />
+    <keybind key="A-Tab"><action name="NextWindow" /></keybind>
+    <keybind key="A-S-Tab"><action name="PreviousWindow" /></keybind>
+    <keybind key="A-F4"><action name="Close" /></keybind>
+    <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
+    <keybind key="W-e"><action name="Execute" command="cyberdeck-shell --view files" /></keybind>
+    <keybind key="W-space"><action name="ShowMenu" menu="root-menu" /></keybind>
+    <keybind key="W-k"><action name="Execute" command="pkill -USR1 wvkbd-mobintl || wvkbd-mobintl -L 280" /></keybind>
+  </keyboard>
+
+  <mouse>
+    <default />
+    <context name="TitleBar">
+      <mousebind button="Left" action="Drag"><action name="Move" /></mousebind>
+      <mousebind button="Left" action="DoubleClick"><action name="ToggleMaximize" /></mousebind>
+    </context>
+    <context name="Root">
+      <mousebind button="Right" action="Press"><action name="ShowMenu" menu="root-menu" /></mousebind>
+    </context>
+  </mouse>
+
+  <touch deviceName="*" mapToOutput="" mouseEmulation="yes" />
+
+  <windowRules>
+    <!-- Never decorate the desktop/panel shell surface -->
+    <windowRule identifier="cyberdeck-desktop" serverDecoration="no" skipTaskbar="yes" skipWindowSwitcher="yes" />
+    <windowRule identifier="wvkbd-mobintl" serverDecoration="no" skipTaskbar="yes" skipWindowSwitcher="yes" />
+  </windowRules>
+</labwc_config>
