@@ -187,7 +187,7 @@ class TestPhase14BStaticSafety(unittest.TestCase):
             "cyberdeck-daemon.service",
             "WLR_RENDERER",
             "SLINT_BACKEND",
-            "p14c-b02",
+            "p14-final-b01",
             "provision_expected=1",
             "RB_STAGE_06_PROVISION_WAIT",
             "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb",
@@ -360,7 +360,7 @@ class TestRambootInitShell(unittest.TestCase):
                 self.assertTrue((newroot / "etc/systemd/system/multi-user.target.wants/cyberdeck-firstboot-password.service").is_symlink())
             self.assertTrue((newroot / "etc/udev/rules.d/99-cyberdeck-no-automount-emmc.rules").is_file())
             self.assertTrue((newroot / "run/cyberdeck-ramboot-info").is_file())
-            self.assertIn("BUILD_ID=p14c-b02", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
+            self.assertIn("BUILD_ID=p14-final-b01", (newroot / "run/cyberdeck-ramboot-info").read_text(encoding="utf-8"))
             self.assertIn("RB_STAGE_09_CONFIGURED", res.stdout)
 
 

@@ -45,7 +45,7 @@ OVERLAY_DIR="${CYBERDECK_OVERLAY_DIR:-/etc/cyberdeck-overlay}"
 FIRSTBOOT_SH_SRC="${CYBERDECK_FIRSTBOOT_SH_SRC:-/etc/cyberdeck-firstboot/firstboot-password.sh}"
 FIRSTBOOT_SVC_SRC="${CYBERDECK_FIRSTBOOT_SVC_SRC:-/etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service}"
 EXPECTED_ROOTFS_SHA256="${CYBERDECK_EXPECTED_ROOTFS_SHA256:-410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb}"
-BUILD_ID="${CYBERDECK_BUILD_ID:-p14c-b02}"
+BUILD_ID="${CYBERDECK_BUILD_ID:-p14-final-b01}"
 
 # Worst-case RAM budget constants (KiB) derived from Phase 14A artifact metrics:
 #   tar.xz archive:      136.59 MiB  (139,868 KiB) -> rounded up 144 MiB (147,456 KiB)
@@ -436,17 +436,33 @@ EOF
         chmod 0755 "${NEWROOT_DIR}/usr/local/libexec/cyberdeck-provision"
         cp "${OVERLAY_DIR}/cyberdeck-firstboot-launch.sh" "${NEWROOT_DIR}/usr/local/bin/cyberdeck-firstboot-launch"
         chmod 0755 "${NEWROOT_DIR}/usr/local/bin/cyberdeck-firstboot-launch"
-        for unit in cyberdeck-provision.service cyberdeck-firstboot-gui.service cyberdeck-desktop-autostart.service cyberdeck-devd.service cyberdeck-diag.service cyberdeck-diag.timer; do
+        for unit in cyberdeck-provision.service cyberdeck-firstboot-gui.service cyberdeck-desktop-autostart.service cyberdeck-devd.service cyberdeck-diag.service cyberdeck-diag.timer cyberdeck-zram.service; do
             if [ -f "${OVERLAY_DIR}/${unit}" ]; then
                 cp "${OVERLAY_DIR}/${unit}" "${NEWROOT_DIR}/etc/systemd/system/${unit}"
                 chmod 0644 "${NEWROOT_DIR}/etc/systemd/system/${unit}"
             fi
         done
 
-        # Install Phase 14C updated cyberdeck-shell + remote dev + diag collector if bundled.
+        # Install Phase 14C/14G updated binaries + helpers if bundled.
         if [ -f "${OVERLAY_DIR}/cyberdeck-shell" ]; then
             cp "${OVERLAY_DIR}/cyberdeck-shell" "${NEWROOT_DIR}/usr/bin/cyberdeck-shell"
             chmod 0755 "${NEWROOT_DIR}/usr/bin/cyberdeck-shell"
+        fi
+        if [ -f "${OVERLAY_DIR}/cyberdeckd" ]; then
+            cp "${OVERLAY_DIR}/cyberdeckd" "${NEWROOT_DIR}/usr/bin/cyberdeckd"
+            chmod 0755 "${NEWROOT_DIR}/usr/bin/cyberdeckd"
+        fi
+        if [ -f "${OVERLAY_DIR}/cyberdeckctl" ]; then
+            cp "${OVERLAY_DIR}/cyberdeckctl" "${NEWROOT_DIR}/usr/bin/cyberdeckctl"
+            chmod 0755 "${NEWROOT_DIR}/usr/bin/cyberdeckctl"
+        fi
+        if [ -f "${OVERLAY_DIR}/cyberdeck-zram-setup.sh" ]; then
+            cp "${OVERLAY_DIR}/cyberdeck-zram-setup.sh" "${NEWROOT_DIR}/usr/local/bin/cyberdeck-zram-setup"
+            chmod 0755 "${NEWROOT_DIR}/usr/local/bin/cyberdeck-zram-setup"
+        fi
+        if [ -f "${OVERLAY_DIR}/cyberdeck-power-helper.sh" ]; then
+            cp "${OVERLAY_DIR}/cyberdeck-power-helper.sh" "${NEWROOT_DIR}/usr/local/bin/cyberdeck-power-helper"
+            chmod 0755 "${NEWROOT_DIR}/usr/local/bin/cyberdeck-power-helper"
         fi
         if [ -f "${OVERLAY_DIR}/cyberdeck-devd" ]; then
             cp "${OVERLAY_DIR}/cyberdeck-devd" "${NEWROOT_DIR}/usr/local/libexec/cyberdeck-devd"
@@ -504,6 +520,10 @@ EOF
         if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-devd.service" ]; then
             ln -sfn /etc/systemd/system/cyberdeck-devd.service \
                 "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-devd.service"
+        fi
+        if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-zram.service" ]; then
+            ln -sfn /etc/systemd/system/cyberdeck-zram.service \
+                "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-zram.service"
         fi
     else
         ln -sfn /etc/systemd/system/cyberdeck-firstboot-password.service \

@@ -1,0 +1,12 @@
+[Unit]
+Description=CyberDeck OS Safe ZRAM LZ4 Swap (2 GiB RAM optimization)
+After=local-fs.target
+ConditionPathExists=/sys/block/zram0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cyberdeck-zram-setup
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

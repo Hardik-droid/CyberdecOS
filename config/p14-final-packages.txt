@@ -1,0 +1,24 @@
+# CyberDeck OS Phase 14 Consolidated Debian 13 (trixie) arm64 Package & Firmware Manifest
+#
+# Section 1: Already installed & verified in p14a-b01 (run 51412505612, 222 packages, 136.59 MiB tar.xz)
+#   systemd-sysv systemd udev dbus dbus-user-session libpam-runtime libpam-modules libpam-systemd
+#   cage seatd libwayland-client0 libwayland-server0 libwayland-egl1 libwayland-cursor0
+#   libinput10 libdrm2 libpixman-1-0 libegl-mesa0 libegl1 libgles2 mesa-libgallium
+#   foot fonts-dejavu-core fontconfig libfontconfig1 xkb-data libxkbcommon0
+#   e2fsprogs coreutils procps util-linux iproute2 iputils-ping ca-certificates kmod passwd bash
+#
+# Section 2: Phase 14D/14E/14F/14G additive package targets (for next rootfs refresh / online apt)
+# Graphics / compositor alternative (Phase 14D.2 evaluation):
+#   labwc wvkbd-mobintl
+# Lightweight desktop apps (Phase 14E, touch-friendly, zero GNOME/KDE/Electron):
+#   nano imv zathura netsurf-gtk
+# Connectivity & audio (Phase 14F — requires extracted/redistributable firmware):
+#   network-manager wpasupplicant bluez pipewire wireplumber alsa-utils
+#   firmware-qcom-soc  (check redistribution & extract unit-specific WCNSS_qcom_wlan_nv.bin separately)
+# Power & ZRAM (Phase 14G):
+#   zram-tools (optional; built-in cyberdeck-zram-setup.sh works without extra package)
+# Security / PAM auth helper for graphical lock screen:
+#   pamtester
+#
+# Section 3: Strictly EXCLUDED (forbidden in tablet rootfs)
+#   linux-image-* grub-* initramfs-tools-* gnome-* kde-* plasma-* electron-* xserver-xorg-*
