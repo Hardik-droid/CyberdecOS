@@ -119,7 +119,11 @@ class TestCddvDevdIntegration(unittest.TestCase):
             )
             assert proc.stdin and proc.stdout
             cli = cd.CddvClient(proc.stdout, proc.stdin, key)
-            cli.hello()
+            try:
+                cli.hello()
+            except Exception as exc:
+                err = proc.stderr.read().decode("utf-8", "replace") if proc.stderr else ""
+                self.fail(f"cyberdeck-devd HELLO failed: {exc}; rc={proc.poll()}; stderr={err!r}")
 
             # 1) Authenticated STATUS succeeds
             st, txt = cli.call_text(cd.OP_STATUS)

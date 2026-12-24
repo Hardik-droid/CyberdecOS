@@ -152,8 +152,10 @@ jobs:
 
           CYBERDECK_USB_RX_HOST_BIN=/tmp/cyberdeck-usb-rx-host \
             python3 -m unittest tests/vm/test_phase14b_ramboot.py -v 2>&1 | tee out-userspace/reports/p14b-tests.log
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /run/cyberdeck-rollback /run/cyberdeck-deploy
           CYBERDECK_DEVD_HOST_BIN=/tmp/cyberdeck-devd-host \
             python3 -m unittest tests/vm/test_phase14_final.py -v 2>&1 | tee out-userspace/reports/p14-final-tests.log
+          sudo rm -rf /run/cyberdeck-rollback /run/cyberdeck-deploy
           python3 -m unittest tests/vm/test_android_bootimg.py -v 2>&1 | tee out-userspace/reports/bootimg-tests.log
 
           aarch64-linux-gnu-gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -static \
@@ -366,7 +368,7 @@ jobs:
           manifest = {
               "schema_version": 1,
               "phase": "14-FINAL",
-              "build_id": "p14-final-b01",
+              "build_id": "p14-final-b02",
               "target": "tablet-tbx304l",
               "arch": "arm64",
               "kernel_features_added": ["ZRAM", "CRYPTO_LZ4", "USB_CONFIGFS_NCM", "USB_CONFIGFS_RNDIS", "INPUT_UINPUT", "CPU_FREQ", "PM_SLEEP", "FW_LOADER"],
