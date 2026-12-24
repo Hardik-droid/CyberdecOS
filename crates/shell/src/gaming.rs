@@ -32,7 +32,7 @@ pub enum EntryStatus {
 impl EntryStatus {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Ready => "READY",
+            Self::Ready => "Available",
             Self::Missing => "MISSING",
             Self::UnsupportedExtension => "UNSUPPORTED",
             Self::CoreUnavailable => "CORE N/A",

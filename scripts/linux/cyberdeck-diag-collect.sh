@@ -62,12 +62,22 @@ chmod 0750 "${OUT_DIR}"
     journalctl -n 40 --no-pager 2>/dev/null || true
     echo "=== DMESG (LAST 40) ==="
     dmesg 2>/dev/null | tail -n 40 || true
+    echo "=== PSTORE CRASH LOGS (LAST 60) ==="
+    if [ -d /sys/fs/pstore ]; then
+        for pf in /sys/fs/pstore/*; do
+            [ -r "${pf}" ] || continue
+            echo "--- ${pf##*/} ---"
+            tail -n 60 "${pf}" 2>/dev/null || true
+        done
+    else
+        echo "pstore not mounted"
+    fi
     echo "=== SESSION LOG (LAST 25) ==="
     tail -n 25 /home/cyber/.local/state/cyberdeck/session.log 2>/dev/null || true
-} | head -c "${MAX_BYTES}" > "${TMP_FILE}"
+} | tail -c "${MAX_BYTES}" > "${TMP_FILE}"
 
-# Redact any accidental credential/key strings before publishing.
-sed -i -E 's/(password|passwd|secret|dev\.key|hash)=([^ ]+)/\1=[REDACTED]/Ig' "${TMP_FILE}" 2>/dev/null || true
+# Redact any accidental credential/key/token strings before publishing.
+sed -i -E 's/(password|passwd|secret|dev\.key|dev_key|token|hash)=([^ ]+)/\1=[REDACTED]/Ig' "${TMP_FILE}" 2>/dev/null || true
 mv -f "${TMP_FILE}" "${OUT_FILE}"
 chmod 0640 "${OUT_FILE}"
 echo "DIAG_SNAPSHOT_WRITTEN=${OUT_FILE} bytes=$(wc -c < "${OUT_FILE}")"

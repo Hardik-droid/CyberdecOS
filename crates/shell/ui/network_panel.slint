@@ -63,7 +63,7 @@ export component NetworkPanel inherits Rectangle {
                     spacing: 12px;
                     Text { text: "D-Bus Provider:"; color: Theme.text-muted; font-size: 12px; }
                     Text { text: root.provider-name; color: root.wifi-available ? Theme.accent : Theme.warning; font-size: 12px; font-weight: 700; }
-                    Text { text: root.wifi-available ? "Wi-Fi: READY" : "Wi-Fi: UNAVAILABLE"; color: root.wifi-available ? Theme.accent : Theme.text-muted; font-size: 12px; }
+                    Text { text: root.wifi-available ? "Wi-Fi: Available" : "Wi-Fi: Unavailable"; color: root.wifi-available ? Theme.accent : Theme.text-muted; font-size: 12px; }
                 }
                 Text {
                     text: root.provider-detail;

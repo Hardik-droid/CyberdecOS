@@ -4,10 +4,13 @@
 Features (zero hardcoded artifact IDs or COM ports):
   - doctor   : Check Python, pyserial, ADB/Fastboot availability, and discovered artifacts.
   - prepare  : Auto-discover and SHA-256-verify boot image ZIP/img and Debian rootfs tar.xz.
-  - boot     : Temporary RAM boot (`fastboot boot <img >`) ONLY after explicit YES prompt.
-               NEVER runs `fastboot flash`, `erase`, `format`, or eMMC writes.
+               Rejects ZIP path traversal/symlinks and unverified standalone files unless
+               --expected-sha256 matches or --allow-unverified is explicitly passed.
+  - boot     : Temporary RAM boot (`fastboot boot <img>`) ONLY after SHA-256 verification
+               and explicit YES prompt. NEVER runs `fastboot flash`, `erase`, or eMMC writes.
   - transfer : Auto-detect CYBERDECK-RAMBOOT COM port (ignores Bluetooth) and send
-               staged 1K -> 1M -> 16M -> ROOTFS (+ optional salted hash) via CDFT v1.
+               staged 1K -> 1M -> 16M -> ROOTFS (+ optional salted hash PROVISION stage)
+               via CDFT v1.
   - dev      : Proxy authenticated CDDV v1 commands (status, health, logs, diagnose,
                list-apps, exec, restart-service, deploy, rollback) via cyberdeck_dev.py.
   - recover  : Print clear RAM-only recovery instructions.
@@ -16,12 +19,14 @@ Features (zero hardcoded artifact IDs or COM ports):
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -32,6 +37,9 @@ import zlib
 HERE = Path(__file__).resolve().parent
 SEARCH_DIRS = [HERE, Path.cwd(), Path.home() / "Downloads"]
 TARGET_ROOTFS_NAME = "rootfs-tablet-arm64.tar.xz"
+KNOWN_P14A_ROOTFS_SHA256 = "410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb"
+CRYPT_HASH_RE = re.compile(r"^\$(?:y|yescrypt|6|5)\$[A-Za-z0-9./$+=_-]{20,256}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def sha256_file(path: Path) -> str:
@@ -65,10 +73,86 @@ def discover_artifacts() -> tuple[Path | None, Path | None]:
             rootfs_candidates[0] if rootfs_candidates else None)
 
 
-def verify_and_extract_boot(src: Path, out_dir: Path) -> tuple[Path, str]:
+def _safe_zip_member(z: zipfile.ZipFile, member_name: str, out_dir: Path) -> Path:
+    """Validate ZIP member name against path traversal, drive prefixes, and symlinks."""
+    if not member_name or "\\" in member_name or member_name.startswith("/") or ":" in member_name:
+        raise ValueError(f"Unsafe ZIP member path rejected: {member_name!r}")
+    parts = member_name.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        raise ValueError(f"ZIP path traversal rejected: {member_name!r}")
+    info = z.getinfo(member_name)
+    mode = (info.external_attr >> 16) & 0o170000
+    if mode == stat.S_IFLNK:
+        raise ValueError(f"ZIP symlink rejected: {member_name!r}")
+    base = out_dir.resolve()
+    dest = (base / member_name).resolve()
+    if dest != base and base not in dest.parents:
+        raise ValueError(f"ZIP extraction escapes target directory: {member_name!r}")
+    return dest
+
+
+def _lookup_expected_sha256(path: Path) -> str | None:
+    """Find expected SHA-256 for a standalone file from sibling SHA256SUMS or manifest.json."""
+    name = path.name
+    sha_file = path.parent / "SHA256SUMS"
+    if sha_file.is_file():
+        for line in sha_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].lstrip("*") == name and SHA256_RE.match(parts[0].lower()):
+                return parts[0].lower()
+    manifest_file = path.parent / "manifest.json"
+    if manifest_file.is_file():
+        try:
+            manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+            if manifest.get("boot_image") == name and manifest.get("boot_image_sha256"):
+                cand = str(manifest["boot_image_sha256"]).lower()
+                if SHA256_RE.match(cand):
+                    return cand
+        except (ValueError, OSError):
+            pass
+    if name == TARGET_ROOTFS_NAME:
+        return KNOWN_P14A_ROOTFS_SHA256
+    return None
+
+
+def _verify_standalone_sha256(path: Path, expected_sha: str | None, allow_unverified: bool) -> str:
+    actual = sha256_file(path)
+    target = expected_sha.lower() if expected_sha else _lookup_expected_sha256(path)
+    if target:
+        if not SHA256_RE.match(target):
+            raise ValueError(f"Invalid expected SHA-256 format: {target!r}")
+        if actual != target:
+            raise ValueError(f"SHA-256 mismatch for {path.name}: expected {target}, got {actual}")
+        return actual
+    if not allow_unverified:
+        raise ValueError(
+            f"No SHA-256 checksum found for standalone {path.name}. "
+            "Supply SHA256SUMS/manifest.json, --expected-sha256, or explicit --allow-unverified."
+        )
+    return actual
+
+
+def _write_verified_file(dest: Path, data: bytes, expected_sha: str | None) -> str:
+    actual_sha = hashlib.sha256(data).hexdigest()
+    if not expected_sha or not SHA256_RE.match(expected_sha.lower()):
+        raise ValueError(f"Refusing to extract {dest.name} without valid SHA-256 entry in archive.")
+    if actual_sha != expected_sha.lower():
+        raise ValueError(f"SHA-256 mismatch for {dest.name}: expected {expected_sha}, got {actual_sha}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.is_symlink():
+        raise ValueError(f"Refusing to overwrite symlink destination: {dest}")
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, dest)
+    return actual_sha
+
+
+def verify_and_extract_boot(
+    src: Path, out_dir: Path, expected_sha: str | None = None, allow_unverified: bool = False
+) -> tuple[Path, str]:
     out_dir.mkdir(parents=True, exist_ok=True)
     if src.suffix.lower() == ".img":
-        digest = sha256_file(src)
+        digest = _verify_standalone_sha256(src, expected_sha, allow_unverified)
         return src, digest
     with zipfile.ZipFile(src) as z:
         names = z.namelist()
@@ -76,39 +160,42 @@ def verify_and_extract_boot(src: Path, out_dir: Path) -> tuple[Path, str]:
         img_name = manifest.get("boot_image") or next((n for n in names if n.endswith(".img")), None)
         if not img_name:
             raise ValueError(f"No .img found inside {src}")
-        expected_sha = manifest.get("boot_image_sha256")
-        if "SHA256SUMS" in names and not expected_sha:
+        img_path = _safe_zip_member(z, img_name, out_dir)
+        exp = expected_sha or manifest.get("boot_image_sha256")
+        if "SHA256SUMS" in names and not exp:
             for line in z.read("SHA256SUMS").decode("utf-8").splitlines():
                 parts = line.split()
                 if len(parts) == 2 and parts[1].lstrip("*") == img_name:
-                    expected_sha = parts[0]
-        img_path = out_dir / img_name
-        data = z.read(img_name)
-        actual_sha = hashlib.sha256(data).hexdigest()
-        if expected_sha and actual_sha != expected_sha.lower():
-            raise ValueError(f"SHA-256 mismatch for {img_name}: expected {expected_sha}, got {actual_sha}")
-        img_path.write_bytes(data)
+                    exp = parts[0]
+        if not exp and allow_unverified:
+            data = z.read(img_name)
+            actual = hashlib.sha256(data).hexdigest()
+            img_path.parent.mkdir(parents=True, exist_ok=True)
+            img_path.write_bytes(data)
+            return img_path, actual
+        actual_sha = _write_verified_file(img_path, z.read(img_name), exp)
         return img_path, actual_sha
 
 
-def verify_and_extract_rootfs(src: Path, out_dir: Path) -> tuple[Path, str]:
+def verify_and_extract_rootfs(
+    src: Path, out_dir: Path, expected_sha: str | None = None, allow_unverified: bool = False
+) -> tuple[Path, str]:
     out_dir.mkdir(parents=True, exist_ok=True)
     if src.name.endswith(".tar.xz"):
-        return src, sha256_file(src)
+        digest = _verify_standalone_sha256(src, expected_sha, allow_unverified)
+        return src, digest
     with zipfile.ZipFile(src) as z:
         names = z.namelist()
-        expected_sha = None
-        if "SHA256SUMS" in names:
+        exp = expected_sha
+        if "SHA256SUMS" in names and not exp:
             for line in z.read("SHA256SUMS").decode("utf-8").splitlines():
                 parts = line.split()
                 if len(parts) == 2 and parts[1].lstrip("*") == TARGET_ROOTFS_NAME:
-                    expected_sha = parts[0]
-        data = z.read(TARGET_ROOTFS_NAME)
-        actual_sha = hashlib.sha256(data).hexdigest()
-        if expected_sha and actual_sha != expected_sha.lower():
-            raise ValueError(f"SHA-256 mismatch for {TARGET_ROOTFS_NAME}: expected {expected_sha}, got {actual_sha}")
-        out_path = out_dir / TARGET_ROOTFS_NAME
-        out_path.write_bytes(data)
+                    exp = parts[0]
+        if not exp:
+            exp = KNOWN_P14A_ROOTFS_SHA256
+        out_path = _safe_zip_member(z, TARGET_ROOTFS_NAME, out_dir)
+        actual_sha = _write_verified_file(out_path, z.read(TARGET_ROOTFS_NAME), exp)
         return out_path, actual_sha
 
 
@@ -207,6 +294,19 @@ def print_recovery() -> None:
     )
 
 
+def read_validated_provision_payload(hash_file: Path | None) -> bytes | None:
+    """Read and validate a salted Linux crypt hash for optional CDFT PROVISION (stage 5).
+
+    Never logs or transmits plaintext passwords.
+    """
+    if hash_file is None:
+        return None
+    raw = hash_file.read_text(encoding="utf-8").strip()
+    if not CRYPT_HASH_RE.match(raw):
+        raise ValueError("Invalid salted crypt hash format (expected $6$/$5$/$y$ hash).")
+    return (raw + "\n").encode("ascii")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="CyberDeck OS Phase 14 Unified Windows Launcher")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -214,12 +314,21 @@ def main() -> int:
     p_prep = sub.add_parser("prepare")
     p_prep.add_argument("--boot", type=Path, default=None)
     p_prep.add_argument("--rootfs", type=Path, default=None)
+    p_prep.add_argument("--expected-boot-sha256", default=None)
+    p_prep.add_argument("--expected-rootfs-sha256", default=None)
+    p_prep.add_argument("--allow-unverified", action="store_true")
     p_prep.add_argument("--out", type=Path, default=HERE / "p14-ready")
     p_boot = sub.add_parser("boot")
     p_boot.add_argument("--image", type=Path, default=None)
+    p_boot.add_argument("--expected-sha256", default=None)
+    p_boot.add_argument("--allow-unverified", action="store_true")
     p_tr = sub.add_parser("transfer")
     p_tr.add_argument("--port", default="")
     p_tr.add_argument("--rootfs", type=Path, default=None)
+    p_tr.add_argument("--expected-sha256", default=None)
+    p_tr.add_argument("--allow-unverified", action="store_true")
+    p_tr.add_argument("--provision-hash-file", type=Path, default=None,
+                      help="Optional file containing salted $6$/$5$/$y$ crypt hash for CDFT stage 5")
     p_dev = sub.add_parser("dev")
     p_dev.add_argument("dev_args", nargs=argparse.REMAINDER)
     sub.add_parser("recover")
@@ -249,8 +358,8 @@ def main() -> int:
         r_src = args.rootfs or d_root
         if not b_src or not r_src:
             sys.exit("STOP: Missing boot image or rootfs. Pass --boot and --rootfs or place beside Phase14Final.py.")
-        b_out, b_sha = verify_and_extract_boot(b_src, args.out)
-        r_out, r_sha = verify_and_extract_rootfs(r_src, args.out)
+        b_out, b_sha = verify_and_extract_boot(b_src, args.out, args.expected_boot_sha256, args.allow_unverified)
+        r_out, r_sha = verify_and_extract_rootfs(r_src, args.out, args.expected_rootfs_sha256, args.allow_unverified)
         print(f"READY boot={b_out} sha256={b_sha}")
         print(f"READY rootfs={r_out} sha256={r_sha}")
         return 0
@@ -263,6 +372,8 @@ def main() -> int:
         img = args.image or d_boot
         if not img or img.suffix.lower() != ".img":
             sys.exit("STOP: Pass --image <verified.img> (run 'prepare' first if using a ZIP).")
+        digest = _verify_standalone_sha256(img, args.expected_sha256, args.allow_unverified)
+        print(f"Verified SHA-256: {digest}")
         print(f"About to run TEMPORARY RAM BOOT ONLY (NO FLASH, NO eMMC WRITE):\n  {fb} boot {img}")
         ans = input("Type YES to confirm temporary RAM boot: ").strip()
         if ans != "YES":
@@ -278,20 +389,29 @@ def main() -> int:
         if not r_src:
             sys.exit("STOP: Missing rootfs tar.xz or ZIP.")
         if r_src.suffix.lower() == ".zip":
-            r_src, _ = verify_and_extract_rootfs(r_src, HERE / "p14-ready")
+            r_src, _ = verify_and_extract_rootfs(r_src, HERE / "p14-ready", args.expected_sha256, args.allow_unverified)
+        else:
+            _verify_standalone_sha256(r_src, args.expected_sha256, args.allow_unverified)
+        prov_payload = read_validated_provision_payload(args.provision_hash_file)
+        if prov_payload is not None:
+            _ = getpass.getpass("Press Enter to authorize sending salted hash for user 'cyber': ")
         root_bytes = r_src.read_bytes()
         port = args.port or find_com_port_by_serial("CYBERDECK-RAMBOOT", wait_secs=240)
         print(f"Opening {port} for CDFT v1 staged transfer ({len(root_bytes)} byte rootfs)...")
         with serial.Serial(port, 115200, timeout=45, write_timeout=15) as link:
             link.dtr = link.rts = True
-            for sid, name, buf in [
-                (1, "1K", det_pattern(1024)),
-                (2, "1M", det_pattern(1024 * 1024)),
-                (3, "16M", det_pattern(16 * 1024 * 1024)),
-                (4, "ROOTFS", root_bytes),
+            rootfs_flags = 0x01 if prov_payload is not None else 0x00
+            for sid, name, buf, flags in [
+                (1, "1K", det_pattern(1024), 0),
+                (2, "1M", det_pattern(1024 * 1024), 0),
+                (3, "16M", det_pattern(16 * 1024 * 1024), 0),
+                (4, "ROOTFS", root_bytes, rootfs_flags),
             ]:
                 time.sleep(0.5)
-                cdft_send(link, sid, name, buf)
+                cdft_send(link, sid, name, buf, flags=flags)
+            if prov_payload is not None:
+                time.sleep(0.5)
+                cdft_send(link, 5, "PROVISION", prov_payload, flags=0)
         print("Transfer complete! Tablet will extract and switch_root into Debian.")
         return 0
 

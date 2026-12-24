@@ -166,8 +166,82 @@ class TestCddvDevdIntegration(unittest.TestCase):
             self.assertEqual(st, 0)
             self.assertIn("cyberdeck_shell=", txt)
 
+            # 8) Corrupt deploy SHA-256 rejected cleanly & rollback with no backup fails cleanly
+            st, _ = cli._exchange(cd.OP_DEPLOY_BEGIN, b"cyberdeck-shell:8")
+            if st == 0:
+                st_d, _ = cli._exchange(cd.OP_DEPLOY_DATA, b"NOTANELF")
+                self.assertEqual(st_d, 0)
+                st_c, _ = cli._exchange(cd.OP_DEPLOY_COMMIT, b"0" * 64)
+                self.assertEqual(st_c, 8)  # ST_VERIFY_FAIL
+            st_rb, _ = cli._exchange(cd.OP_ROLLBACK, b"")
+            self.assertEqual(st_rb, 6)  # ST_IO_ERR when no prior rollback exists
+
+            # 9) OP_LOGS returns bounded recent bytes even when snapshot is absent/present
+            st_l, txt_l = cli.call_text(cd.OP_LOGS)
+            self.assertEqual(st_l, 0)
+            self.assertTrue(len(txt_l) > 0)
+
             proc.stdin.close()
             self.assertEqual(proc.wait(timeout=5), 0)
+
+
+class TestPhase14FinalLauncherSecurity(unittest.TestCase):
+    def test_zip_traversal_symlink_and_unverified_standalone_rejected(self) -> None:
+        import zipfile
+        sys.path.insert(0, str(REPO_ROOT / "scripts" / "windows"))
+        import Phase14Final as p14  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # 1) Path traversal inside ZIP rejected
+            bad_zip = td / "bad-trav.zip"
+            with zipfile.ZipFile(bad_zip, "w") as z:
+                z.writestr("../evil.img", b"BAD")
+            with self.assertRaises(ValueError):
+                p14.verify_and_extract_boot(bad_zip, td / "out1")
+
+            # 2) Symlink member inside ZIP rejected
+            sym_zip = td / "bad-sym.zip"
+            with zipfile.ZipFile(sym_zip, "w") as z:
+                zi = zipfile.ZipInfo("cyberdeck.img")
+                zi.external_attr = (0o120777 << 16)
+                z.writestr(zi, "/etc/passwd")
+            with self.assertRaises(ValueError):
+                p14.verify_and_extract_boot(sym_zip, td / "out2")
+
+            # 3) Standalone .img without checksum rejected by default
+            bare = td / "standalone.img"
+            bare.write_bytes(b"IMGDATA")
+            with self.assertRaises(ValueError):
+                p14.verify_and_extract_boot(bare, td / "out3")
+
+            # 4) Standalone .img WITH matching SHA256SUMS passes
+            digest = hashlib.sha256(b"IMGDATA").hexdigest()
+            (td / "SHA256SUMS").write_text(f"{digest}  standalone.img\n", encoding="utf-8")
+            out_p, got = p14.verify_and_extract_boot(bare, td / "out4")
+            self.assertEqual(out_p, bare)
+            self.assertEqual(got, digest)
+
+            # 5) Invalid PROVISION crypt hash rejected
+            bad_hash = td / "bad.hash"
+            bad_hash.write_text("plaintext-password\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                p14.read_validated_provision_payload(bad_hash)
+
+            good_hash = td / "good.hash"
+            hval = "$6$saltsalt$0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ./01"
+            good_hash.write_text(hval + "\n", encoding="utf-8")
+            self.assertEqual(p14.read_validated_provision_payload(good_hash), (hval + "\n").encode("ascii"))
+
+    def test_power_helper_rejects_invalid_inputs_safely(self) -> None:
+        if NON_WSL_BASH is None:
+            self.skipTest("Non-WSL bash not available")
+        res = subprocess.run([NON_WSL_BASH, str(PWR_SH), "set-profile", "turbo-oc"], capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(res.returncode, 0)
+        res2 = subprocess.run([NON_WSL_BASH, str(PWR_SH), "set-brightness", "999"], capture_output=True, text=True, timeout=15)
+        self.assertNotEqual(res2.returncode, 0)
+        res3 = subprocess.run([NON_WSL_BASH, str(PWR_SH), "status"], capture_output=True, text=True, timeout=15)
+        self.assertEqual(res3.returncode, 0)
 
 
 if __name__ == "__main__":

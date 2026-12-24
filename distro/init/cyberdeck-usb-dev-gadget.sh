@@ -65,10 +65,42 @@ mkdir -p "${GADGET_DIR}/functions/acm.gs0"
 if [ ! -e "${GADGET_DIR}/configs/c.1/acm.gs0" ]; then
     ln -s "${GADGET_DIR}/functions/acm.gs0" "${GADGET_DIR}/configs/c.1/acm.gs0"
 fi
-printf '%s\n' "${UDC_NAME}" > "${GADGET_DIR}/UDC"
+
+# Best-effort CDC-NCM USB Ethernet coexistence alongside ACM (Windows 11 inbox WINNCM).
+# If the kernel/UDC rejects composite binding, fall back cleanly to ACM-only.
+NCM_BOUND=0
+if mkdir -p "${GADGET_DIR}/functions/ncm.usb0" 2>/dev/null; then
+    mkdir -p "${GADGET_DIR}/os_desc"
+    printf '%s\n' "1" > "${GADGET_DIR}/os_desc/use" 2>/dev/null || true
+    printf '%s\n' "0xcd" > "${GADGET_DIR}/os_desc/b_vendor_code" 2>/dev/null || true
+    printf '%s\n' "MSFT100" > "${GADGET_DIR}/os_desc/qw_sign" 2>/dev/null || true
+    mkdir -p "${GADGET_DIR}/functions/ncm.usb0/os_desc/interface.ncm"
+    printf '%s\n' "WINNCM" > "${GADGET_DIR}/functions/ncm.usb0/os_desc/interface.ncm/compatible_id" 2>/dev/null || true
+    if [ ! -e "${GADGET_DIR}/configs/c.1/ncm.usb0" ]; then
+        ln -s "${GADGET_DIR}/functions/ncm.usb0" "${GADGET_DIR}/configs/c.1/ncm.usb0" 2>/dev/null || true
+    fi
+    if [ ! -e "${GADGET_DIR}/os_desc/c.1" ]; then
+        ln -s "${GADGET_DIR}/configs/c.1" "${GADGET_DIR}/os_desc/c.1" 2>/dev/null || true
+    fi
+    NCM_BOUND=1
+fi
+
+if ! printf '%s\n' "${UDC_NAME}" > "${GADGET_DIR}/UDC" 2>/dev/null; then
+    # Fall back to ACM-only if composite NCM+ACM bind failed.
+    rm -f "${GADGET_DIR}/os_desc/c.1" "${GADGET_DIR}/configs/c.1/ncm.usb0" 2>/dev/null || true
+    printf '%s\n' "0" > "${GADGET_DIR}/os_desc/use" 2>/dev/null || true
+    NCM_BOUND=0
+    printf '%s\n' "${UDC_NAME}" > "${GADGET_DIR}/UDC"
+fi
+
+# Bring up private link-local interface only if NCM bound cleanly.
+if [ "${NCM_BOUND}" -eq 1 ] && [ -d /sys/class/net/usb0 ] && command -v ip >/dev/null 2>&1; then
+    ip addr replace 10.77.0.2/30 dev usb0 2>/dev/null || true
+    ip link set usb0 up 2>/dev/null || true
+fi
 
 for i in 1 2 3 4 5 6 7 8 9 10; do
     [ -c /dev/ttyGS0 ] && break
     sleep 1
 done
-echo "CYBERDECK_USB_DEV_GADGET=ACTIVE udc=${UDC_NAME} serial=CYBERDECK-DEV"
+echo "CYBERDECK_USB_DEV_GADGET=ACTIVE udc=${UDC_NAME} serial=CYBERDECK-DEV ncm=${NCM_BOUND}"

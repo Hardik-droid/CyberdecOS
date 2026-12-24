@@ -450,11 +450,44 @@ pub fn read_temperature_celsius(
     }
 }
 
+/// Reads aggregate system battery charging status (for example `Charging`,
+/// `Discharging`, `Full`, `Not charging`) from `/sys/class/power_supply`.
+pub fn read_battery_status(source: &SystemSource) -> Result<Option<String>, TelemetryError> {
+    let dir = "sys/class/power_supply";
+    let entries = match source.list_dir_names(dir) {
+        Ok(list) => list,
+        Err(err) if err.kind == ErrorKind::Absent => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    for name in entries {
+        if !is_safe_sysfs_name(&name) {
+            continue;
+        }
+        let type_path = format!("{dir}/{name}/type");
+        let Ok(st_type) = source.read_bounded_utf8(&type_path, MAX_SYS_FILE_BYTES) else {
+            continue;
+        };
+        if st_type.trim() != "Battery" {
+            continue;
+        }
+        let status_path = format!("{dir}/{name}/status");
+        if let Ok(raw) = source.read_bounded_utf8(&status_path, MAX_SYS_FILE_BYTES) {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && trimmed.len() <= 32 {
+                return Ok(Some(trimmed.to_string()));
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn thermal_zone_priority(zone_type: &str) -> Option<u8> {
     match zone_type {
-        "x86_pkg_temp" | "coretemp" | "k10temp" | "cpu-thermal" | "cpu_thermal" | "soc-thermal"
-        | "soc_thermal" => Some(1),
+        "x86_pkg_temp" | "coretemp" | "k10temp" | "cpu-thermal" | "cpu_thermal"
+        | "cpu0-thermal" | "cpu1-thermal" | "cpu2-thermal" | "cpu3-thermal"
+        | "soc-thermal" | "soc_thermal" | "gpu-thermal" => Some(1),
         "acpitz" => Some(2),
+        t if t.starts_with("tsens_tz_sensor") || t.starts_with("aoss-") => Some(2),
         _ => None,
     }
 }

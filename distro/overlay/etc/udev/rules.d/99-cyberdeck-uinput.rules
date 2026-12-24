@@ -1,0 +1,3 @@
+# CyberDeck OS Phase 14D: Restrict /dev/uinput to authorized input group only.
+# Never world-writable. Used only by audited virtual-keyboard fallback backends.
+KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"

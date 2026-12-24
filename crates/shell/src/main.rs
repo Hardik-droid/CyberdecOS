@@ -108,6 +108,8 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
     let game_resolved: Arc<Mutex<Vec<ResolvedGameEntry>>> = Arc::new(Mutex::new(Vec::new()));
     let term_session = Arc::new(Mutex::new(TerminalSession::new()));
     let term_input = Arc::new(Mutex::new(String::new()));
+    let files_name_input = Arc::new(Mutex::new(String::new()));
+    let files_selected_idx: Arc<Mutex<Option<usize>>> = Arc::new(Mutex::new(None));
     let shell_kb = Arc::new(Mutex::new(KeyboardState::new()));
 
     {
@@ -449,15 +451,22 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
         let shell_kb = Arc::clone(&shell_kb);
         let term_input = Arc::clone(&term_input);
         let term_session = Arc::clone(&term_session);
+        let files_name_input = Arc::clone(&files_name_input);
         ui.on_kb_text(move |txt| {
             if let Some(ui) = ui_weak.upgrade() {
                 let mut kb = shell_kb.lock().unwrap_or_else(|e| e.into_inner());
                 let out = kb.press_key(KeyKind::Char, txt.as_str());
-                let mut inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
-                kb.apply_to_buffer(&mut inp, &out);
+                if ui.get_active_view().as_str() == "files" {
+                    let mut fi = files_name_input.lock().unwrap_or_else(|e| e.into_inner());
+                    kb.apply_to_buffer(&mut fi, &out);
+                    ui.set_files_name_input(SharedString::from(fi.as_str()));
+                } else {
+                    let mut inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                    kb.apply_to_buffer(&mut inp, &out);
+                    let ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                    sync_terminal_ui(&ui, &ts, &inp);
+                }
                 sync_shell_kb_ui(&ui, &kb);
-                let ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
-                sync_terminal_ui(&ui, &ts, &inp);
             }
         });
     }
@@ -526,7 +535,27 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     {
-        ui.on_kb_backspace_hold(|_| {});
+        let ui_weak = ui.as_weak();
+        let shell_kb = Arc::clone(&shell_kb);
+        let term_input = Arc::clone(&term_input);
+        let term_session = Arc::clone(&term_session);
+        let files_name_input = Arc::clone(&files_name_input);
+        ui.on_kb_backspace_hold(move |active| {
+            if !active { return; }
+            if let Some(ui) = ui_weak.upgrade() {
+                let mut kb = shell_kb.lock().unwrap_or_else(|e| e.into_inner());
+                if ui.get_active_view().as_str() == "files" {
+                    let mut fi = files_name_input.lock().unwrap_or_else(|e| e.into_inner());
+                    kb.apply_to_buffer(&mut fi, &KeyOutput::Backspace);
+                    ui.set_files_name_input(SharedString::from(fi.as_str()));
+                } else {
+                    let mut inp = term_input.lock().unwrap_or_else(|e| e.into_inner());
+                    kb.apply_to_buffer(&mut inp, &KeyOutput::Backspace);
+                    let ts = term_session.lock().unwrap_or_else(|e| e.into_inner());
+                    sync_terminal_ui(&ui, &ts, &inp);
+                }
+            }
+        });
     }
     {
         let ui_weak = ui.as_weak();
@@ -650,14 +679,31 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
         let ui_weak = ui.as_weak();
         let current_dir = Arc::clone(&current_dir);
         let current_entries = Arc::clone(&current_entries);
+        let files_selected_idx = Arc::clone(&files_selected_idx);
+        let files_name_input = Arc::clone(&files_name_input);
         ui.on_files_entry_clicked(move |idx| {
             let Some(ui) = ui_weak.upgrade() else { return };
             let Ok(i) = usize::try_from(idx) else { return };
-            let target = {
+            let prev_sel = *files_selected_idx.lock().unwrap_or_else(|e| e.into_inner());
+            let (is_dir, dir_opt, entry_name) = {
                 let entries = current_entries.lock().unwrap_or_else(|e| e.into_inner());
-                entries.get(i).filter(|e| e.is_dir).map(|e| e.path.clone())
+                match entries.get(i) {
+                    Some(e) => (e.is_dir, e.is_dir.then(|| e.path.clone()), e.name.clone()),
+                    None => return,
+                }
             };
-            if let Some(dir) = target {
+            // First tap selects item for CRUD actions; second tap on a folder opens it.
+            if prev_sel != Some(i) || !is_dir {
+                *files_selected_idx.lock().unwrap_or_else(|e| e.into_inner()) = Some(i);
+                ui.set_files_selected_index(idx);
+                *files_name_input.lock().unwrap_or_else(|e| e.into_inner()) = entry_name.clone();
+                ui.set_files_name_input(SharedString::from(entry_name.as_str()));
+                ui.set_files_status_text(SharedString::from(format!("Selected: {entry_name}")));
+                return;
+            }
+            if let Some(dir) = dir_opt {
+                *files_selected_idx.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                ui.set_files_selected_index(-1);
                 *current_dir.lock().unwrap_or_else(|e| e.into_inner()) = dir.clone();
                 ui.set_files_current_path(SharedString::from(dir.display().to_string()));
                 match list_directory(&dir) {
@@ -687,6 +733,120 @@ fn run_shell(view: ShellView) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        let current_dir = Arc::clone(&current_dir);
+        let current_entries = Arc::clone(&current_entries);
+        let files_name_input = Arc::clone(&files_name_input);
+        let files_selected_idx = Arc::clone(&files_selected_idx);
+        let refresh_files = {
+            let ui_weak = ui_weak.clone();
+            let current_dir = Arc::clone(&current_dir);
+            let current_entries = Arc::clone(&current_entries);
+            let files_selected_idx = Arc::clone(&files_selected_idx);
+            move |msg: String| {
+                let Some(ui) = ui_weak.upgrade() else { return };
+                let dir = current_dir.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if let Ok(list) = list_directory(&dir) {
+                    let rows: Vec<FileRowData> = list
+                        .iter()
+                        .map(|e| FileRowData {
+                            name: SharedString::from(e.name.as_str()),
+                            kind_label: SharedString::from(if e.is_dir { "DIR" } else { "FILE" }),
+                            size_text: SharedString::from(if e.is_dir { "-".to_owned() } else { format_bytes(Some(e.size_bytes)) }),
+                            is_dir: e.is_dir,
+                        })
+                        .collect();
+                    *current_entries.lock().unwrap_or_else(|e| e.into_inner()) = list;
+                    ui.set_file_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+                }
+                *files_selected_idx.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                ui.set_files_selected_index(-1);
+                ui.set_files_status_text(SharedString::from(msg));
+            }
+        };
+        let delete_armed: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        {
+            let current_dir = Arc::clone(&current_dir);
+            let files_name_input = Arc::clone(&files_name_input);
+            let rf = refresh_files.clone();
+            ui.on_files_create_folder(move || {
+                let base = current_dir.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let name = files_name_input.lock().unwrap_or_else(|e| e.into_inner()).trim().to_owned();
+                if name.is_empty() { rf("Enter folder name using KB first.".to_owned()); return; }
+                match cyberdeck_shell::files::create_directory(&base, "", &name) {
+                    Ok(_) => rf(format!("Created folder: {name}")),
+                    Err(e) => rf(e.to_string()),
+                }
+            });
+        }
+        {
+            let current_dir = Arc::clone(&current_dir);
+            let current_entries = Arc::clone(&current_entries);
+            let files_selected_idx = Arc::clone(&files_selected_idx);
+            let files_name_input = Arc::clone(&files_name_input);
+            let rf = refresh_files.clone();
+            ui.on_files_rename_selected(move || {
+                let base = current_dir.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let sel = *files_selected_idx.lock().unwrap_or_else(|e| e.into_inner());
+                let new_name = files_name_input.lock().unwrap_or_else(|e| e.into_inner()).trim().to_owned();
+                let Some(old_name) = sel.and_then(|i| current_entries.lock().unwrap_or_else(|e| e.into_inner()).get(i).map(|e| e.name.clone())) else {
+                    rf("Select an item first.".to_owned()); return;
+                };
+                match cyberdeck_shell::files::rename_entry(&base, &old_name, &new_name) {
+                    Ok(_) => rf(format!("Renamed to: {new_name}")),
+                    Err(e) => rf(e.to_string()),
+                }
+            });
+        }
+        {
+            let current_dir = Arc::clone(&current_dir);
+            let current_entries = Arc::clone(&current_entries);
+            let files_selected_idx = Arc::clone(&files_selected_idx);
+            let rf = refresh_files.clone();
+            ui.on_files_copy_selected(move || {
+                let base = current_dir.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let sel = *files_selected_idx.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(ent) = sel.and_then(|i| current_entries.lock().unwrap_or_else(|e| e.into_inner()).get(i).cloned()) else {
+                    rf("Select a file first.".to_owned()); return;
+                };
+                if ent.is_dir { rf("Copy supports files only.".to_owned()); return; }
+                let dst_name = format!("{}.copy", ent.name);
+                match cyberdeck_shell::files::copy_file_managed(&base, &ent.name, &dst_name) {
+                    Ok(_) => rf(format!("Copied to: {dst_name}")),
+                    Err(e) => rf(e.to_string()),
+                }
+            });
+        }
+        {
+            let ui_weak_d = ui_weak.clone();
+            let current_dir = Arc::clone(&current_dir);
+            let current_entries = Arc::clone(&current_entries);
+            let files_selected_idx = Arc::clone(&files_selected_idx);
+            let delete_armed = Arc::clone(&delete_armed);
+            let rf = refresh_files;
+            ui.on_files_delete_selected(move || {
+                let base = current_dir.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let sel = *files_selected_idx.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(ent) = sel.and_then(|i| current_entries.lock().unwrap_or_else(|e| e.into_inner()).get(i).cloned()) else {
+                    rf("Select an item first.".to_owned()); return;
+                };
+                let armed = delete_armed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if armed.as_deref() != Some(ent.name.as_str()) {
+                    *delete_armed.lock().unwrap_or_else(|e| e.into_inner()) = Some(ent.name.clone());
+                    if let Some(ui) = ui_weak_d.upgrade() {
+                        ui.set_files_status_text(SharedString::from(format!("Tap Delete again to confirm: {}", ent.name)));
+                    }
+                    return;
+                }
+                *delete_armed.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                match cyberdeck_shell::files::delete_entry_managed(&base, &ent.name, true) {
+                    Ok(_) => rf(format!("Deleted: {}", ent.name)),
+                    Err(e) => rf(e.to_string()),
+                }
+            });
+        }
     }
     {
         let ui_weak = ui.as_weak();
@@ -1203,7 +1363,11 @@ fn refresh_diagnostics_ui(ui: &CyberDeckShell) {
     let drm_ok = std::path::Path::new("/dev/dri/card0").exists();
     ui.set_diag_drm_status(SharedString::from(if drm_ok { "card0 OK (sw)" } else { "NO DRM" }));
     let usb_ok = std::path::Path::new("/run/cyberdeck-dev/dev.key").exists();
-    ui.set_diag_usb_status(SharedString::from(if usb_ok { "DEV KEY READY" } else { "DISABLED" }));
+    ui.set_diag_usb_status(SharedString::from(if usb_ok {
+        "Key present (verify gadget bind)"
+    } else {
+        "Disabled"
+    }));
     let mem = std::fs::read_to_string("/proc/meminfo")
         .ok()
         .and_then(|s| s.lines().find(|l| l.starts_with("MemAvailable:")).map(str::to_owned))

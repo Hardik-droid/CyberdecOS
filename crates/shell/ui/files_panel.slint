@@ -10,12 +10,19 @@ export struct FileRowData {
 export component FilesPanel inherits Rectangle {
     in property <string> current-path: "";
     in property <string> status-text: "";
+    in property <string> name-input: "";
+    in property <int> selected-index: -1;
     in property <[FileRowData]> entries;
 
     callback navigate-up();
     callback open-home();
     callback open-managed(string);
     callback entry-clicked(int);
+    callback create-folder();
+    callback rename-selected();
+    callback copy-selected();
+    callback delete-selected();
+    callback toggle-keyboard();
     callback open-terminal-here();
     callback back-overview();
 
@@ -141,6 +148,79 @@ export component FilesPanel inherits Rectangle {
             }
         }
 
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                height: 38px;
+                horizontal-stretch: 1;
+                background: Theme.bg;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Text {
+                        text: root.name-input != "" ? root.name-input : "Tap KB to enter folder/new name";
+                        color: root.name-input != "" ? Theme.text : Theme.text-muted;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+            Rectangle {
+                height: 38px;
+                min-width: 52px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "KB"; color: Theme.text; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.toggle-keyboard(); } }
+            }
+            Rectangle {
+                height: 38px;
+                min-width: 82px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "+ Folder"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.create-folder(); } }
+            }
+            Rectangle {
+                height: 38px;
+                min-width: 72px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Rename"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.rename-selected(); } }
+            }
+            Rectangle {
+                height: 38px;
+                min-width: 60px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Copy"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.copy-selected(); } }
+            }
+            Rectangle {
+                height: 38px;
+                min-width: 68px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.warning;
+                border-radius: 3px;
+                Text { text: "Delete"; color: Theme.warning; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.delete-selected(); } }
+            }
+        }
+
         Flickable {
             vertical-stretch: 1;
             content-height: entries.length * 46px;
@@ -148,9 +228,9 @@ export component FilesPanel inherits Rectangle {
                 spacing: 2px;
                 for entry[idx] in root.entries : Rectangle {
                     height: 44px;
-                    background: Theme.surface-raised;
+                    background: idx == root.selected-index ? Theme.border-control : Theme.surface-raised;
                     border-width: 1px;
-                    border-color: Theme.border;
+                    border-color: idx == root.selected-index ? Theme.accent : Theme.border;
                     border-radius: 3px;
                     HorizontalLayout {
                         padding-left: 12px;

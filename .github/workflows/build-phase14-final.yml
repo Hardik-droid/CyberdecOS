@@ -42,7 +42,7 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu bc bison flex \
-            libssl-dev libelf-dev device-tree-compiler cpio gzip curl xz-utils python3 file
+            libssl-dev libelf-dev device-tree-compiler cpio gzip curl xz-utils python3 file kmod
 
       - name: Fetch pinned msm89x7-mainline/linux (ff52314fba7f37c54a1d859572ead3784be6e241)
         shell: bash
@@ -98,10 +98,28 @@ jobs:
           set -euo pipefail
           KSRC="/tmp/linux-msm89x7"
           KBUILD="/tmp/kbuild-p14-final"
-          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image.gz
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image.gz modules
           cp "${KBUILD}/arch/arm64/boot/Image.gz" out-kernel/Image.gz
           cat out-kernel/Image.gz out-kernel/msm8917-lenovo-tbx304l-cyberdeck.dtb > out-kernel/Image.gz-dtb
-          (cd out-kernel && sha256sum Image.gz msm8917-lenovo-tbx304l-cyberdeck.dtb Image.gz-dtb > SHA256SUMS)
+
+          # Package matching ARM64 kernel modules + depmod metadata + vermagic audit
+          MOD_STAGE="/tmp/p14-final-modules"
+          rm -rf "${MOD_STAGE}" && mkdir -p "${MOD_STAGE}"
+          KREL="$(make -s -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)"
+          echo "${KREL}" > out-kernel/reports/kernel-release.txt
+          make -C "${KSRC}" O="${KBUILD}" ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- INSTALL_MOD_PATH="${MOD_STAGE}" INSTALL_MOD_STRIP=1 modules_install
+          if command -v depmod >/dev/null 2>&1; then
+            depmod -b "${MOD_STAGE}" "${KREL}"
+          fi
+          find "${MOD_STAGE}/lib/modules/${KREL}" -name '*.ko*' | sort > out-kernel/reports/modules-list.txt
+          # Verify vermagic matches kernel release on sampled module if any modules were built
+          FIRST_KO="$(head -n 1 out-kernel/reports/modules-list.txt || true)"
+          if [ -n "${FIRST_KO}" ] && command -v modinfo >/dev/null 2>&1; then
+            modinfo -F vermagic "${FIRST_KO}" | tee out-kernel/reports/module-vermagic.txt
+            grep -qF "${KREL}" out-kernel/reports/module-vermagic.txt
+          fi
+          (cd "${MOD_STAGE}" && tar -cJf "${OLDPWD}/out-kernel/modules-${KREL}.tar.xz" lib/modules)
+          (cd out-kernel && sha256sum Image.gz msm8917-lenovo-tbx304l-cyberdeck.dtb Image.gz-dtb "modules-${KREL}.tar.xz" > SHA256SUMS)
 
       - name: Upload consolidated kernel artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -368,7 +386,7 @@ jobs:
           manifest = {
               "schema_version": 1,
               "phase": "14-FINAL",
-              "build_id": "p14-final-b02",
+              "build_id": "p14-final-b03",
               "target": "tablet-tbx304l",
               "arch": "arm64",
               "kernel_features_added": ["ZRAM", "CRYPTO_LZ4", "USB_CONFIGFS_NCM", "USB_CONFIGFS_RNDIS", "INPUT_UINPUT", "CPU_FREQ", "PM_SLEEP", "FW_LOADER"],

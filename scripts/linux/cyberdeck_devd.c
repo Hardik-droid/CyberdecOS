@@ -437,6 +437,84 @@ static int read_file_bounded(const char *path, char *out, size_t cap) {
     return (int)got;
 }
 
+static int read_file_tail_bounded(const char *path, char *out, size_t cap) {
+    int fd = open(path, O_RDONLY | O_NOFOLLOW);
+    struct stat st;
+    off_t start = 0;
+    size_t got = 0;
+    ssize_t r;
+    if (fd < 0) { return -errno; }
+    if (fstat(fd, &st) == 0 && st.st_size > 0 && (uint64_t)st.st_size > (uint64_t)(cap - 1u)) {
+        start = st.st_size - (off_t)(cap - 1u);
+        if (lseek(fd, start, SEEK_SET) < 0) {
+            (void)close(fd);
+            return -EIO;
+        }
+    }
+    while (got + 1u < cap) {
+        r = read(fd, out + got, cap - 1u - got);
+        if (r < 0) { if (errno == EINTR) { continue; } (void)close(fd); return -EIO; }
+        if (r == 0) { break; }
+        got += (size_t)r;
+    }
+    out[got] = '\0';
+    (void)close(fd);
+    return (int)got;
+}
+
+static const char *deploy_unit_for_id(const char *id) {
+    if (strcmp(id, "cyberdeckd") == 0) { return "cyberdeck-daemon.service"; }
+    if (strcmp(id, "cyberdeck-shell") == 0) { return "cyberdeck-desktop-autostart.service"; }
+    return NULL;
+}
+
+static int save_rollback_meta(const char *dst, const char *bak, int mode_oct) {
+    char tmp[PATH_MAX];
+    char meta[PATH_MAX];
+    int fd, n;
+    size_t rl = strlen(ROLLBACK_DIR);
+    if (rl + 20u >= sizeof(tmp)) { return -ENAMETOOLONG; }
+    memcpy(tmp, ROLLBACK_DIR, rl);
+    memcpy(tmp + rl, "/state.meta.tmp", 16u);
+    memcpy(meta, ROLLBACK_DIR, rl);
+    memcpy(meta + rl, "/state.meta", 12u);
+    {
+        char line[PATH_MAX + 512];
+        n = snprintf(line, sizeof(line), "%s\n%s\n%o\n", dst, bak, (unsigned)mode_oct);
+        if (n <= 0 || n >= (int)sizeof(line)) { return -EINVAL; }
+        fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd < 0) { return -errno; }
+        if (write_all(fd, (const uint8_t *)line, (size_t)n) != 0) {
+            (void)close(fd); (void)unlink(tmp); return -EIO;
+        }
+        (void)close(fd);
+        if (rename(tmp, meta) != 0) { (void)unlink(tmp); return -errno; }
+    }
+    return 0;
+}
+
+static int load_rollback_meta(char *dst, size_t dst_cap, char *bak, size_t bak_cap, mode_t *mode_out) {
+    char meta[PATH_MAX];
+    char buf[1024];
+    char *p1, *p2, *p3;
+    unsigned long mval = 0755;
+    size_t rl = strlen(ROLLBACK_DIR);
+    if (rl + 16u >= sizeof(meta)) { return -ENAMETOOLONG; }
+    memcpy(meta, ROLLBACK_DIR, rl);
+    memcpy(meta + rl, "/state.meta", 12u);
+    if (read_file_bounded(meta, buf, sizeof(buf)) <= 0) { return -ENOENT; }
+    p1 = strchr(buf, '\n'); if (!p1) { return -EINVAL; } *p1++ = '\0';
+    p2 = strchr(p1, '\n');  if (!p2) { return -EINVAL; } *p2++ = '\0';
+    p3 = strchr(p2, '\n');  if (p3) { *p3 = '\0'; }
+    if (strlen(buf) >= dst_cap || strlen(p1) >= bak_cap) { return -ENAMETOOLONG; }
+    mval = strtoul(p2, NULL, 8);
+    if (mval != 0755 && mval != 0644) { mval = 0755; }
+    memcpy(dst, buf, strlen(buf) + 1u);
+    memcpy(bak, p1, strlen(p1) + 1u);
+    *mode_out = (mode_t)mval;
+    return 0;
+}
+
 static int copy_file_atomic_mode(const char *src, const char *dst, mode_t mode) {
     int sfd, dfd;
     char tmp[PATH_MAX];
@@ -643,7 +721,7 @@ int main(int argc, char **argv) {
                 (void)send_resp(wfd, op, seq, ST_OK, (const uint8_t *)resp, (uint16_t)n);
             } else if (op == OP_LOGS) {
                 char logbuf[CDDV_MAX_RESP];
-                int n = read_file_bounded(DIAG_LATEST_LOG, logbuf, 8192);
+                int n = read_file_tail_bounded(DIAG_LATEST_LOG, logbuf, 32700u);
                 if (n < 0) {
                     const char *m = "no_diag_snapshot_yet\n";
                     (void)send_resp(wfd, op, seq, ST_OK, (const uint8_t *)m, (uint16_t)strlen(m));
@@ -783,32 +861,82 @@ int main(int argc, char **argv) {
                     size_t rb_dir_len = strlen(ROLLBACK_DIR);
                     size_t id_len = strlen(deploy_id);
                     size_t dst_len = strlen(dst);
-                    if (rb_dir_len + 1u + id_len + 5u > sizeof(last_rollback_bak) ||
+                    char prev_bak[PATH_MAX];
+                    char new_bak[PATH_MAX];
+                    int had_backup = 0;
+                    mode_t fmode = is_elf ? 0755 : 0644;
+                    if (rb_dir_len + 1u + id_len + 5u > sizeof(new_bak) ||
                         dst_len >= sizeof(last_rollback_dst)) {
                         (void)unlink(deploy_stage_path);
                         (void)send_resp(wfd, op, seq, ST_IO_ERR, NULL, 0); continue;
                     }
-                    memcpy(last_rollback_bak, ROLLBACK_DIR, rb_dir_len);
-                    last_rollback_bak[rb_dir_len] = '/';
-                    memcpy(last_rollback_bak + rb_dir_len + 1u, deploy_id, id_len);
-                    memcpy(last_rollback_bak + rb_dir_len + 1u + id_len, ".bak", 5u);
+                    memcpy(prev_bak, last_rollback_bak, sizeof(prev_bak));
+                    memcpy(new_bak, ROLLBACK_DIR, rb_dir_len);
+                    new_bak[rb_dir_len] = '/';
+                    memcpy(new_bak + rb_dir_len + 1u, deploy_id, id_len);
+                    memcpy(new_bak + rb_dir_len + 1u + id_len, ".bak", 5u);
                     if (access(dst, F_OK) == 0) {
-                        (void)copy_file_atomic_mode(dst, last_rollback_bak, is_elf ? 0755 : 0644);
+                        if (copy_file_atomic_mode(dst, new_bak, fmode) != 0) {
+                            (void)unlink(deploy_stage_path);
+                            (void)send_resp(wfd, op, seq, ST_IO_ERR, (const uint8_t *)"BACKUP_FAIL\n", 12);
+                            continue;
+                        }
+                        had_backup = 1;
                     }
-                    memcpy(last_rollback_dst, dst, dst_len + 1u);
-                }
-                if (copy_file_atomic_mode(deploy_stage_path, dst, is_elf ? 0755 : 0644) != 0) {
+                    if (copy_file_atomic_mode(deploy_stage_path, dst, fmode) != 0) {
+                        (void)unlink(deploy_stage_path);
+                        (void)send_resp(wfd, op, seq, ST_IO_ERR, NULL, 0); continue;
+                    }
                     (void)unlink(deploy_stage_path);
-                    (void)send_resp(wfd, op, seq, ST_IO_ERR, NULL, 0); continue;
+                    /* Enforce exactly one rolling rollback generation on disk. */
+                    if (had_backup) {
+                        if (prev_bak[0] != '\0' && strcmp(prev_bak, new_bak) != 0) {
+                            (void)unlink(prev_bak);
+                        }
+                        memcpy(last_rollback_bak, new_bak, strlen(new_bak) + 1u);
+                        memcpy(last_rollback_dst, dst, dst_len + 1u);
+                        if (save_rollback_meta(last_rollback_dst, last_rollback_bak, (int)fmode) != 0) {
+                            (void)send_resp(wfd, op, seq, ST_IO_ERR, (const uint8_t *)"META_FAIL\n", 10);
+                            continue;
+                        }
+                    }
+                    {
+                        const char *unit = deploy_unit_for_id(deploy_id);
+                        if (unit != NULL && access("/bin/systemctl", X_OK) == 0) {
+                            char out[1024];
+                            int exc = 0;
+                            char *const av_r[] = { "/bin/systemctl", "restart", (char *)unit, NULL };
+                            char *const av_c[] = { "/bin/systemctl", "is-active", "--quiet", (char *)unit, NULL };
+                            int nr = run_fixed_capture(av_r, out, sizeof(out), &exc);
+                            int hc = 1;
+                            if (nr >= 0 && exc == 0) {
+                                (void)run_fixed_capture(av_c, out, sizeof(out), &hc);
+                            }
+                            if (nr < 0 || exc != 0 || hc != 0) {
+                                if (had_backup && copy_file_atomic_mode(new_bak, dst, fmode) == 0) {
+                                    (void)run_fixed_capture(av_r, out, sizeof(out), &exc);
+                                    (void)send_resp(wfd, op, seq, ST_ROLLED_BACK, (const uint8_t *)"AUTO_ROLLED_BACK\n", 17);
+                                } else {
+                                    (void)send_resp(wfd, op, seq, ST_IO_ERR, (const uint8_t *)"HEALTH_FAIL\n", 12);
+                                }
+                                continue;
+                            }
+                        }
+                    }
                 }
-                (void)unlink(deploy_stage_path);
                 (void)send_resp(wfd, op, seq, ST_OK, (const uint8_t *)"DEPLOYED\n", 9);
             } else if (op == OP_ROLLBACK) {
+                mode_t rmode = 0755;
+                if (last_rollback_dst[0] == '\0') {
+                    (void)load_rollback_meta(last_rollback_dst, sizeof(last_rollback_dst),
+                                             last_rollback_bak, sizeof(last_rollback_bak), &rmode);
+                } else {
+                    rmode = strstr(last_rollback_dst, "/etc/") ? 0644 : 0755;
+                }
                 if (last_rollback_dst[0] == '\0' || access(last_rollback_bak, F_OK) != 0) {
                     (void)send_resp(wfd, op, seq, ST_IO_ERR, NULL, 0); continue;
                 }
-                if (copy_file_atomic_mode(last_rollback_bak, last_rollback_dst,
-                    strstr(last_rollback_dst, "/etc/") ? 0644 : 0755) != 0) {
+                if (copy_file_atomic_mode(last_rollback_bak, last_rollback_dst, rmode) != 0) {
                     (void)send_resp(wfd, op, seq, ST_IO_ERR, NULL, 0); continue;
                 }
                 (void)send_resp(wfd, op, seq, ST_OK, (const uint8_t *)"ROLLED_BACK\n", 12);

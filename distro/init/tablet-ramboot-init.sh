@@ -45,7 +45,7 @@ OVERLAY_DIR="${CYBERDECK_OVERLAY_DIR:-/etc/cyberdeck-overlay}"
 FIRSTBOOT_SH_SRC="${CYBERDECK_FIRSTBOOT_SH_SRC:-/etc/cyberdeck-firstboot/firstboot-password.sh}"
 FIRSTBOOT_SVC_SRC="${CYBERDECK_FIRSTBOOT_SVC_SRC:-/etc/cyberdeck-firstboot/cyberdeck-firstboot-password.service}"
 EXPECTED_ROOTFS_SHA256="${CYBERDECK_EXPECTED_ROOTFS_SHA256:-410266f9c9320b6cedab1b189d8f99ff3cdf259789dae16f8b7db3d5b97320bb}"
-BUILD_ID="${CYBERDECK_BUILD_ID:-p14-final-b02}"
+BUILD_ID="${CYBERDECK_BUILD_ID:-p14-final-b03}"
 
 # Worst-case RAM budget constants (KiB) derived from Phase 14A artifact metrics:
 #   tar.xz archive:      136.59 MiB  (139,868 KiB) -> rounded up 144 MiB (147,456 KiB)
@@ -516,6 +516,11 @@ EOF
         if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-diag.service" ]; then
             ln -sfn /etc/systemd/system/cyberdeck-diag.service \
                 "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-diag.service"
+        fi
+        if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-diag.timer" ]; then
+            mkdir -p "${NEWROOT_DIR}/etc/systemd/system/timers.target.wants"
+            ln -sfn /etc/systemd/system/cyberdeck-diag.timer \
+                "${NEWROOT_DIR}/etc/systemd/system/timers.target.wants/cyberdeck-diag.timer"
         fi
         if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-devd.service" ]; then
             ln -sfn /etc/systemd/system/cyberdeck-devd.service \

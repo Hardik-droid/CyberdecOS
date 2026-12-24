@@ -2,6 +2,7 @@
 Description=CyberDeck OS Unprivileged Desktop Session (RAM-Only Dev Handoff)
 ConditionPathExists=/var/lib/cyberdeck/password-initialized
 ConditionPathExists=/dev/tty1
+ConditionPathExists=!/home/cyber/.cyberdeck-no-gui
 After=systemd-user-sessions.service systemd-logind.service cyberdeck-daemon.service cyberdeck-firstboot-gui.service
 Wants=systemd-logind.service cyberdeck-daemon.service
 Conflicts=getty@tty1.service

@@ -85,10 +85,16 @@ export component CyberDeckShell inherits Window {
     callback app-activated(int);
     callback retry-requested();
     callback exit-requested();
+    in property <string> files-name-input: "";
+    in property <int> files-selected-index: -1;
     callback files-navigate-up();
     callback files-open-home();
     callback files-open-managed(string);
     callback files-entry-clicked(int);
+    callback files-create-folder();
+    callback files-rename-selected();
+    callback files-copy-selected();
+    callback files-delete-selected();
     callback files-open-terminal-here();
     callback net-refresh();
     callback cfg-adjust-poll(int);
@@ -253,11 +259,18 @@ export component CyberDeckShell inherits Window {
                     vertical-stretch: 1;
                     current-path: root.files-current-path;
                     status-text: root.files-status-text;
+                    name-input: root.files-name-input;
+                    selected-index: root.files-selected-index;
                     entries: root.file-entries;
                     navigate-up => { root.files-navigate-up(); }
                     open-home => { root.files-open-home(); }
                     open-managed(kind) => { root.files-open-managed(kind); }
                     entry-clicked(idx) => { root.files-entry-clicked(idx); }
+                    create-folder => { root.files-create-folder(); }
+                    rename-selected => { root.files-rename-selected(); }
+                    copy-selected => { root.files-copy-selected(); }
+                    delete-selected => { root.files-delete-selected(); }
+                    toggle-keyboard => { root.kb-visible = !root.kb-visible; }
                     open-terminal-here => { root.files-open-terminal-here(); }
                     back-overview => { root.back-to-overview(); }
                 }
