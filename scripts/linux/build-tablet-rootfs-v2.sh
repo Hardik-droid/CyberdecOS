@@ -34,7 +34,7 @@ fi
 
 # Strictly excluded: linux-image-*, grub-*, systemd-boot, gnome-*, kde-*, electron*
 BASE_PKGS="systemd,systemd-sysv,dbus,libpam-systemd,udev,pamtester,ca-certificates,iproute2,kmod,procps,sudo,locales"
-GUI_PKGS="labwc,wayland-protocols,libwayland-client0,libxkbcommon0,libfontconfig1,libdrm2,libinput10,libpixman-1-0,mesa-libgallium,libegl-mesa0,libgles2,foot,grim,fonts-dejavu-core,fonts-liberation2"
+GUI_PKGS="labwc,waybar,mako-notifier,libnotify-bin,wayland-protocols,libwayland-client0,libxkbcommon0,libfontconfig1,libdrm2,libinput10,libpixman-1-0,mesa-libgallium,libegl-mesa0,libgles2,foot,grim,fonts-dejavu-core,fonts-liberation2"
 NET_AUDIO_PKGS="network-manager,wpasupplicant,bluez,pipewire,wireplumber,alsa-utils,libspa-0.2-bluetooth"
 APP_PKGS="nano,imv,zathura,zathura-pdf-poppler,netsurf-gtk"
 OPTIONAL_PKGS="wvkbd"
@@ -105,11 +105,25 @@ sudo install -m 0644 distro/labwc/rc.xml "${ROOTFS}/etc/cyberdeck/labwc/rc.xml"
 sudo install -m 0644 distro/labwc/menu.xml "${ROOTFS}/etc/cyberdeck/labwc/menu.xml"
 sudo install -m 0755 distro/labwc/autostart "${ROOTFS}/etc/cyberdeck/labwc/autostart"
 sudo install -m 0755 distro/labwc/cyberdeck-labwc-session.sh "${ROOTFS}/usr/local/bin/cyberdeck-labwc-session"
-sudo mkdir -p "${ROOTFS}/usr/share/themes/CyberDeck/labwc" "${ROOTFS}/etc/xdg/waybar" "${ROOTFS}/etc/gtk-3.0"
+sudo mkdir -p "${ROOTFS}/usr/share/themes/CyberDeck/labwc" "${ROOTFS}/etc/xdg/waybar" "${ROOTFS}/etc/cyberdeck/mako" "${ROOTFS}/etc/gtk-3.0"
 sudo install -m 0644 distro/labwc/themerc "${ROOTFS}/usr/share/themes/CyberDeck/labwc/themerc"
 sudo install -m 0644 distro/waybar/config.jsonc "${ROOTFS}/etc/xdg/waybar/config.jsonc"
 sudo install -m 0644 distro/waybar/style.css "${ROOTFS}/etc/xdg/waybar/style.css"
+sudo install -m 0644 distro/mako/config "${ROOTFS}/etc/cyberdeck/mako/config"
 sudo install -m 0644 distro/labwc/gtk-settings.ini "${ROOTFS}/etc/gtk-3.0/settings.ini"
+
+# Audit required runtime binaries inside rootfs v2
+MISSING_BINS=""
+for b in labwc waybar mako foot pamtester nmcli bluetoothctl wpctl imv zathura netsurf-gtk nano; do
+    if ! sudo chroot "${ROOTFS}" sh -c "command -v ${b} >/dev/null 2>&1"; then
+        MISSING_BINS="${MISSING_BINS} ${b}"
+    fi
+done
+if [ -n "${MISSING_BINS}" ]; then
+    echo "ERROR: Missing required runtime binaries in rootfs v2:${MISSING_BINS}" >&2
+    exit 1
+fi
+UNCOMPRESSED_BYTES="$(sudo du -sb "${ROOTFS}" | awk '{print $1}')"
 sudo install -m 0644 distro/overlay/etc/udev/rules.d/99-cyberdeck-uinput.rules "${ROOTFS}/etc/udev/rules.d/99-cyberdeck-uinput.rules"
 sudo install -m 0644 distro/overlay/etc/systemd/journald.conf.d/10-cyberdeck-bounded.conf "${ROOTFS}/etc/systemd/journald.conf.d/10-cyberdeck-bounded.conf"
 
@@ -133,7 +147,10 @@ cat > "${OUT_DIR}/manifest-v2.json" <<EOF
   "rootfs": "rootfs-tablet-arm64-v2.tar.xz",
   "sha256": "${TAR_SHA}",
   "size_bytes": ${TAR_BYTES},
+  "uncompressed_bytes": ${UNCOMPRESSED_BYTES},
   "packages_installed": ${PKG_COUNT},
+  "primary_taskbar": "waybar",
+  "notification_daemon": "mako",
   "nonfree_firmware_enabled": ${INCLUDE_NONFREE_FW},
   "missing_optional_packages": "$(echo "${MISSING_OPTIONAL}" | xargs)",
   "kernel_modules_release": "${KREL_INSTALLED}",

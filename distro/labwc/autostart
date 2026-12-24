@@ -1,15 +1,31 @@
 #!/bin/sh
-# CyberDeck OS Phase 15 Labwc Autostart (reuses Phase 14 backend services)
+# CyberDeck OS Phase 15 Labwc Autostart
+# Architecture: Labwc (WM) + Waybar (primary layer-shell taskbar) + Mako (D-Bus notifications)
+# + wvkbd-mobintl (system-wide OSK) + cyberdeck-desktop (wallpaper, Start menu, Quick Settings).
 set -u
 
-# System-wide virtual keyboard (layer-shell / zwp_virtual_keyboard_v1) if installed.
+# Notification daemon (standard org.freedesktop.Notifications D-Bus service)
+if command -v mako >/dev/null 2>&1; then
+    mako -c /etc/cyberdeck/mako/config >/dev/null 2>&1 &
+fi
+
+# System-wide virtual keyboard (layer-shell / zwp_virtual_keyboard_v1)
 if command -v wvkbd-mobintl >/dev/null 2>&1; then
     wvkbd-mobintl --hidden -L 280 -bg 121b24 -fg 1a2633 -text edf2f7 >/dev/null 2>&1 &
 fi
 
-# Default desktop: Zorin-inspired wallpaper shell (replaces legacy dashboard).
+# Primary taskbar via Waybar (exclusive zone + wlr/taskbar foreign-toplevel)
+USE_EXT_BAR=0
+if command -v waybar >/dev/null 2>&1; then
+    waybar -c /etc/xdg/waybar/config.jsonc -s /etc/xdg/waybar/style.css >/dev/null 2>&1 &
+    USE_EXT_BAR=1
+fi
+
+# Slint wallpaper workspace + Start Menu + Quick Settings (no duplicate taskbar when Waybar runs)
 if command -v cyberdeck-desktop >/dev/null 2>&1; then
-    cyberdeck-desktop --layout tablet >/dev/null 2>&1 &
-elif command -v cyberdeck-shell >/dev/null 2>&1; then
-    cyberdeck-shell --view overview >/dev/null 2>&1 &
+    if [ "${USE_EXT_BAR}" -eq 1 ]; then
+        cyberdeck-desktop --external-taskbar --layout tablet >/dev/null 2>&1 &
+    else
+        cyberdeck-desktop --layout tablet >/dev/null 2>&1 &
+    fi
 fi

@@ -1,0 +1,20 @@
+# CyberDeck OS — Mako Notification Daemon Config (Zorin-inspired, software-safe)
+max-visible=5
+sort=-time
+default-timeout=5000
+layer=overlay
+anchor=bottom-right
+margin=12
+padding=12
+width=320
+border-size=1
+border-radius=10
+background-color=#121c27f2
+text-color=#eef3f8
+border-color=#364e6b
+font=DejaVu Sans 11
+icons=0
+
+[urgency=critical]
+border-color=#e2a84b
+default-timeout=0

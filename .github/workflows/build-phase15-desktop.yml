@@ -34,7 +34,7 @@ jobs:
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             gcc libc6-dev pkg-config libfontconfig1-dev libwayland-dev libxkbcommon-dev \
-            labwc grim wlr-randr fonts-dejavu-core python3
+            labwc waybar mako-notifier libnotify-bin grim wlr-randr fonts-dejavu-core python3
 
       - name: Install Rust 1.97.1 & test/build x86_64 Phase 15 desktop
         shell: bash
@@ -74,6 +74,14 @@ jobs:
           export WAYLAND_DISPLAY="$(ls "${XDG_RUNTIME_DIR}" | grep '^wayland-[0-9]' | head -n 1 || echo wayland-0)"
           echo "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}"
           wlr-randr --output HEADLESS-1 --custom-mode 1280x800 || true
+          waybar -c distro/waybar/config.jsonc -s distro/waybar/style.css >/tmp/waybar.log 2>&1 &
+          WBPID=$!
+          mako -c distro/mako/config >/tmp/mako.log 2>&1 &
+          MKPID=$!
+          trap 'kill "${WBPID}" "${MKPID}" "${LWPID}" 2>/dev/null || true' EXIT
+          sleep 2
+          ps -p "${WBPID}" >/dev/null && echo "WAYBAR_RUNNING=OK" || echo "WARN: waybar exited"
+          ps -p "${MKPID}" >/dev/null && echo "MAKO_RUNNING=OK" || echo "WARN: mako exited"
 
           capture() {
             local name="$1"; shift
@@ -84,14 +92,14 @@ jobs:
             kill "${dpid}" 2>/dev/null || true
             wait "${dpid}" 2>/dev/null || true
           }
-          capture "01-desktop-dark" --layout desktop --theme dark
-          capture "02-desktop-light" --layout desktop --theme light
+          capture "01-desktop-dark" --external-taskbar --layout desktop --theme dark
+          capture "02-desktop-light" --external-taskbar --layout desktop --theme light
           capture "03-dock-dark" --layout dock --theme dark
-          capture "04-tablet-dark" --layout tablet --theme dark
-          capture "05-app-menu" --layout desktop --theme dark --open-menu
-          capture "06-quick-settings" --layout desktop --theme dark --open-quick
-          capture "07-notifications" --layout desktop --theme dark --open-notif
-          capture "08-calendar" --layout desktop --theme dark --open-calendar
+          capture "04-tablet-dark" --external-taskbar --layout tablet --theme dark
+          capture "05-app-menu" --external-taskbar --layout desktop --theme dark --open-menu
+          capture "06-quick-settings" --external-taskbar --layout desktop --theme dark --open-quick
+          capture "07-notifications" --external-taskbar --layout desktop --theme dark --open-notif
+          capture "08-calendar" --external-taskbar --layout desktop --theme dark --open-calendar
           python3 - <<'PY'
           import pathlib, struct
           shots = sorted(pathlib.Path("out-preview/screenshots").glob("*.png"))
@@ -202,12 +210,19 @@ jobs:
           export PKG_CONFIG_PATH="${SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
           export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=--sysroot=${SYSROOT}"
           cargo build --release --manifest-path crates/shell/Cargo.toml --bins --locked --target aarch64-unknown-linux-gnu
-          mkdir -p out-p15/bin-overlay
-          for b in cyberdeck-shell cyberdeck-firstboot cyberdeck-desktop; do
-            cp "crates/shell/target/aarch64-unknown-linux-gnu/release/${b}" "out-p15/bin-overlay/${b}"
-            aarch64-linux-gnu-strip "out-p15/bin-overlay/${b}"
+          mkdir -p /tmp/p15-arm64-bins
+          cargo build --release --workspace --locked --target aarch64-unknown-linux-gnu
+          for b in cyberdeckd cyberdeckctl; do
+            cp "target/aarch64-unknown-linux-gnu/release/${b}" "/tmp/p15-arm64-bins/${b}"
+            aarch64-linux-gnu-strip "/tmp/p15-arm64-bins/${b}"
           done
-          (cd out-p15 && sha256sum Image.gz-dtb rootfs-tablet-arm64-v2.tar.xz Phase14Final.py manifest-v2.json bin-overlay/* > SHA256SUMS)
+          for b in cyberdeck-shell cyberdeck-firstboot cyberdeck-desktop; do
+            cp "crates/shell/target/aarch64-unknown-linux-gnu/release/${b}" "/tmp/p15-arm64-bins/${b}"
+            aarch64-linux-gnu-strip "/tmp/p15-arm64-bins/${b}"
+          done
+          # Rebuild rootfs v2 so waybar + mako-notifier + all 5 ARM64 Rust bins are genuinely inside
+          CYBERDECK_INCLUDE_NONFREE_FW=0 bash scripts/linux/build-tablet-rootfs-v2.sh out-p15 /tmp/p15-arm64-bins
+          (cd out-p15 && sha256sum Image.gz-dtb rootfs-tablet-arm64-v2.tar.xz Phase14Final.py manifest-v2.json > SHA256SUMS)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -5,11 +5,11 @@
   "exclusive": true,
   "modules-left": ["custom/start", "wlr/taskbar"],
   "modules-center": [],
-  "modules-right": ["network", "bluetooth", "wireplumber", "battery", "clock"],
+  "modules-right": ["custom/osk", "network", "bluetooth", "wireplumber", "battery", "custom/notif", "custom/quick", "clock", "custom/showdesktop"],
   "custom/start": {
     "format": "CD",
     "tooltip-format": "CyberDeck Menu",
-    "on-click": "cyberdeck-desktop --open-menu"
+    "on-click": "cyberdeck-desktop --external-taskbar --open-menu"
   },
   "wlr/taskbar": {
     "format": "{icon}",
@@ -19,10 +19,15 @@
     "on-click-middle": "close",
     "on-click-right": "minimize"
   },
+  "custom/osk": {
+    "format": "KB",
+    "tooltip-format": "Toggle Keyboard",
+    "on-click": "pkill -USR1 wvkbd-mobintl"
+  },
   "network": {
     "format-wifi": "{essid}",
     "format-ethernet": "ETH",
-    "format-disconnected": "Offline"
+    "format-disconnected": "Net N/A"
   },
   "bluetooth": {
     "format": "BT",
@@ -37,8 +42,24 @@
     "format": "{capacity}%",
     "format-charging": "{capacity}%+"
   },
+  "custom/notif": {
+    "format": "Notif",
+    "tooltip-format": "Notifications",
+    "on-click": "cyberdeck-desktop --external-taskbar --open-notif"
+  },
+  "custom/quick": {
+    "format": "Quick",
+    "tooltip-format": "Quick Settings",
+    "on-click": "cyberdeck-desktop --external-taskbar --open-quick"
+  },
   "clock": {
     "format": "{:%H:%M}",
-    "tooltip-format": "{:%Y-%m-%d}"
+    "tooltip-format": "{:%Y-%m-%d}",
+    "on-click": "cyberdeck-desktop --external-taskbar --open-calendar"
+  },
+  "custom/showdesktop": {
+    "format": "|",
+    "tooltip-format": "Show Desktop",
+    "on-click": "cyberdeck-desktop --external-taskbar"
   }
 }

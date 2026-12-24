@@ -20,6 +20,7 @@ export component ZorinDesktopShell inherits Window {
     preferred-height: 800px;
 
     in property <string> layout-mode: "desktop"; // "desktop" | "dock" | "tablet"
+    in property <bool> external-taskbar: false;  // true when Waybar owns the 52px exclusive taskbar
     in property <string> clock-text: "12:00";
     in property <string> date-text: "Dec 24";
     in property <string> user-name: "cyber";
@@ -455,8 +456,8 @@ export component ZorinDesktopShell inherits Window {
         }
     }
 
-    // Genuine 52px Taskbar (Desktop) / Centered Floating Dock (Dock) / Touch Bar (Tablet).
-    Rectangle {
+    // Genuine 52px Taskbar fallback (hidden automatically when Waybar owns layer-shell bar).
+    if !root.external-taskbar : Rectangle {
         x: root.layout-mode == "dock" ? (parent.width - 420px) / 2 : 0;
         y: root.layout-mode == "dock" ? parent.height - 64px : parent.height - Theme.taskbar-height;
         width: root.layout-mode == "dock" ? 420px : parent.width;

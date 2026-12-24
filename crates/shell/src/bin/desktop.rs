@@ -30,6 +30,7 @@ struct DesktopArgs {
     open_quick: bool,
     open_notif: bool,
     open_calendar: bool,
+    external_taskbar: bool,
 }
 
 fn parse_args() -> DesktopArgs {
@@ -55,6 +56,7 @@ fn parse_args() -> DesktopArgs {
             "--open-quick" => out.open_quick = true,
             "--open-notif" => out.open_notif = true,
             "--open-calendar" => out.open_calendar = true,
+            "--external-taskbar" => out.external_taskbar = true,
             _ => {}
         }
     }
@@ -247,6 +249,7 @@ fn main() -> ExitCode {
     ui.set_quick_open(args.open_quick);
     ui.set_notif_open(args.open_notif);
     ui.set_calendar_open(args.open_calendar);
+    ui.set_external_taskbar(args.external_taskbar);
 
     {
         let xdg_entries = Arc::clone(&xdg_entries);
