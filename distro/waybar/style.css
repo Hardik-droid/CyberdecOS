@@ -1,0 +1,36 @@
+* {
+  font-family: "DejaVu Sans", sans-serif;
+  font-size: 13px;
+  border: none;
+  border-radius: 6px;
+}
+
+window#waybar {
+  background: rgba(18, 28, 39, 0.95);
+  color: #eef3f8;
+  border-top: 1px solid #25364a;
+}
+
+#custom-start {
+  background: #3b82f6;
+  color: #ffffff;
+  font-weight: 700;
+  padding: 0 14px;
+  margin: 6px;
+}
+
+#taskbar button {
+  padding: 0 10px;
+  margin: 4px 2px;
+  min-width: 44px;
+}
+
+#taskbar button.active {
+  background: rgba(59, 130, 246, 0.25);
+  border-bottom: 2px solid #3b82f6;
+}
+
+#network, #bluetooth, #wireplumber, #battery, #clock {
+  padding: 0 10px;
+  color: #eef3f8;
+}

@@ -95,14 +95,27 @@ jobs:
           python3 - <<'PY'
           import pathlib, struct
           shots = sorted(pathlib.Path("out-preview/screenshots").glob("*.png"))
-          assert len(shots) >= 8, f"Expected 8 screenshots, got {len(shots)}"
+          assert len(shots) >= 8, f"Expected 8 landscape screenshots, got {len(shots)}"
           for s in shots:
               data = s.read_bytes()
               assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{s.name} not PNG"
               w, h = struct.unpack(">II", data[16:24])
               assert (w, h) == (1280, 800), f"{s.name} size {w}x{h} != 1280x800"
               assert len(data) > 5000, f"{s.name} suspiciously small ({len(data)} B)"
-              print(f"VERIFIED {s.name}: {w}x{h} ({len(data)} B)")
+              print(f"VERIFIED LANDSCAPE {s.name}: {w}x{h} ({len(data)} B)")
+          PY
+          # Capture portrait 800x1280 screenshots
+          wlr-randr --output HEADLESS-1 --custom-mode 800x1280 || true
+          capture "09-tablet-portrait" --layout tablet --theme dark
+          capture "10-desktop-portrait-menu" --layout desktop --theme light --open-menu
+          python3 - <<'PY'
+          import pathlib, struct
+          for name in ("09-tablet-portrait.png", "10-desktop-portrait-menu.png"):
+              s = pathlib.Path("out-preview/screenshots") / name
+              data = s.read_bytes()
+              w, h = struct.unpack(">II", data[16:24])
+              assert (w, h) == (800, 1280), f"{name} size {w}x{h} != 800x1280"
+              print(f"VERIFIED PORTRAIT {name}: {w}x{h} ({len(data)} B)")
           PY
           ls -lh out-preview/screenshots/
 
@@ -136,33 +149,28 @@ jobs:
           [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || sudo update-binfmts --enable qemu-aarch64
           arch-test arm64
 
-      - name: Build consolidated kernel + matching modules tarball
+      - name: Reuse verified p15-b02 kernel & rootfs v2 (fast incremental release)
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p out-p15/reports
-          PINNED_SHA="ff52314fba7f37c54a1d859572ead3784be6e241"
-          mkdir -p /tmp/linux-msm89x7 /tmp/kbuild-p15 /tmp/p15-modstage
-          git -C /tmp/linux-msm89x7 init
-          git -C /tmp/linux-msm89x7 remote add origin https://github.com/msm89x7-mainline/linux.git
-          git -C /tmp/linux-msm89x7 fetch --depth 1 origin "${PINNED_SHA}"
-          git -C /tmp/linux-msm89x7 checkout --detach FETCH_HEAD
-          cp device/lenovo-tbx304l/dts/msm8917-lenovo-tbx304l-cyberdeck.dts /tmp/linux-msm89x7/arch/arm64/boot/dts/qcom/
-          grep -q "msm8917-lenovo-tbx304l-cyberdeck.dtb" /tmp/linux-msm89x7/arch/arm64/boot/dts/qcom/Makefile || \
-            printf '\ndtb-$(CONFIG_ARCH_QCOM) += msm8917-lenovo-tbx304l-cyberdeck.dtb\n' >> /tmp/linux-msm89x7/arch/arm64/boot/dts/qcom/Makefile
-          make -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- msm8916_defconfig
-          KCONFIG_CONFIG=/tmp/kbuild-p15/.config /tmp/linux-msm89x7/scripts/kconfig/merge_config.sh -m -O /tmp/kbuild-p15 \
-            /tmp/kbuild-p15/.config device/lenovo-tbx304l/kernel/cyberdeck-diag.fragment.conf device/lenovo-tbx304l/kernel/cyberdeck-p14-final.fragment.conf
-          make -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-          python3 scripts/linux/kconfig_audit.py --config /tmp/kbuild-p15/.config --report-out out-p15/reports/config-audit.txt
-          make -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" Image.gz modules qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb
-          KREL="$(make -s -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)"
-          make -C /tmp/linux-msm89x7 O=/tmp/kbuild-p15 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- INSTALL_MOD_PATH=/tmp/p15-modstage INSTALL_MOD_STRIP=1 modules_install
-          depmod -b /tmp/p15-modstage "${KREL}"
-          tar -C /tmp/p15-modstage -cJf /tmp/p15-modules.tar.xz lib/modules
-          cat /tmp/kbuild-p15/arch/arm64/boot/Image.gz /tmp/kbuild-p15/arch/arm64/boot/dts/qcom/msm8917-lenovo-tbx304l-cyberdeck.dtb > out-p15/Image.gz-dtb
+          mkdir -p out-p15/reports /tmp/p15-reuse
+          gh run download 51626762043 \
+            --repo "${{ github.repository }}" \
+            -n cyberdeck-p15-arm64-51626762043 \
+            -D /tmp/p15-reuse
+          cp /tmp/p15-reuse/Image.gz-dtb out-p15/Image.gz-dtb
+          cp /tmp/p15-reuse/rootfs-tablet-arm64-v2.tar.xz out-p15/rootfs-tablet-arm64-v2.tar.xz
+          cp /tmp/p15-reuse/manifest-v2.json out-p15/manifest-v2.json
+          cp /tmp/p15-reuse/packages-v2.txt out-p15/packages-v2.txt
+          cp scripts/windows/Phase14Final.py out-p15/Phase14Final.py
+          mkdir -p out-p15/labwc-theme out-p15/waybar
+          cp distro/labwc/themerc distro/labwc/rc.xml distro/labwc/menu.xml distro/labwc/autostart distro/labwc/gtk-settings.ini out-p15/labwc-theme/
+          cp distro/waybar/config.jsonc distro/waybar/style.css out-p15/waybar/
+          cp docs/phase-reports/phase-15-zorin-desktop.md out-p15/reports/phase-15-zorin-desktop.md
 
-      - name: Cross-compile all 5 ARM64 Rust bins + build RootFS v2
+      - name: Cross-compile updated ARM64 cyberdeck-desktop & cyberdeck-shell overlay
         shell: bash
         run: |
           set -euo pipefail
@@ -174,15 +182,6 @@ jobs:
           rustup toolchain install 1.97.1 --profile minimal
           rustup default 1.97.1
           rustup target add aarch64-unknown-linux-gnu
-
-          mkdir -p /tmp/p15-arm64-bins
-          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
-          cargo build --release --workspace --locked --target aarch64-unknown-linux-gnu
-          for b in cyberdeckd cyberdeckctl; do
-            cp "target/aarch64-unknown-linux-gnu/release/${b}" "/tmp/p15-arm64-bins/${b}"
-            aarch64-linux-gnu-strip "/tmp/p15-arm64-bins/${b}"
-          done
 
           KEYRING_DEB="/tmp/debian-archive-keyring_2025.1_all.deb"
           curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb" -o "${KEYRING_DEB}"
@@ -196,19 +195,19 @@ jobs:
             --aptopt='Acquire::Check-Valid-Until "false"' \
             trixie "${SYSROOT}" "https://snapshot.debian.org/archive/debian/20261220T204557Z/"
 
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
           export PKG_CONFIG_ALLOW_CROSS=1
           export PKG_CONFIG_SYSROOT_DIR="${SYSROOT}"
           export PKG_CONFIG_PATH="${SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
           export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=--sysroot=${SYSROOT}"
           cargo build --release --manifest-path crates/shell/Cargo.toml --bins --locked --target aarch64-unknown-linux-gnu
+          mkdir -p out-p15/bin-overlay
           for b in cyberdeck-shell cyberdeck-firstboot cyberdeck-desktop; do
-            cp "crates/shell/target/aarch64-unknown-linux-gnu/release/${b}" "/tmp/p15-arm64-bins/${b}"
-            aarch64-linux-gnu-strip "/tmp/p15-arm64-bins/${b}"
+            cp "crates/shell/target/aarch64-unknown-linux-gnu/release/${b}" "out-p15/bin-overlay/${b}"
+            aarch64-linux-gnu-strip "out-p15/bin-overlay/${b}"
           done
-
-          CYBERDECK_INCLUDE_NONFREE_FW=0 bash scripts/linux/build-tablet-rootfs-v2.sh out-p15 /tmp/p15-arm64-bins /tmp/p15-modules.tar.xz
-          cp scripts/windows/Phase14Final.py out-p15/Phase14Final.py
-          (cd out-p15 && sha256sum Image.gz-dtb rootfs-tablet-arm64-v2.tar.xz Phase14Final.py manifest-v2.json > SHA256SUMS)
+          (cd out-p15 && sha256sum Image.gz-dtb rootfs-tablet-arm64-v2.tar.xz Phase14Final.py manifest-v2.json bin-overlay/* > SHA256SUMS)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

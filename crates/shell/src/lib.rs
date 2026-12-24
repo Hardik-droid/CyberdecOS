@@ -6,6 +6,7 @@
 
 pub mod cli;
 pub mod desktop;
+pub mod desktop_config;
 pub mod dev;
 pub mod files;
 pub mod gaming;

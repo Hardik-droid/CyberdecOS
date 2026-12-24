@@ -1,0 +1,44 @@
+{
+  "layer": "top",
+  "position": "bottom",
+  "height": 52,
+  "exclusive": true,
+  "modules-left": ["custom/start", "wlr/taskbar"],
+  "modules-center": [],
+  "modules-right": ["network", "bluetooth", "wireplumber", "battery", "clock"],
+  "custom/start": {
+    "format": "CD",
+    "tooltip-format": "CyberDeck Menu",
+    "on-click": "cyberdeck-desktop --open-menu"
+  },
+  "wlr/taskbar": {
+    "format": "{icon}",
+    "icon-size": 24,
+    "tooltip-format": "{title}",
+    "on-click": "activate",
+    "on-click-middle": "close",
+    "on-click-right": "minimize"
+  },
+  "network": {
+    "format-wifi": "{essid}",
+    "format-ethernet": "ETH",
+    "format-disconnected": "Offline"
+  },
+  "bluetooth": {
+    "format": "BT",
+    "format-disabled": "BT off",
+    "format-off": "BT off"
+  },
+  "wireplumber": {
+    "format": "{volume}%",
+    "format-muted": "Muted"
+  },
+  "battery": {
+    "format": "{capacity}%",
+    "format-charging": "{capacity}%+"
+  },
+  "clock": {
+    "format": "{:%H:%M}",
+    "tooltip-format": "{:%Y-%m-%d}"
+  }
+}
