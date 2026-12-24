@@ -36,7 +36,7 @@ fi
 BASE_PKGS="systemd,systemd-sysv,dbus,libpam-systemd,udev,pamtester,ca-certificates,iproute2,kmod,procps,sudo,locales"
 GUI_PKGS="labwc,waybar,mako-notifier,libnotify-bin,wayland-protocols,libwayland-client0,libxkbcommon0,libfontconfig1,libdrm2,libinput10,libpixman-1-0,mesa-libgallium,libegl-mesa0,libgles2,foot,grim,fonts-dejavu-core,fonts-liberation2"
 NET_AUDIO_PKGS="network-manager,wpasupplicant,bluez,pipewire,wireplumber,alsa-utils,libspa-0.2-bluetooth"
-APP_PKGS="nano,imv,zathura,zathura-pdf-poppler,netsurf-gtk"
+APP_PKGS="nano,imv,zathura,zathura-pdf-poppler,netsurf-gtk,galculator,htop"
 OPTIONAL_PKGS="wvkbd"
 if [ "${INCLUDE_NONFREE_FW}" = "1" ]; then
     OPTIONAL_PKGS="${OPTIONAL_PKGS},firmware-qcom-soc"
@@ -112,9 +112,13 @@ sudo install -m 0644 distro/waybar/style.css "${ROOTFS}/etc/xdg/waybar/style.css
 sudo install -m 0644 distro/mako/config "${ROOTFS}/etc/cyberdeck/mako/config"
 sudo install -m 0644 distro/labwc/gtk-settings.ini "${ROOTFS}/etc/gtk-3.0/settings.ini"
 
+# Trim apt caches, manpages, and docs to save RAM on 2 GiB tablet
+sudo rm -rf "${ROOTFS}/var/cache/apt/archives/"*.deb "${ROOTFS}/var/lib/apt/lists/"* \
+            "${ROOTFS}/usr/share/doc/"* "${ROOTFS}/usr/share/man/"* "${ROOTFS}/usr/share/info/"* 2>/dev/null || true
+
 # Audit required runtime binaries inside rootfs v2
 MISSING_BINS=""
-for b in labwc waybar mako foot pamtester nmcli bluetoothctl wpctl imv zathura netsurf-gtk nano; do
+for b in labwc waybar mako foot pamtester nmcli bluetoothctl wpctl imv zathura netsurf-gtk nano galculator htop; do
     if ! sudo chroot "${ROOTFS}" sh -c "command -v ${b} >/dev/null 2>&1"; then
         MISSING_BINS="${MISSING_BINS} ${b}"
     fi
