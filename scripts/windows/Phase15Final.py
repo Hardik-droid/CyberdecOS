@@ -218,6 +218,19 @@ def cdft_send(port, stage_id: int, name: str, data: bytes) -> None:
     print(f"[{name}] VERIFIED PASS ({vlen} bytes)", flush=True)
 
 
+def find_fastboot() -> str | None:
+    found = shutil.which("fastboot")
+    if found:
+        return found
+    for cand in (
+        Path(r"D:\tab\platform-tools-latest-windows\platform-tools\fastboot.exe"),
+        Path(r"D:\tab\platform-tools-latest-windows\fastboot.exe"),
+    ):
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="CyberDeck OS Phase 15 Standalone Windows Launcher")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -258,7 +271,7 @@ def main() -> int:
             print("pyserial: OK")
         except ImportError:
             print("pyserial: MISSING (run: py -3 -m pip install pyserial)")
-        print("fastboot:", shutil.which("fastboot") or "NOT FOUND")
+        print("fastboot:", find_fastboot() or "NOT FOUND")
         print("discovered_boot:", b or "NONE")
         print("discovered_rootfs:", r or "NONE")
         return 0
@@ -272,7 +285,7 @@ def main() -> int:
         print(f"READY boot={bo} sha256={bsha}\nREADY rootfs={ro} sha256={rsha}")
         return 0
     if args.cmd == "boot":
-        fb = shutil.which("fastboot")
+        fb = find_fastboot()
         if not fb:
             sys.exit("STOP: fastboot not found in PATH.")
         db, _ = discover()
