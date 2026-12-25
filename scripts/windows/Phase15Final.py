@@ -32,7 +32,7 @@ import zipfile
 import zlib
 
 HERE = Path(__file__).resolve().parent
-SEARCH_DIRS = [HERE, Path.cwd(), Path.home() / "Downloads"]
+SEARCH_DIRS = [Path(r"D:\tab\releases\current"), HERE, Path.cwd(), Path.home() / "Downloads"]
 ROOTFS_V2_NAME = "rootfs-tablet-arm64-v2.tar.xz"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
