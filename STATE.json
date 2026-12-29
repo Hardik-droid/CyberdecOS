@@ -1,8 +1,106 @@
 {
   "schema_version": 1,
   "project": "cyberdeck-os",
-  "active_phase": "09",
+  "active_phase": "17",
   "phases": {
+    "17": {
+      "title": "CyberspaceOS Phase17 Kinetic Glass source integration and opt-in Android compatibility experiment",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-29T14:40:00Z",
+      "blockers": [
+        "All five latest ARM64 Rust binaries must be rebuilt from exact integrated source commit",
+        "A complete combined ARM64 rootfs has not passed package and RAM-budget verification",
+        "A matched RAM-only boot image has not been built; no physical TB-X304L or Android/GApps runtime acceptance",
+        "Authorized persistent external storage, graphics, memory headroom and Google licensing/certification require independent proof"
+      ],
+      "component_validation": {
+        "phase17_native_x86_shell_tests": 50,
+        "phase17_native_render_frames": 21,
+        "kernel_release": "7.1.3-cyberdeck-tbx304l-gapps-exp",
+        "kernel_elf_arm64": "PASS",
+        "kernel_matching_modules": 306,
+        "kernel_config_checks": 49,
+        "hardware_config_checks": 55,
+        "waydroid_guard_tests": 15,
+        "combined_rootfs_verifier_tests": 10,
+        "unified_python_tests_passed": 108,
+        "unified_python_tests_skipped": 1,
+        "combined_rootfs": "NOT_TESTED",
+        "android_runtime": "NOT_TESTED",
+        "physical_boot": "NOT_TESTED",
+        "default_panel_hz": 60,
+        "optional_65hz_patch": "SOURCE_ONLY_SEPARATE_UNAPPLIED",
+        "allow_flash": false,
+        "emmc_writes_allowed": false,
+        "gapps_bundled": false
+      },
+      "rollback": "p14b-b07",
+      "report_path": "docs/phase-reports/phase-17.md"
+    },
+    "16": {
+      "title": "CyberspaceOS Drift-branded Workspace, status notch and matched RAM-only candidate",
+      "status": "BLOCKED",
+      "updated_at": "2026-12-28T17:42:19Z",
+      "tests": [
+        {
+          "name": "phase16-init",
+          "command": "python3 -m unittest discover -s tests/vm -p test_phase16*.py -v",
+          "environment": "Linux cloud Python 3.12",
+          "timestamp": "2026-12-28T09:36:00Z",
+          "log_path": "docs/phase-reports/phase-16.md",
+          "result": "PASS",
+          "exit_code": 0
+        },
+        {
+          "name": "phase14b-safety",
+          "command": "python3 -m unittest discover -s tests/vm -p test_phase14b_ramboot.py -v",
+          "environment": "Linux cloud Python 3.12",
+          "timestamp": "2026-12-28T09:36:00Z",
+          "log_path": "docs/phase-reports/phase-16.md",
+          "result": "PASS",
+          "exit_code": 0,
+          "notes": "16 passed, including 6 host receiver protocol tests with a compiled native receiver"
+        },
+        {
+          "name": "android-bootimg",
+          "command": "python3 -m unittest discover -s tests/vm -p test_android_bootimg.py -v",
+          "environment": "Linux cloud Python 3.12",
+          "timestamp": "2026-12-28T09:36:00Z",
+          "log_path": "docs/phase-reports/phase-16.md",
+          "result": "PASS",
+          "exit_code": 0,
+          "notes": "17 passed"
+        },
+        {
+          "name": "drift-brand",
+          "command": "python3 -m unittest discover -s tests/vm -p test_phase16_drift.py -v",
+          "environment": "Linux cloud Python 3.12",
+          "timestamp": "2026-12-28T17:42:19Z",
+          "log_path": "docs/phase-reports/phase-16.md",
+          "result": "PASS",
+          "exit_code": 0,
+          "notes": "3 selected-asset hash, variant, and UI/packaging tests; all actual native binaries recompiled, 13 native renders verified."
+        }
+      ],
+      "blockers": [
+        "ARM64 CI build and matched artifact not yet verified",
+        "Cloud Unix socket policy blocks Labwc/Waybar and two daemon socket tests",
+        "No physical TB-X304L acceptance evidence"
+      ],
+      "cloud_validation": {
+        "rust_version": "1.97.1",
+        "shell_tests_passed": 47,
+        "console_tests_passed": 21,
+        "console_unix_socket_blocked": 2,
+        "python_tests_passed": 54,
+        "native_slint_touch_smoke": "PASS",
+        "native_frames": 13,
+        "physical_boot": "NOT_TESTED",
+        "selected_brand": "Drift"
+      },
+      "rollback": "p14b-b07",
+      "report_path": "docs/phase-reports/phase-16.md"
+    },
     "00": {
       "title": "Repository, host doctor, guardrails",
       "status": "PASS",

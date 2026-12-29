@@ -1,28 +1,42 @@
 {
   "layer": "top",
   "position": "bottom",
-  "height": 52,
+  "height": 64,
   "exclusive": true,
-  "modules-left": ["custom/start", "wlr/taskbar"],
-  "modules-center": [],
-  "modules-right": ["custom/osk", "network", "bluetooth", "wireplumber", "battery", "custom/notif", "custom/quick", "clock", "custom/showdesktop"],
+  "modules-left": [
+    "custom/start",
+    "custom/home",
+    "custom/files",
+    "custom/terminal"
+  ],
+  "modules-center": [
+    "wlr/taskbar"
+  ],
+  "modules-right": [
+    "custom/osk",
+    "clock",
+    "custom/controls"
+  ],
   "custom/start": {
-    "format": "CD",
-    "tooltip-format": "CyberDeck Menu",
-    "on-click": "cyberdeck-desktop --external-taskbar --open-menu"
+    "format": "Apps",
+    "tooltip-format": "Open applications",
+    "on-click": "cyberdeck-home-action apps"
   },
   "wlr/taskbar": {
     "format": "{icon}",
-    "icon-size": 24,
+    "icon-size": 28,
     "tooltip-format": "{title}",
     "on-click": "activate",
     "on-click-middle": "close",
-    "on-click-right": "minimize"
+    "on-click-right": "minimize",
+    "ignore-list": [
+      "cyberdeck-desktop"
+    ]
   },
   "custom/osk": {
-    "format": "KB",
+    "format": "Keyboard",
     "tooltip-format": "Toggle Keyboard",
-    "on-click": "pkill -USR1 wvkbd-mobintl"
+    "on-click": "pkill -RTMIN -x wvkbd-mobintl"
   },
   "network": {
     "format-wifi": "{essid}",
@@ -42,24 +56,35 @@
     "format": "{capacity}%",
     "format-charging": "{capacity}%+"
   },
-  "custom/notif": {
-    "format": "Notif",
-    "tooltip-format": "Notifications",
-    "on-click": "cyberdeck-desktop --external-taskbar --open-notif"
-  },
-  "custom/quick": {
-    "format": "Quick",
-    "tooltip-format": "Quick Settings",
-    "on-click": "cyberdeck-desktop --external-taskbar --open-quick"
-  },
   "clock": {
     "format": "{:%H:%M}",
-    "tooltip-format": "{:%Y-%m-%d}",
-    "on-click": "cyberdeck-desktop --external-taskbar --open-calendar"
+    "tooltip-format": "{:%Y-%m-%d}"
   },
-  "custom/showdesktop": {
-    "format": "|",
-    "tooltip-format": "Show Desktop",
-    "on-click": "cyberdeck-desktop --external-taskbar"
+  "margin": 8,
+  "custom/home": {
+    "format": "Home",
+    "tooltip-format": "Return to the workspace",
+    "on-click": "cyberdeck-home-action home"
+  },
+  "custom/files": {
+    "format": "Files",
+    "on-click": "cyberdeck-shell --view files"
+  },
+  "custom/terminal": {
+    "format": "Terminal",
+    "on-click": "foot"
+  },
+  "custom/browser": {
+    "format": "Web",
+    "on-click": "netsurf-gtk"
+  },
+  "custom/settings": {
+    "format": "Settings",
+    "on-click": "cyberdeck-shell --view settings"
+  },
+  "custom/controls": {
+    "format": "Controls",
+    "tooltip-format": "Open controls",
+    "on-click": "cyberdeck-home-action controls"
   }
 }

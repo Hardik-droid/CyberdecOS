@@ -21,6 +21,7 @@ export component FilesPanel inherits Rectangle {
     callback create-folder();
     callback rename-selected();
     callback copy-selected();
+    callback open-selected();
     callback delete-selected();
     callback toggle-keyboard();
     callback open-terminal-here();
@@ -210,7 +211,17 @@ export component FilesPanel inherits Rectangle {
                 TouchArea { clicked => { root.copy-selected(); } }
             }
             Rectangle {
-                height: 38px;
+                height: 44px;
+                min-width: 64px;
+                background: Theme.surface-raised;
+                border-width: 1px;
+                border-color: Theme.border-control;
+                border-radius: 3px;
+                Text { text: "Open"; color: Theme.text; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { enabled: root.selected-index >= 0; clicked => { root.open-selected(); } }
+            }
+            Rectangle {
+                height: 44px;
                 min-width: 68px;
                 background: Theme.surface-raised;
                 border-width: 1px;

@@ -17,15 +17,17 @@ fi
 # Primary taskbar via Waybar (exclusive zone + wlr/taskbar foreign-toplevel)
 USE_EXT_BAR=0
 if command -v waybar >/dev/null 2>&1; then
-    waybar -c /etc/xdg/waybar/config.jsonc -s /etc/xdg/waybar/style.css >/dev/null 2>&1 &
-    USE_EXT_BAR=1
+    waybar -c /etc/xdg/waybar/config.jsonc -s /etc/xdg/waybar/style.css &
+    WBPID=$!
+    sleep 1
+    if kill -0 "$WBPID" 2>/dev/null; then USE_EXT_BAR=1; else echo "Waybar not ready; using native fallback dock" >&2; fi
 fi
 
 # Slint wallpaper workspace + Start Menu + Quick Settings (no duplicate taskbar when Waybar runs)
 if command -v cyberdeck-desktop >/dev/null 2>&1; then
     if [ "${USE_EXT_BAR}" -eq 1 ]; then
-        cyberdeck-desktop --external-taskbar --layout tablet >/dev/null 2>&1 &
+        cyberdeck-desktop --external-taskbar --layout desktop &
     else
-        cyberdeck-desktop --layout tablet >/dev/null 2>&1 &
+        cyberdeck-desktop --layout desktop &
     fi
 fi

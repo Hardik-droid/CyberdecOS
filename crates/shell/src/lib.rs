@@ -16,6 +16,7 @@ pub mod keyboard;
 pub mod launcher;
 pub mod network;
 pub mod power;
+pub mod personalization;
 pub mod protocol;
 pub mod pty_terminal;
 pub mod security;

@@ -245,8 +245,37 @@ fn active_buffer_mut(st: &mut SecretState) -> &mut String {
     }
 }
 
+struct BrandingPreviewPlatform(std::rc::Rc<slint::platform::software_renderer::MinimalSoftwareWindow>);
+impl slint::platform::Platform for BrandingPreviewPlatform {
+    fn create_window_adapter(&self) -> Result<std::rc::Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> { Ok(self.0.clone()) }
+}
+fn branding_preview(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    use slint::platform::{WindowAdapter, software_renderer::{MinimalSoftwareWindow, RepaintBufferType}};
+    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(BrandingPreviewPlatform(window.clone())))?;
+    let ui = FirstBootWindow::new()?;
+    ui.set_step(0);
+    ui.set_kb_visible(false);
+    ui.show()?;
+    window.set_size(slint::PhysicalSize::new(1280,800));
+    slint::platform::update_timers_and_animations();
+    window.request_redraw();
+    let mut frame = vec![slint::Rgb8Pixel::new(0,0,0); 1280*800];
+    if !window.draw_if_needed(|renderer| { renderer.render(&mut frame, 1280); }) { return Err("firstboot frame was not drawn".into()); }
+    let mut file = std::fs::File::create(path)?;
+    write!(file, "P6\n1280 800\n255\n")?;
+    for px in frame { file.write_all(&[px.r,px.g,px.b])?; }
+    ui.hide()?;
+    println!("PASS: native CyberspaceOS firstboot branding preview (no provisioning)");
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--headless-brand-preview") {
+        let Some(path) = args.get(1) else { eprintln!("Preview output path required"); return ExitCode::FAILURE; };
+        return match branding_preview(std::path::Path::new(path)) { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("Firstboot preview failed: {e}"); ExitCode::FAILURE } };
+    }
     let mode = if args.iter().any(|a| a == "--login" || a == "--lock") {
         AppMode::Login
     } else {

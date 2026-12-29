@@ -25,8 +25,7 @@
 
   <windowSwitcher show="yes" preview="no" outlines="yes">
     <fields>
-      <field content="icon" width="5%" />
-      <field content="title" width="75%" />
+      <field content="title" width="80%" />
       <field content="type" width="20%" />
     </fields>
   </windowSwitcher>
@@ -38,12 +37,13 @@
     <keybind key="A-F4"><action name="Close" /></keybind>
     <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
     <keybind key="W-e"><action name="Execute" command="cyberdeck-shell --view files" /></keybind>
-    <keybind key="W-space"><action name="ShowMenu" menu="root-menu" /></keybind>
+    <keybind key="W-space"><action name="Execute" command="cyberdeck-home-action apps" /></keybind>
+    <keybind key="W-d"><action name="Execute" command="cyberdeck-home-action home" /></keybind>
     <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
     <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
     <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
     <keybind key="W-Down"><action name="Iconify" /></keybind>
-    <keybind key="W-k"><action name="Execute" command="pkill -USR1 wvkbd-mobintl || wvkbd-mobintl -L 280" /></keybind>
+    <keybind key="W-k"><action name="Execute" command="pkill -RTMIN -x wvkbd-mobintl" /></keybind>
   </keyboard>
 
   <mouse>
@@ -57,11 +57,13 @@
     </context>
   </mouse>
 
-  <touch deviceName="*" mapToOutput="" mouseEmulation="yes" />
+  <touch deviceName="" mapToOutput="" mouseEmulation="yes" />
 
   <windowRules>
     <!-- Never decorate the desktop/panel shell surface -->
-    <windowRule identifier="cyberdeck-desktop" serverDecoration="no" skipTaskbar="yes" skipWindowSwitcher="yes" />
+    <windowRule title="CyberspaceOS Desktop" serverDecoration="no" skipTaskbar="no" skipWindowSwitcher="no">
+      <action name="Maximize" />
+    </windowRule>
     <windowRule identifier="wvkbd-mobintl" serverDecoration="no" skipTaskbar="yes" skipWindowSwitcher="yes" />
   </windowRules>
 </labwc_config>

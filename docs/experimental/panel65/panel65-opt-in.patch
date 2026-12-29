@@ -1,0 +1,43 @@
+diff --git a/drivers/gpu/drm/panel/msm89x7-generated/panel-lenovo-tbx304x-nt35521s-boe.c b/drivers/gpu/drm/panel/msm89x7-generated/panel-lenovo-tbx304x-nt35521s-boe.c
+index d70b22305..b21ebc06a 100644
+--- a/drivers/gpu/drm/panel/msm89x7-generated/panel-lenovo-tbx304x-nt35521s-boe.c
++++ b/drivers/gpu/drm/panel/msm89x7-generated/panel-lenovo-tbx304x-nt35521s-boe.c
+@@ -244,10 +244,37 @@ static const struct drm_display_mode nt35521s_boe_mode = {
+ 	.type = DRM_MODE_TYPE_DRIVER,
+ };
+ 
++/* Never expose the unvalidated mode by default. With a built-in driver this
++ * boot-only opt-in is panel_lenovo_tbx304x_nt35521s_boe.experimental_65hz=1.
++ * The original 60 Hz mode remains first and preferred in either case.
++ */
++static bool experimental_65hz;
++module_param(experimental_65hz, bool, 0400);
++MODULE_PARM_DESC(experimental_65hz,
++		 "Expose an unvalidated, non-preferred 65 Hz mode (default false)");
++
+ static int nt35521s_boe_get_modes(struct drm_panel *panel,
+ 				  struct drm_connector *connector)
+ {
+-	return drm_connector_helper_get_modes_fixed(connector, &nt35521s_boe_mode);
++	struct drm_display_mode *mode;
++	int count;
++
++	count = drm_connector_helper_get_modes_fixed(connector, &nt35521s_boe_mode);
++	if (!count || !experimental_65hz)
++		return count;
++
++	mode = drm_mode_duplicate(connector->dev, &nt35521s_boe_mode);
++	if (!mode)
++		return count;
++
++	/* Same porches, sync, resolution, DSI setup, resets and power.
++	 * Only the pixel clock changes for this explicitly enabled mode.
++	 */
++	mode->clock = mode->htotal * mode->vtotal * 65 / 1000;
++	mode->type = DRM_MODE_TYPE_DRIVER;
++	drm_mode_set_name(mode);
++	drm_mode_probed_add(connector, mode);
++	return count + 1;
+ }
+ 
+ static const struct drm_panel_funcs nt35521s_boe_panel_funcs = {

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800">
+<defs>
+ <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#101c34"/><stop offset=".48" stop-color="#1b315e"/><stop offset="1" stop-color="#131b38"/></linearGradient>
+ <linearGradient id="ridge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#24406c"/><stop offset=".58" stop-color="#3b69a1"/><stop offset="1" stop-color="#172d51"/></linearGradient>
+ <linearGradient id="fold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#243654"/><stop offset=".5" stop-color="#6a83bd"/><stop offset="1" stop-color="#354c87"/></linearGradient>
+ <radialGradient id="glow" cx=".78" cy=".28" r=".66"><stop stop-color="#a8bcf5" stop-opacity=".26"/><stop offset="1" stop-color="#18305f" stop-opacity="0"/></radialGradient>
+ <linearGradient id="near" x1="0" y1="0" x2="1" y2=".8"><stop stop-color="#11233f"/><stop offset=".55" stop-color="#1d3862"/><stop offset="1" stop-color="#304c7d"/></linearGradient>
+</defs>
+<rect width="1280" height="800" fill="url(#sky)"/><rect width="1280" height="800" fill="url(#glow)"/>
+<path d="M-100 590 C50 525 165 595 340 500 S586 230 770 300 S1080 410 1380 75 V900 H-100Z" fill="url(#fold)"/>
+<path d="M-90 655 C100 685 211 551 401 565 S684 414 815 442 S1116 134 1360 210 V900 H-90Z" fill="url(#ridge)"/>
+<path d="M-110 770 C118 600 293 724 510 653 S845 536 1017 574 S1217 390 1390 434 V900 H-110Z" fill="url(#near)"/>
+<path d="M-20 686 C210 564 296 669 403 565 M403 565 C684 414 768 471 815 442 S1116 134 1360 210" fill="none" stroke="#b8c7e6" stroke-opacity=".18" stroke-width="1.6"/>
+<path d="M-100 790 C240 665 341 740 582 668 S927 606 1030 656 S1240 535 1380 558" stroke="#adc6f0" stroke-opacity=".11" stroke-width="2" fill="none"/>
+</svg>

@@ -7,7 +7,8 @@ import { Theme } from "theme.slint";
 import { VirtualKeyboard } from "virtual_keyboard.slint";
 
 export component FirstBootWindow inherits Window {
-    title: "CyberDeck OS Setup";
+    default-font-family: "Inter";
+    title: "CyberspaceOS Setup";
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 800px;
@@ -61,7 +62,7 @@ export component FirstBootWindow inherits Window {
     in property <bool> kb-alt: false;
 
     // Completion / mode
-    in property <string> completion-message: "CyberDeck OS is ready.";
+    in property <string> completion-message: "CyberspaceOS is ready.";
     in property <bool> login-mode: false;
 
     callback touch-recorded(float, float, bool);
@@ -102,7 +103,7 @@ export component FirstBootWindow inherits Window {
                 alignment: space-between;
 
                 Text {
-                    text: root.login-mode ? "CYBERDECK OS  ·  LOCK / SIGN IN" : "CYBERDECK OS  ·  FIRST-BOOT SETUP";
+                    text: root.login-mode ? "CYBERSPACEOS  ·  SIGN IN" : "CYBERSPACEOS  ·  FIRST-BOOT SETUP";
                     color: Theme.accent;
                     font-size: Theme.font-sm;
                     font-weight: 700;
@@ -154,8 +155,11 @@ export component FirstBootWindow inherits Window {
                 padding: Theme.space-xl;
                 spacing: Theme.space-lg;
 
+                HorizontalLayout { alignment: center;
+                    Image { width: 120px; height: 120px; image-fit: contain; source: Theme.dark-mode ? @image-url("assets/cyberspaceos-01-drift-white.svg") : @image-url("assets/cyberspaceos-01-drift-black.svg"); }
+                }
                 Text {
-                    text: "CyberDeck OS";
+                    text: "CyberspaceOS";
                     color: Theme.text;
                     font-size: 36px;
                     font-weight: 700;

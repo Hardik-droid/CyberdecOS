@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase15Final.py — Standalone Windows 11 launcher for CyberDeck OS Phase 15.
+"""Phase15Final.py — Standalone Windows 11 launcher for CyberspaceOS Phase 16 (legacy filename preserved).
 
 Requirements: Python 3 + pyserial + fastboot (NO WSL, NO Docker, NO OTG, NO keyboard).
 Safety: allow_flash=false. NEVER executes fastboot flash, erase, format, or eMMC writes.
@@ -97,11 +97,12 @@ def discover() -> tuple[Path | None, Path | None]:
     for d in SEARCH_DIRS:
         if not d.is_dir():
             continue
-        boots.extend(p for p in d.glob("cyberdeck-*.img") if "p14" in p.name or "p15" in p.name or "ramboot" in p.name)
+        boots.extend(p for p in d.glob("cyberdeck-*.img") if "p14" in p.name or "p15" in p.name or "p16" in p.name or "ramboot" in p.name)
         boots.extend(p for p in d.glob("cyberdeck-p14-final-tbx304l-*.zip") if "reports" not in p.name)
         boots.extend(p for p in d.glob("cyberdeck-tbx304l-p14*.zip") if "reports" not in p.name)
         roots.extend(d.glob(ROOTFS_V2_NAME))
         roots.extend(d.glob("cyberdeck-p15-arm64-*.zip"))
+        roots.extend(d.glob("cyberdeck-p16-arm64-*.zip"))
     boots.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     roots.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     return (boots[0] if boots else None, roots[0] if roots else None)
@@ -232,7 +233,7 @@ def find_fastboot() -> str | None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="CyberDeck OS Phase 15 Standalone Windows Launcher")
+    ap = argparse.ArgumentParser(description="CyberspaceOS Phase 16 Standalone Windows Launcher")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("doctor")
     pp = sub.add_parser("prepare")
@@ -256,7 +257,7 @@ def main() -> int:
 
     if args.cmd == "recover":
         print(
-            "=== CYBERDECK OS RAM-ONLY RECOVERY ===\n"
+            "=== CYBERSPACEOS RAM-ONLY RECOVERY ===\n"
             "- Internal eMMC is NEVER modified (allow_flash=false).\n"
             "- Hold Power 10-15s to clear volatile RAM and reboot to Android / lk2nd.\n"
             "- Hold Power + Volume Down to enter fastboot bootloader.\n"
@@ -282,6 +283,9 @@ def main() -> int:
             sys.exit("STOP: Missing boot image or rootfs v2 ZIP/file.")
         bo, bsha = extract_verified(bs, lambda n: n.endswith(".img"), args.out, args.expected_boot_sha256, args.allow_unverified)
         ro, rsha = extract_verified(rs, lambda n: n == ROOTFS_V2_NAME, args.out, args.expected_rootfs_sha256, args.allow_unverified)
+        if bo.parent.resolve() == args.out.resolve() and ro.parent.resolve() == args.out.resolve():
+            sums = args.out / "SHA256SUMS"
+            sums.write_text(f"{bsha}  {bo.name}\n{rsha}  {ro.name}\n", encoding="utf-8")
         print(f"READY boot={bo} sha256={bsha}\nREADY rootfs={ro} sha256={rsha}")
         return 0
     if args.cmd == "boot":

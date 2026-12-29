@@ -1,36 +1,10 @@
-* {
-  font-family: "DejaVu Sans", sans-serif;
-  font-size: 13px;
-  border: none;
-  border-radius: 6px;
-}
-
-window#waybar {
-  background: rgba(18, 28, 39, 0.95);
-  color: #eef3f8;
-  border-top: 1px solid #25364a;
-}
-
-#custom-start {
-  background: #3b82f6;
-  color: #ffffff;
-  font-weight: 700;
-  padding: 0 14px;
-  margin: 6px;
-}
-
-#taskbar button {
-  padding: 0 10px;
-  margin: 4px 2px;
-  min-width: 44px;
-}
-
-#taskbar button.active {
-  background: rgba(59, 130, 246, 0.25);
-  border-bottom: 2px solid #3b82f6;
-}
-
-#network, #bluetooth, #wireplumber, #battery, #clock {
-  padding: 0 10px;
-  color: #eef3f8;
-}
+/* CyberDeck workspace: restrained, floating touch panel. */
+* { font-family: "DejaVu Sans", sans-serif; font-size: 13px; border: none; }
+window#waybar { background: rgba(22, 31, 48, 0.94); color: #edf2fa; border: 1px solid rgba(111, 138, 176, 0.72); border-radius: 18px; }
+#custom-start { background-color: #3b75c6; background-image: url("/usr/share/cyberspaceos/logo-white-64.png"); background-size: 25px 25px; background-repeat: no-repeat; background-position: 8px center; color: white; font-weight: 700; border-radius: 13px; padding: 0 13px 0 39px; margin: 7px 4px 7px 8px; min-height: 48px; }
+#custom-home, #custom-files, #custom-terminal, #custom-browser, #custom-settings, #custom-osk, #custom-controls { background: rgba(91, 117, 154, 0.24); font-weight: 600; color: #eff6ff; border-radius: 12px; padding: 0 10px; margin: 7px 3px; min-height: 48px; }
+#custom-home:hover, #custom-files:hover, #custom-terminal:hover, #custom-browser:hover, #custom-settings:hover, #custom-osk:hover, #custom-controls:hover { background: rgba(126, 166, 221, 0.35); }
+#taskbar { margin: 4px 8px; }
+#taskbar button { padding: 0 10px; margin: 3px 3px; min-width: 44px; min-height: 44px; border-radius: 11px; color: #eef3fa; }
+#taskbar button.active { background: rgba(110, 162, 240, 0.30); border-bottom: 3px solid #9fc4ff; }
+#clock { padding: 0 11px; margin: 7px 3px; color: #edf2fa; font-weight: 700; }

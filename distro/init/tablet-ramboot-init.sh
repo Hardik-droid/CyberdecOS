@@ -241,7 +241,7 @@ rb_setup_usb_gadget() {
     printf '%s\n' "0x0100" > "${USB_GADGET_DIR}/bcdDevice"
     printf '%s\n' "0x0200" > "${USB_GADGET_DIR}/bcdUSB"
     printf '%s\n' "CYBERDECK-RAMBOOT" > "${USB_GADGET_DIR}/strings/0x409/serialnumber"
-    printf '%s\n' "CyberDeck OS" > "${USB_GADGET_DIR}/strings/0x409/manufacturer"
+    printf '%s\n' "CyberspaceOS" > "${USB_GADGET_DIR}/strings/0x409/manufacturer"
     printf '%s\n' "TB-X304L RAMBoot Receiver" > "${USB_GADGET_DIR}/strings/0x409/product"
     printf '%s\n' "CDC-ACM Binary Rootfs Transfer" > "${USB_GADGET_DIR}/configs/c.1/strings/0x409/configuration"
     printf '%s\n' "250" > "${USB_GADGET_DIR}/configs/c.1/MaxPower"
@@ -522,7 +522,7 @@ EOF
             ln -sfn /etc/systemd/system/cyberdeck-diag.timer \
                 "${NEWROOT_DIR}/etc/systemd/system/timers.target.wants/cyberdeck-diag.timer"
         fi
-        if [ -f "${NEWROOT_DIR}/etc/systemd/system/cyberdeck-devd.service" ]; then
+        if false; then # No developer-channel activation for this test
             ln -sfn /etc/systemd/system/cyberdeck-devd.service \
                 "${NEWROOT_DIR}/etc/systemd/system/multi-user.target.wants/cyberdeck-devd.service"
         fi
@@ -558,7 +558,11 @@ EOF
 BUILD_ID=${BUILD_ID}
 MODE=RAM_RESIDENT_USB_CDC_ACM
 EMMC_MOUNT=BLOCKED
+DISPLAY_NAME=CyberspaceOS
 EOF
+    # /run is moved during switch_root; retain the same info there too.
+    mkdir -p "${RUN_DIR}"
+    cp "${NEWROOT_DIR}/run/cyberdeck-ramboot-info" "${RUN_DIR}/cyberdeck-ramboot-info"
     rb_emit "RB_STAGE_09_CONFIGURED"
     return 0
 }

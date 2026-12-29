@@ -1,0 +1,78 @@
+name: Experimental Phase17 ARM64 rootfs only
+# Manual opt-in; no push trigger, no device or boot image operation.
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_run_id:
+        description: 'Existing same-repository run with sealed experimental ARM64 kernel bundle'
+        required: true
+        type: string
+      kernel_artifact:
+        description: 'Exact kernel artifact name (flat kernel input directory)'
+        required: true
+        type: string
+      binaries_run_id:
+        description: 'Existing same-repository run with exact five ARM64 binaries from this commit'
+        required: true
+        type: string
+      binaries_artifact:
+        description: 'Exact ARM64 binary artifact name with binary-provenance.json'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: phase17-experimental-rootfs-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  rootfs-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate source gates
+        run: |
+          set -euo pipefail
+          python3 scripts/windows/validate_configs.py --state STATE.json --targets-dir config/targets
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/vm -p 'test_waydroid_guard.py' -v
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/vm -p 'test_verify_combined_rootfs.py' -v
+          bash -n scripts/linux/build-phase16-waydroid-rootfs-ci.sh
+      - name: Download explicitly identified existing same-repository CI artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KERNEL_RUN: ${{ inputs.kernel_run_id }}
+          KERNEL_NAME: ${{ inputs.kernel_artifact }}
+          BIN_RUN: ${{ inputs.binaries_run_id }}
+          BIN_NAME: ${{ inputs.binaries_artifact }}
+        run: |
+          set -euo pipefail
+          [[ "$KERNEL_RUN" =~ ^[0-9]+$ && "$BIN_RUN" =~ ^[0-9]+$ ]]
+          [[ "$KERNEL_NAME" =~ ^[A-Za-z0-9._-]{1,100}$ && "$BIN_NAME" =~ ^[A-Za-z0-9._-]{1,100}$ ]]
+          gh run download "$KERNEL_RUN" --repo "$GITHUB_REPOSITORY" -n "$KERNEL_NAME" -D "$RUNNER_TEMP/cyberspace-kernel"
+          gh run download "$BIN_RUN" --repo "$GITHUB_REPOSITORY" -n "$BIN_NAME" -D "$RUNNER_TEMP/cyberspace-bins"
+          python3 scripts/linux/verify_combined_rootfs.py --kernel "$RUNNER_TEMP/cyberspace-kernel" --bins "$RUNNER_TEMP/cyberspace-bins" --source-commit "$GITHUB_SHA"
+      - name: Install disposable builder tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mmdebstrap arch-test qemu-user-static binfmt-support ca-certificates gpgv python3 file xz-utils kmod
+          if [ ! -e /proc/sys/fs/binfmt_misc/register ]; then sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc; fi
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then sudo update-binfmts --enable qemu-aarch64; fi
+          arch-test arm64
+      - name: Build rootfs only with opt-in guard and exact inputs
+        env:
+          CYBERSPACE_DISPOSABLE_CI: '1'
+        run: |
+          set -euo pipefail
+          scripts/linux/build-phase16-waydroid-rootfs-ci.sh "$RUNNER_TEMP/cyberspace-rootfs-out" "$RUNNER_TEMP/cyberspace-bins" "$RUNNER_TEMP/cyberspace-kernel" "p17-rootfs-${GITHUB_RUN_ID}"
+      - name: Upload separately labeled rootfs only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: cyberspaceos-p17-experimental-rootfs-only-${{ github.run_id }}
+          path: ${{ runner.temp }}/cyberspace-rootfs-out/
+          if-no-files-found: error
+          retention-days: 30

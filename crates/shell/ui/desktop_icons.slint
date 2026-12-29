@@ -1,21 +1,22 @@
 // CyberDeck OS Phase 15 — Consistent Vector SVG Icon Library (zero emojis).
 // Single-weight 24x24 geometric outlines scaled cleanly under software rendering.
 
+import { Theme } from "theme.slint";
+
 export component VectorIcon inherits Rectangle {
     in property <string> kind: "apps";
     in property <color> icon-color: #EDF2F7;
     in property <length> icon-size: 24px;
+    in property <bool> brand-on-dark: Theme.dark-mode;
 
     width: root.icon-size;
     height: root.icon-size;
     background: transparent;
 
-    // CyberDeck brand diamond/grid mark (Start button)
-    if root.kind == "start" : Path {
-        width: parent.width; height: parent.height;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
-        fill: root.icon-color;
-        commands: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z";
+    // Official CyberspaceOS Drift mark used by all Start/Home controls.
+    if root.kind == "start" : Image {
+        x: 0px; y: 0px; width: parent.width; height: parent.height; image-fit: contain;
+        source: root.brand-on-dark ? @image-url("assets/cyberspaceos-01-drift-white.svg") : @image-url("assets/cyberspaceos-01-drift-black.svg");
     }
     if root.kind == "search" : Path {
         width: parent.width; height: parent.height;
@@ -118,5 +119,26 @@ export component VectorIcon inherits Rectangle {
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
         commands: "M3 4h18v12H3z M8 20h8 M12 16v4 M6 11l3-3l3 4l3-5l3 4";
+    }
+
+    if root.kind == "calculator" : Path {
+        width: parent.width; height: parent.height; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M5 3h14v18H5z M8 6h8v4H8z M8 14h2 M14 14h2 M8 18h2 M14 18h2";
+    }
+    if root.kind == "image" : Path {
+        width: parent.width; height: parent.height; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M3 4h18v16H3z M4 17l6-6 4 4 3-3 3 4 M16 8a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0 -3";
+    }
+    if root.kind == "media" : Path {
+        width: parent.width; height: parent.height; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M4 4h16v16H4z M10 8l6 4-6 4z";
+    }
+    if root.kind == "document" : Path {
+        width: parent.width; height: parent.height; viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: root.icon-color; stroke-width: 1.8px; fill: transparent;
+        commands: "M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6";
     }
 }

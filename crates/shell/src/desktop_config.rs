@@ -130,7 +130,7 @@ pub fn open_with_candidates(path: &Path) -> Vec<(&'static str, &'static str)> {
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
     match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => vec![("imv", "Image Viewer")],
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => vec![("imv-wayland", "Image Viewer")],
         "pdf" => vec![("zathura", "PDF Viewer")],
         "html" | "htm" => vec![("netsurf-gtk", "NetSurf Browser"), ("nano", "Text Editor")],
         "txt" | "md" | "log" | "rs" | "toml" | "json" | "yaml" | "yml" | "sh" | "conf" => {
@@ -163,7 +163,7 @@ mod tests {
         assert!(!DesktopConfig::resolve_auto_dark(12));
         assert!(DesktopConfig::resolve_auto_dark(22));
         assert_eq!(open_with_candidates(Path::new("doc.pdf"))[0].0, "zathura");
-        assert_eq!(open_with_candidates(Path::new("pic.png"))[0].0, "imv");
+        assert_eq!(open_with_candidates(Path::new("pic.png"))[0].0, "imv-wayland");
         assert_eq!(open_with_candidates(Path::new("page.html"))[0].0, "netsurf-gtk");
     }
 }

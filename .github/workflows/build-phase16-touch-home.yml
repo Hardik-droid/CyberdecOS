@@ -1,0 +1,322 @@
+name: build-phase16-touch-home
+
+# CyberDeck OS Phase 16 — Touch Home + matched RAM-only boot/rootfs + x86_64 preview
+# Triggered by dedicated branch push or manual workflow_dispatch.
+# Uses p14-final-b03 pinned kernel & config. NEVER flashes or touches physical tablet.
+on:
+  push:
+    branches:
+      - "phase16-touch-home"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: build-phase16-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  p16-x86_64-preview:
+    name: x86_64 Labwc Preview & 1280x800 Screenshots
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install host Rust build + headless Labwc screenshot tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev pkg-config libfontconfig1-dev libwayland-dev libxkbcommon-dev \
+            labwc waybar mako-notifier libnotify-bin grim wlr-randr wlrctl wvkbd wl-clipboard dbus-x11 fontconfig fonts-dejavu-core xwayland foot python3
+
+      - name: Install Rust 1.97.1 & test/build x86_64 Phase 16 desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/vm -p "test_phase16*.py" -v
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/vm -p "test_validate_touch_release.py" -v
+          gcc -std=c99 -O2 -D_FORTIFY_SOURCE=3 -Wall -Wextra -Werror -o /tmp/p16-usb-rx-host scripts/linux/cyberdeck_usb_rx.c
+          CYBERDECK_USB_RX_HOST_BIN=/tmp/p16-usb-rx-host PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/vm -p "test_phase14b_ramboot.py" -v
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests/vm -p "test_android_bootimg.py" -v
+          python3 scripts/windows/validate_configs.py --state STATE.json --targets-dir config/targets
+          cargo test --workspace --locked
+          cargo test --manifest-path crates/shell/Cargo.toml --locked --lib
+          cargo build --release --manifest-path crates/shell/Cargo.toml --bins --locked
+
+      - name: Native Slint touch smoke (software framebuffers and real fixture spawn)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SMOKE_HOME="$(mktemp -d)"
+          OUT="${PWD}/out-preview/native-smoke"
+          mkdir -p "$SMOKE_HOME/.local/share/applications" "$OUT"
+          cat > "$SMOKE_HOME/.local/share/applications/phase16-smoke.desktop" <<EOF
+          [Desktop Entry]
+          Type=Application
+          Name=AAA Smoke App
+          Comment=Harmless native launcher fixture
+          Exec=/usr/bin/touch ${SMOKE_HOME}/launch-marker
+          Categories=Utility;
+          EOF
+          export HOME="$SMOKE_HOME"
+          export PATH="${PWD}/crates/shell/target/release:$PATH"
+          cyberdeck-desktop --layout desktop --theme dark --headless-smoke "$OUT" | tee "$OUT/smoke.log"
+          test -f "$SMOKE_HOME/launch-marker"
+          test -s "$OUT/01-cyberspaceos-workspace.ppm"
+          test -s "$OUT/01a-cyberspaceos-about.ppm"
+          cyberdeck-firstboot --headless-brand-preview "$OUT/firstboot-brand.ppm"
+          test -s "$OUT/firstboot-brand.ppm"
+          test -s "$OUT/04a-workspace-light.ppm"
+          test -s "$OUT/04b-about-light.ppm"
+          test -s "$OUT/05-workspace-portrait.ppm"
+          test -s "$OUT/01b-notch-controls.ppm"
+          test -s "$OUT/05b-notch-portrait.ppm"
+          test -s "$OUT/06-workspace-external-taskbar.ppm"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p16-native-smoke-${{ github.run_id }}
+          path: out-preview/native-smoke/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Capture 1280x800 desktop screenshots under headless Labwc
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out-preview/screenshots
+          export XDG_RUNTIME_DIR="/tmp/p15-xdg"
+          rm -rf "${XDG_RUNTIME_DIR}" && mkdir -m 0700 "${XDG_RUNTIME_DIR}"
+          export WLR_BACKENDS=headless
+          export WLR_RENDERER=pixman
+          export WLR_HEADLESS_OUTPUTS=1
+          export WLR_LIBINPUT_NO_DEVICES=1
+          export SLINT_BACKEND=winit-software
+          export XDG_SESSION_TYPE=wayland
+          if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then eval "$(dbus-launch --sh-syntax)"; fi
+
+          BIN="${PWD}/crates/shell/target/release/cyberdeck-desktop"
+          # Start headless Labwc
+          mkdir -p /tmp/p16-labwc
+          cp distro/labwc/{rc.xml,menu.xml} /tmp/p16-labwc/
+          labwc -C /tmp/p16-labwc >/tmp/labwc.log 2>&1 &
+          LWPID=$!
+          trap 'kill "${LWPID}" 2>/dev/null || true' EXIT
+          sleep 2
+          export WAYLAND_DISPLAY="$(ls "${XDG_RUNTIME_DIR}" | grep '^wayland-[0-9]' | head -n 1 || echo wayland-0)"
+          echo "WAYLAND_DISPLAY=${WAYLAND_DISPLAY}"
+          wlr-randr --output HEADLESS-1 --custom-mode 1280x800
+          sudo install -D -m 0644 crates/shell/ui/assets/cyberspaceos-01-drift-white-64.png /usr/share/cyberspaceos/logo-white-64.png
+          waybar -c distro/waybar/config.jsonc -s distro/waybar/style.css >/tmp/waybar.log 2>&1 &
+          WBPID=$!
+          mako -c distro/mako/config >/tmp/mako.log 2>&1 &
+          MKPID=$!
+          trap 'kill "${WBPID}" "${MKPID}" "${LWPID}" 2>/dev/null || true' EXIT
+          sleep 2
+          kill -0 "${WBPID}" || { cat /tmp/waybar.log; exit 1; }
+          kill -0 "${MKPID}" || { cat /tmp/mako.log; exit 1; }
+
+          capture() {
+            local name="$1"; shift
+            "${BIN}" "$@" >/tmp/desk-${name}.log 2>&1 &
+            local dpid=$!
+            sleep 3
+            kill -0 "${dpid}" || { cat /tmp/desk-${name}.log; return 1; }
+            grim "out-preview/screenshots/${name}.png"
+            kill "${dpid}" 2>/dev/null || true
+            wait "${dpid}" 2>/dev/null || true
+          }
+          capture "01-desktop-dark" --external-taskbar --layout desktop --theme dark
+          capture "02-desktop-light" --external-taskbar --layout desktop --theme light
+          capture "03-dock-dark" --layout dock --theme dark
+          capture "04-touch-home-dark" --external-taskbar --layout tablet --theme dark
+          capture "05-app-menu" --external-taskbar --layout desktop --theme dark --open-menu
+          capture "06-quick-settings" --external-taskbar --layout desktop --theme dark --open-quick
+          capture "07-notifications" --external-taskbar --layout desktop --theme dark --open-notif
+          capture "08-calendar" --external-taskbar --layout desktop --theme dark --open-calendar
+          python3 - <<'PY'
+          import pathlib, struct
+          shots = sorted(pathlib.Path("out-preview/screenshots").glob("*.png"))
+          assert len(shots) >= 8, f"Expected 8 landscape screenshots, got {len(shots)}"
+          for s in shots:
+              data = s.read_bytes()
+              assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{s.name} not PNG"
+              w, h = struct.unpack(">II", data[16:24])
+              assert (w, h) == (1280, 800), f"{s.name} size {w}x{h} != 1280x800"
+              assert len(data) > 5000, f"{s.name} suspiciously small ({len(data)} B)"
+              print(f"VERIFIED LANDSCAPE {s.name}: {w}x{h} ({len(data)} B)")
+          PY
+          # Genuine compositor focus and OSK acceptance; never substitute a mock screenshot.
+          mkdir -p out-preview/compositor-smoke
+          "${BIN}" --external-taskbar --layout desktop --theme dark >/tmp/desk-compositor.log 2>&1 &
+          DPID=$!
+          foot --title 'CyberDeck CI Terminal' sh -c 'sleep 60' >/tmp/foot-ci.log 2>&1 &
+          FPID=$!
+          wvkbd-mobintl --hidden -L 260 >/tmp/wvkbd-ci.log 2>&1 &
+          KPID=$!
+          trap 'kill "${DPID}" "${FPID}" "${KPID}" "${WBPID}" "${MKPID}" "${LWPID}" 2>/dev/null || true' EXIT
+          timeout 15 wlrctl toplevel waitfor 'title:CyberspaceOS Desktop'
+          timeout 15 wlrctl toplevel waitfor 'title:CyberDeck CI Terminal'
+          wlrctl toplevel focus 'title:CyberDeck CI Terminal'
+          timeout 10 wlrctl toplevel waitfor 'title:CyberDeck CI Terminal' state:active
+          grim out-preview/compositor-smoke/terminal-active.png
+          sh distro/labwc/cyberdeck-home-action.sh apps
+          timeout 10 wlrctl toplevel waitfor 'title:CyberspaceOS Desktop' state:active
+          sleep 1
+          test ! -e "${XDG_RUNTIME_DIR}/cyberdeck-panel-action"
+          grim out-preview/compositor-smoke/home-apps.png
+          # Validate harmless clipboard and DND fixtures in this real compositor/DBus session.
+          wl-copy 'CyberspaceOS CI clipboard fixture'
+          test "$(wl-paste --no-newline)" = 'CyberspaceOS CI clipboard fixture'
+          wl-copy --clear
+          notify-send 'CyberspaceOS CI notification fixture' 'Test system notification service'
+          sleep 1
+          makoctl list | grep -F 'CyberspaceOS CI notification fixture'
+          makoctl mode -a do-not-disturb
+          makoctl mode | grep -Fx 'do-not-disturb'
+          makoctl mode -r do-not-disturb
+          makoctl dismiss --all
+          kill -0 "${KPID}"
+          grim -g '0,540 1280x260' out-preview/compositor-smoke/osk-hidden.png
+          kill -s RTMIN "${KPID}"
+          sleep 1
+          grim -g '0,540 1280x260' out-preview/compositor-smoke/osk-shown.png
+          ! cmp -s out-preview/compositor-smoke/osk-hidden.png out-preview/compositor-smoke/osk-shown.png
+          kill -s RTMIN "${KPID}"
+          sleep 1
+          kill -0 "${KPID}"
+          kill "${DPID}" "${FPID}" "${KPID}" 2>/dev/null || true
+          wait "${DPID}" 2>/dev/null || true
+          wait "${FPID}" 2>/dev/null || true
+          wait "${KPID}" 2>/dev/null || true
+          trap 'kill "${WBPID}" "${MKPID}" "${LWPID}" 2>/dev/null || true' EXIT
+          echo 'COMPOSITOR_FOCUS_AND_OSK=PASS' | tee out-preview/compositor-smoke/result.txt
+          # Capture portrait 800x1280 screenshots
+          wlr-randr --output HEADLESS-1 --custom-mode 800x1280
+          capture "09-tablet-portrait" --external-taskbar --layout tablet --theme dark
+          capture "10-desktop-portrait-menu" --layout desktop --theme light --open-menu
+          python3 - <<'PY'
+          import pathlib, struct
+          for name in ("09-tablet-portrait.png", "10-desktop-portrait-menu.png"):
+              s = pathlib.Path("out-preview/screenshots") / name
+              data = s.read_bytes()
+              w, h = struct.unpack(">II", data[16:24])
+              assert (w, h) == (800, 1280), f"{name} size {w}x{h} != 800x1280"
+              print(f"VERIFIED PORTRAIT {name}: {w}x{h} ({len(data)} B)")
+          PY
+          ls -lh out-preview/screenshots/
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p16-screenshots-${{ github.run_id }}
+          path: |
+            out-preview/screenshots/
+            out-preview/compositor-smoke/
+          if-no-files-found: error
+          retention-days: 30
+
+  p16-arm64-release:
+    name: ARM64 Phase 16 Matched RAM Boot + RootFS + Kernel Modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install ARM64 cross-compilers, mmdebstrap & binfmt
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross \
+            binutils-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev device-tree-compiler kmod \
+            mmdebstrap arch-test qemu-user-static binfmt-support pkg-config libfontconfig1-dev \
+            libwayland-dev libxkbcommon-dev cpio gzip curl xz-utils ca-certificates gpgv python3 file dpkg
+          [ -e /proc/sys/fs/binfmt_misc/register ] || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+          [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || sudo update-binfmts --enable qemu-aarch64
+          arch-test arm64
+
+      - name: Download pinned Phase 14 kernel, modules and RAM boot overlay
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p out-p16/reports /tmp/p16-kernel /tmp/p16-boot
+          gh run download 51611701615 --repo "${{ github.repository }}" -n p14-final-kernel-51611701615 -D /tmp/p16-kernel
+          gh run download 51611701615 --repo "${{ github.repository }}" -n cyberdeck-p14-final-tbx304l-51611701615 -D /tmp/p16-boot
+          (cd /tmp/p16-kernel && sha256sum -c SHA256SUMS)
+          (cd /tmp/p16-boot && sha256sum -c SHA256SUMS)
+
+      - name: Cross-compile updated ARM64 cyberdeck-desktop & cyberdeck-shell overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.1
+            export PATH="$HOME/.cargo/bin:$PATH"
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup toolchain install 1.97.1 --profile minimal
+          rustup default 1.97.1
+          rustup target add aarch64-unknown-linux-gnu
+
+          KEYRING_DEB="/tmp/debian-archive-keyring_2025.1_all.deb"
+          curl -fsSL "https://snapshot.debian.org/archive/debian/20261220T204557Z/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb" -o "${KEYRING_DEB}"
+          echo "9ea7778e443144ca490668737a8ab22dd3e748bb99e805e22ec055abeb3c7fac  ${KEYRING_DEB}" | sha256sum -c -
+          mkdir -p /tmp/p15-sr-kr && dpkg-deb -x "${KEYRING_DEB}" /tmp/p15-sr-kr
+          chmod 0644 /tmp/p15-sr-kr/usr/share/keyrings/debian-archive-keyring.gpg
+          SYSROOT="/tmp/p15-sysroot"
+          sudo rm -rf "${SYSROOT}"
+          sudo mmdebstrap --variant=minbase --architectures=arm64 --components=main --include=ca-certificates,libwayland-dev,libxkbcommon-dev,libfontconfig1-dev,pkgconf \
+            --keyring=/tmp/p15-sr-kr/usr/share/keyrings/debian-archive-keyring.gpg \
+            --aptopt='Acquire::Check-Valid-Until "false"' \
+            trixie "${SYSROOT}" "https://snapshot.debian.org/archive/debian/20261220T204557Z/"
+
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+          export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_SYSROOT_DIR="${SYSROOT}"
+          export PKG_CONFIG_PATH="${SYSROOT}/usr/lib/aarch64-linux-gnu/pkgconfig:${SYSROOT}/usr/share/pkgconfig"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=--sysroot=${SYSROOT}"
+          cargo build --release --manifest-path crates/shell/Cargo.toml --bins --locked --target aarch64-unknown-linux-gnu
+          mkdir -p /tmp/p15-arm64-bins
+          cargo build --release --workspace --locked --target aarch64-unknown-linux-gnu
+          for b in cyberdeckd cyberdeckctl; do
+            cp "target/aarch64-unknown-linux-gnu/release/${b}" "/tmp/p15-arm64-bins/${b}"
+            aarch64-linux-gnu-strip "/tmp/p15-arm64-bins/${b}"
+          done
+          for b in cyberdeck-shell cyberdeck-firstboot cyberdeck-desktop; do
+            cp "crates/shell/target/aarch64-unknown-linux-gnu/release/${b}" "/tmp/p15-arm64-bins/${b}"
+            aarch64-linux-gnu-strip "/tmp/p15-arm64-bins/${b}"
+          done
+          # Rebuild rootfs v2 so waybar + mako-notifier + all 5 ARM64 Rust bins are genuinely inside
+          mapfile -t modules < <(find /tmp/p16-kernel -maxdepth 1 -name 'modules-*.tar.xz' -type f)
+          [ "${#modules[@]}" -eq 1 ]
+          CYBERDECK_INCLUDE_NONFREE_FW=0 bash scripts/linux/build-tablet-rootfs-v2.sh out-p16 /tmp/p15-arm64-bins "${modules[0]}"
+          bash scripts/linux/package-phase16-ramboot.sh out-p16 /tmp/p16-kernel /tmp/p16-boot "p16-${{ github.run_id }}"
+          python3 scripts/linux/validate_touch_release.py out-p16 | tee out-p16/reports/release-validation.json
+          (cd out-p16 && sha256sum reports/release-validation.json >> SHA256SUMS && sha256sum -c SHA256SUMS)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cyberdeck-p16-arm64-${{ github.run_id }}
+          path: out-p16/
+          if-no-files-found: error
+          retention-days: 30

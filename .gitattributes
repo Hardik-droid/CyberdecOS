@@ -43,3 +43,6 @@ Makefile text eol=lf
 *.xz binary
 *.zst binary
 *.png binary
+
+# Literal unified diff context must preserve tabs and spaces.
+docs/experimental/panel65/panel65-opt-in.patch -whitespace

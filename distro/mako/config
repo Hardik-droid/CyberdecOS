@@ -1,4 +1,4 @@
-# CyberDeck OS — Mako Notification Daemon Config (Zorin-inspired, software-safe)
+# CyberspaceOS — Mako Notification Daemon Config (Zorin-inspired, software-safe)
 max-visible=5
 sort=-time
 default-timeout=5000
@@ -18,3 +18,10 @@ icons=0
 [urgency=critical]
 border-color=#e2a84b
 default-timeout=0
+
+# Standard desktop Do Not Disturb mode; urgent notices still remain visible.
+[mode=do-not-disturb]
+invisible=1
+
+[mode=do-not-disturb urgency=critical]
+invisible=0

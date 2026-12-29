@@ -192,7 +192,18 @@ pub fn copy_file_managed(managed_root: &Path, src_rel: &str, dst_rel: &str) -> R
     if !src.is_file() {
         return Err(FileError::InvalidPath("source is not a regular file".to_string()));
     }
-    fs::copy(&src, &dst).map_err(|e| FileError::Io(e.to_string()))
+    // Never truncate an existing file or follow a pre-existing destination symlink.
+    let mut input = fs::File::open(&src).map_err(|e| FileError::Io(e.to_string()))?;
+    let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&dst)
+        .map_err(|e| FileError::Io(e.to_string()))?;
+    match std::io::copy(&mut input, &mut output) {
+        Ok(bytes) => Ok(bytes),
+        Err(err) => {
+            drop(output);
+            let _ = fs::remove_file(&dst);
+            Err(FileError::Io(err.to_string()))
+        }
+    }
 }
 
 /// Safely moves a file or directory inside `managed_root`.
@@ -206,6 +217,63 @@ pub fn move_entry_managed(managed_root: &Path, src_rel: &str, dst_rel: &str) -> 
     }
     fs::rename(&src, &dst).map_err(|e| FileError::Io(e.to_string()))?;
     Ok(dst)
+}
+
+/// Exact entry identity used by the two-tap destructive-action confirmation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeleteIdentity {
+    path: PathBuf,
+    modified: Option<std::time::SystemTime>,
+    bytes: u64,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+pub fn delete_identity(root: &Path, name: &str) -> Result<DeleteIdentity, FileError> {
+    validate_entry_name(name)?;
+    let raw = root.join(name);
+    let meta = fs::symlink_metadata(&raw).map_err(|e| FileError::Io(e.to_string()))?;
+    if meta.file_type().is_symlink() {
+        return Err(FileError::TraversalRejected("refusing symlink deletion".into()));
+    }
+    let path = validate_managed_subpath(root, name)?;
+    reject_emmc_path(&path)?;
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    Ok(DeleteIdentity {
+        path, modified: meta.modified().ok(), bytes: meta.len(),
+        #[cfg(unix)] device: meta.dev(),
+        #[cfg(unix)] inode: meta.ino(),
+    })
+}
+
+/// Fixed-argv opener for known document/image formats. No execution of the
+/// selected file, shell interpolation, or arbitrary external handler.
+pub fn open_file_command(root: &Path, name: &str) -> Result<std::process::Command, FileError> {
+    validate_entry_name(name)?;
+    let raw = root.join(name);
+    let meta = fs::symlink_metadata(&raw).map_err(|e| FileError::Io(e.to_string()))?;
+    if !meta.is_file() || meta.file_type().is_symlink() {
+        return Err(FileError::InvalidPath("select a regular non-symlink file".into()));
+    }
+    let path = validate_managed_subpath(root, name)?;
+    reject_emmc_path(&path)?;
+    let ext = path.extension().and_then(|v| v.to_str()).unwrap_or_default().to_ascii_lowercase();
+    let mut cmd = match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" => std::process::Command::new("imv-wayland"),
+        "pdf" => std::process::Command::new("zathura"),
+        "html" | "htm" => std::process::Command::new("netsurf-gtk"),
+        "txt" | "md" | "log" | "rs" | "toml" | "json" | "yaml" | "yml" | "sh" | "conf" | "csv" => {
+            let mut c = std::process::Command::new("foot");
+            c.arg("nano");
+            c
+        }
+        _ => return Err(FileError::InvalidPath("No supported viewer for this file type".into())),
+    };
+    cmd.arg(path);
+    Ok(cmd)
 }
 
 /// Safely deletes a file or empty directory inside `managed_root` (requires explicit `confirmed`).
@@ -247,6 +315,20 @@ mod crud_tests {
 
         let copied = copy_file_managed(&base, "notes/b.txt", "notes/c.txt").unwrap();
         assert_eq!(copied, 5);
+        fs::write(dir.join("c.txt"), b"preserve me").unwrap();
+        assert!(copy_file_managed(&base, "notes/b.txt", "notes/c.txt").is_err());
+        assert_eq!(fs::read(dir.join("c.txt")).unwrap(), b"preserve me");
+        let other = create_directory(&base, "", "other").unwrap();
+        fs::write(other.join("b.txt"), b"hello").unwrap();
+        assert_ne!(delete_identity(&dir, "b.txt").unwrap(), delete_identity(&other, "b.txt").unwrap());
+        let command = open_file_command(&dir, "b.txt").unwrap();
+        assert_eq!(command.get_program(), "foot");
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args[0], "nano");
+        assert_eq!(args[1], dir.join("b.txt").canonicalize().unwrap().as_os_str());
+        fs::write(dir.join("refuse.bin"), b"not executable").unwrap();
+        assert!(open_file_command(&dir, "refuse.bin").is_err());
+        fs::remove_file(dir.join("refuse.bin")).unwrap();
 
         let moved = move_entry_managed(&base, "notes/c.txt", "notes/d.txt").unwrap();
         assert!(moved.is_file());

@@ -1,9 +1,10 @@
-// CyberDeck OS Phase 15 — Production Zorin-Inspired Desktop Shell.
+// CyberDeck OS Phase 16 — Workspace, an original touch-first Linux desktop.
 // Target 1280x800: 52px taskbar, 24px SVG icons, 44px+ touch targets, 10px radius,
 // 580x480 Start menu, Quick Settings, Calendar popover, Notification Centre,
 // and 3 layouts ("desktop", "dock", "tablet"). Zero emojis, zero fake windows.
 
 import { Theme, AppEntryData } from "theme.slint";
+import { ScreenStudio, GlassAction } from "personalization.slint";
 import { VectorIcon } from "desktop_icons.slint";
 
 export struct NotificationRowData {
@@ -15,14 +16,26 @@ export struct NotificationRowData {
 }
 
 export component ZorinDesktopShell inherits Window {
-    title: "CyberDeck OS Desktop";
+    default-font-family: "Inter";
+    title: "CyberspaceOS Desktop";
     preferred-width: 1280px;
     preferred-height: 800px;
 
+    in-out property <bool> studio-open: false;
+    in-out property <bool> studio-immersive: false;
+    in-out property <int> studio-page: 0;
+    in property <int> personal-wallpaper: 0;
+    in property <int> personal-clock: 0;
+    in property <bool> personal-widgets: false;
+    in property <bool> personal-compact: false;
+    in property <bool> personal-motion: false;
+    in property <int> personal-phase: 0;
+    in property <string> personal-status: "Current session only";
+    callback personalize(string);
     in property <string> layout-mode: "desktop"; // "desktop" | "dock" | "tablet"
     in property <bool> external-taskbar: false;  // true when Waybar owns the 52px exclusive taskbar
-    in property <string> clock-text: "12:00";
-    in property <string> date-text: "Dec 24";
+    in property <string> clock-text: "—";
+    in property <string> date-text: "Date unavailable";
     in property <string> user-name: "cyber";
     in property <string> battery-text: "N/A";
     in property <bool> hw-wifi-present: false;
@@ -35,9 +48,24 @@ export component ZorinDesktopShell inherits Window {
     in property <int> brightness-pct: 70;
     in property <int> volume-pct: 50;
     in property <string> power-profile: "balanced";
-    in property <string> rotation-label: "0°";
+    in property <string> rotation-label: "Not verified";
     in property <string> active-category: "All";
     in property <[AppEntryData]> apps;
+    in property <[AppEntryData]> home-apps;
+    in property <[AppEntryData]> favorites;
+    in property <string> last-launched: "";
+    in property <string> system-architecture: "Unknown";
+    in property <string> system-kernel: "Unknown";
+    in property <string> system-device: "Unknown";
+    in property <string> system-session: "Linux session";
+    in property <bool> screenshot-available: false;
+    in property <bool> system-dnd-available: false;
+    in-out property <bool> about-open: false;
+    in property <string> feedback: "Tap an app. Home returns here; Keyboard opens typing.";
+    in property <bool> hw-brightness-present: false;
+    in property <bool> wifi-state-known: false;
+    in property <bool> bt-state-known: false;
+    in property <bool> volume-state-known: false;
     in property <[NotificationRowData]> notifications;
 
     in-out property <bool> menu-open: false;
@@ -45,8 +73,10 @@ export component ZorinDesktopShell inherits Window {
     in-out property <bool> notif-open: false;
     in-out property <bool> calendar-open: false;
     in-out property <string> menu-search: "";
+    in-out property <string> pending-power: "";
 
     callback launch-app(string);
+    callback screenshot-requested();
     callback category-selected(string);
     callback search-changed(string);
     callback toggle-theme();
@@ -68,128 +98,243 @@ export component ZorinDesktopShell inherits Window {
 
     background: @linear-gradient(150deg, Theme.wallpaper-top 0%, Theme.wallpaper-mid 54%, Theme.wallpaper-bottom 100%);
 
-    // Subtle abstract geometric blue depth bands (fast under pixman software rendering).
-    Rectangle {
-        x: parent.width * 0.42;
-        y: -parent.height * 0.18;
-        width: parent.width * 0.72;
-        height: parent.width * 0.72;
-        border-radius: self.width / 2;
-        background: @linear-gradient(135deg, Theme.wallpaper-orb.with-alpha(0.22) 0%, transparent 70%);
-    }
-    Rectangle {
-        x: -parent.width * 0.16;
-        y: parent.height * 0.46;
-        width: parent.width * 0.62;
-        height: parent.width * 0.62;
-        border-radius: self.width / 2;
-        background: @linear-gradient(45deg, Theme.accent.with-alpha(0.14) 0%, transparent 68%);
+    // Original, lightweight vector wallpaper, no borrowed desktop assets.
+    if root.personal-wallpaper == 0 && !Theme.dark-mode : Image {
+        x: 0px; y: 0px; width: parent.width; height: parent.height; image-fit: cover;
+        source: root.height > root.width ? (Theme.dark-mode ? @image-url("assets/aurora-dark-portrait.svg") : @image-url("assets/aurora-light-portrait.svg")) : (Theme.dark-mode ? @image-url("assets/aurora-dark.svg") : @image-url("assets/aurora-light.svg"));
     }
 
-    // Minimal brand mark bottom-right on desktop workspace (clean, zero clutter).
-    if root.layout-mode != "tablet" : Text {
-        x: parent.width - 148px;
-        y: parent.height - 84px;
-        text: "CyberDeck OS";
-        color: Theme.text.with-alpha(0.22);
-        font-size: 14px;
-        font-weight: 600;
+    if root.personal-wallpaper != 0 && !Theme.dark-mode : Rectangle {
+        width:parent.width;height:parent.height;
+        background:root.personal-wallpaper==1?(Theme.dark-mode?@linear-gradient(35deg,#190e28 0%,#703744 55%,#c78664 100%):@linear-gradient(35deg,#f8d0c6 0%,#edae9b 55%,#b990bd 100%)):root.personal-wallpaper==2?(Theme.dark-mode?@linear-gradient(130deg,#071c21 0%,#195c5d 55%,#77a99e 100%):@linear-gradient(130deg,#d1e9e2 0%,#a8d5d1 55%,#82b3b3 100%)):(Theme.dark-mode?@linear-gradient(130deg,#11161e 0%,#313c49 55%,#737d8e 100%):@linear-gradient(130deg,#e0e4ea 0%,#bfcbd9 55%,#9aa9bd 100%));
     }
-
-    // Top status bar for Modern Dock and Tablet modes.
-    if root.layout-mode == "dock" || root.layout-mode == "tablet" : Rectangle {
-        x: 0; y: 0;
-        width: parent.width;
-        height: 36px;
-        background: Theme.surface.with-alpha(0.92);
-        border-width: 1px;
-        border-color: Theme.border;
+    if Theme.dark-mode : Image {
+        width:parent.width;height:parent.height;image-fit:cover;
+        source:root.personal-wallpaper==1?@image-url("assets/glass-dusk.svg"):root.personal-wallpaper==2?@image-url("assets/glass-tide.svg"):root.personal-wallpaper==3?@image-url("assets/glass-slate.svg"):@image-url("assets/glass-aurora.svg");
+    }
+    if Theme.dark-mode : Rectangle {width:parent.width;height:parent.height;background:#071021.with-alpha(0.23);}
+    // An understated workspace header, separate from the real bottom taskbar.
+    Rectangle {
+        x: 14px; y: 10px; width: parent.width - 28px; height: 52px;
+        border-radius: 26px; background: Theme.dark-mode?@linear-gradient(180deg,#d7ecff.with-alpha(0.23) 0%,#102544.with-alpha(0.77) 100%):Theme.surface.with-alpha(0.88);
+        border-width: 1px; border-color: Theme.dark-mode?#eaf6ff.with-alpha(0.47):Theme.border.with-alpha(0.7);
         HorizontalLayout {
-            padding-left: 16px;
-            padding-right: 12px;
-            spacing: 12px;
-            Text { text: "CyberDeck OS"; color: Theme.text; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+            padding-left: 16px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px; spacing: 10px;
+            VerticalLayout { alignment: center;
+                Rectangle { width: 44px; height: 44px; border-radius: 9px; background: transparent;
+                    Image { width: parent.width; height: parent.height; image-fit: contain; source: Theme.dark-mode ? @image-url("assets/cyberspaceos-01-drift-white.svg") : @image-url("assets/cyberspaceos-01-drift-black.svg"); }
+                    TouchArea { clicked => { root.about-open = !root.about-open; root.menu-open = false; root.quick-open = false; root.notif-open = false; root.calendar-open = false; } }
+                }
+            }
+            VerticalLayout {
+                alignment: center; spacing: 0px;
+                Text { text: "CyberspaceOS"; color: Theme.text; font-size: 17px; font-weight: 700; }
+                Text { text: root.layout-mode == "tablet" ? "Touch Home" : "Workspace"; color: Theme.text-muted; font-size: 11px; }
+            }
             Rectangle { horizontal-stretch: 1; }
-            Text { text: root.clock-text + "  " + root.date-text; color: Theme.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
-            Rectangle { horizontal-stretch: 1; }
-            Text { text: root.battery-text; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
+            GlassAction {width:80px;height:44px;caption:"Screens";selected:!Theme.dark-mode;motion:root.personal-motion;triggered=>{root.studio-open=true;root.menu-open=false;root.quick-open=false;root.notif-open=false;root.calendar-open=false;root.about-open=false;}}
+            if root.width < 600px : Text { text: root.clock-text; color: Theme.text; font-size: 16px; font-weight: 700; vertical-alignment: center; }
             Rectangle {
-                height: 28px; width: 34px; border-radius: 6px; background: Theme.surface-raised;
-                VectorIcon { x: 7px; y: 4px; icon-size: 20px; kind: "bell"; icon-color: root.unread-count > 0 ? Theme.accent : Theme.text; }
+                height: 44px; width: 88px; border-radius: 11px; background: root.menu-open ? Theme.surface-active : transparent;
+                HorizontalLayout {
+                    alignment: center; spacing: 5px;
+                    VerticalLayout { alignment: center; VectorIcon { kind: "start"; icon-size: 18px; icon-color: Theme.accent; } }
+                    Text { text: "Apps"; color: Theme.text; font-size: 13px; font-weight: 600; vertical-alignment: center; }
+                }
+                TouchArea { clicked => { root.menu-open = !root.menu-open; root.quick-open = false; root.notif-open = false; root.calendar-open = false; } }
+            }
+            Rectangle {
+                height: 44px; width: 46px; border-radius: 11px; background: root.notif-open ? Theme.surface-active : transparent;
+                VectorIcon { x: 11px; y: 10px; icon-size: 24px; kind: "bell"; icon-color: Theme.text; }
                 TouchArea { clicked => { root.notif-open = !root.notif-open; root.quick-open = false; root.menu-open = false; root.calendar-open = false; } }
             }
             Rectangle {
-                height: 28px; width: 58px; border-radius: 6px; background: Theme.surface-raised;
-                Text { text: "Quick"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                height: 44px; width: 88px; border-radius: 11px; background: root.quick-open ? Theme.accent : Theme.surface-raised;
+                Text { text: "Controls"; color: root.quick-open ? Theme.text-on-accent : Theme.text; font-size: 13px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.quick-open = !root.quick-open; root.notif-open = false; root.menu-open = false; root.calendar-open = false; } }
             }
         }
     }
 
-    // Tablet mode: touch-first app grid centered on the abstract blue wallpaper.
-    if root.layout-mode == "tablet" : VerticalLayout {
-        x: 40px; y: 60px;
-        width: parent.width - 80px;
-        height: parent.height - 136px;
-        spacing: 16px;
-        Text { text: "Applications"; color: Theme.text; font-size: 20px; font-weight: 700; }
-        GridLayout {
-            spacing: 16px;
-            Row {
-                for app[idx] in root.apps : Rectangle {
-                    visible: idx < 4;
-                    min-height: 118px;
-                    background: Theme.surface.with-alpha(0.92);
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    border-radius: Theme.radius-panel;
-                    VerticalLayout {
-                        padding: 16px; spacing: 8px; alignment: center;
-                        HorizontalLayout {
-                            alignment: center;
-                            VectorIcon { kind: app.icon-kind; icon-size: 28px; icon-color: app.is-available ? Theme.accent : Theme.text-muted; }
+    // Original software status notch. It is a real tappable status/controls area,
+    // not an assertion about the physical display, camera, or sensor hardware.
+    if root.width >= 600px : Rectangle {
+        x: (parent.width - self.width) / 2; y: 0px;
+        width: min(218px, parent.width * 0.25); height: 54px;
+        border-radius: 18px; background: #08101e;
+        border-width: 1px; border-color: root.quick-open ? #629cff : #26354b;
+        // Flat upper edge and soft lower corners make it read as an integrated notch.
+        Rectangle { x: 0px; y: 0px; width: parent.width; height: 18px; background: #08101e; }
+        HorizontalLayout {
+            padding-left: 15px; padding-right: 15px; padding-top: 8px; padding-bottom: 8px;
+            spacing: 9px; alignment: center;
+            Rectangle { width: 7px; height: 7px; border-radius: 4px; background: #82acef; }
+            Text { text: root.clock-text; color: #ffffff; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+            Rectangle { width: 1px; background: #3a4c66; }
+            Text { text: root.battery-text == "N/A" ? "Status" : root.battery-text; color: #c6d4e8; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+        }
+        TouchArea { clicked => { root.quick-open = !root.quick-open; root.menu-open = false; root.notif-open = false; root.calendar-open = false; } }
+    }
+
+    // Familiar desktop: only genuine, available favorites, not the whole app catalog.
+    if root.layout-mode != "tablet" : Rectangle {
+        x: 28px; y: 90px; width: min(parent.width - 56px, 340px);
+        height: min(parent.height - 170px, 540px); background: transparent;
+        VerticalLayout {
+            spacing: 12px;
+            Text { text: "Workspace"; color: Theme.text; font-size: 28px; font-weight: 700; }
+            Text { text: "Debian Linux  ·  Touch desktop"; color: Theme.text-muted; font-size: 14px; }
+            Rectangle { height: 1px; background: Theme.border.with-alpha(0.5); }
+            Text { text: "QUICK ACCESS"; color: Theme.text-muted; font-size: 11px; font-weight: 700; }
+            desktop-shortcuts := Flickable {
+                vertical-stretch: 1;
+                content-height: max(self.height, ceil(root.favorites.length / 2) * 100px);
+                content-width: self.width;
+                for app[idx] in root.favorites : Rectangle {
+                    x: mod(idx, 2) * desktop-shortcuts.width / 2;
+                    y: floor(idx / 2) * 100px;
+                    width: desktop-shortcuts.width / 2 - 6px; height: 92px;
+                    border-radius: 17px; background: Theme.surface.with-alpha(0.78);
+                    border-color: Theme.border.with-alpha(0.65); border-width: 1px;
+                    HorizontalLayout {
+                        padding: 10px; spacing: 10px; alignment: start;
+                        Rectangle {
+                            width: 48px; height: 48px; border-radius: 13px;
+                            background: app.icon-kind == "files" ? #3576c6 : app.icon-kind == "terminal" ? #223b58 : app.icon-kind == "settings" ? #6c80a0 : app.icon-kind == "browser" ? #258a98 : #4d69a6;
+                            VectorIcon { x: 11px; y: 11px; kind: app.icon-kind; icon-size: 26px; icon-color: #ffffff; }
                         }
-                        Text { text: app.name; color: Theme.text; font-size: 15px; font-weight: 600; horizontal-alignment: center; }
-                        Text { text: app.availability-label; color: Theme.text-muted; font-size: 11px; horizontal-alignment: center; }
+                        VerticalLayout {
+                            alignment: center; spacing: 4px;
+                            Text { text: app.name; color: Theme.text; font-size: 14px; font-weight: 700; overflow: elide; }
+                            Text { text: "Open"; color: Theme.text-muted; font-size: 11px; }
+                        }
                     }
-                    TouchArea { clicked => { root.launch-app(app.id); } }
+                    TouchArea { enabled: app.is-available; clicked => { root.launch-app(app.id); } }
                 }
             }
-            Row {
-                for app[idx] in root.apps : Rectangle {
-                    visible: idx >= 4;
-                    min-height: 118px;
-                    background: Theme.surface.with-alpha(0.92);
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    border-radius: Theme.radius-panel;
+            Rectangle {
+                height: 46px; border-radius: 12px; background: Theme.surface.with-alpha(0.84); border-color: Theme.border; border-width: 1px;
+                HorizontalLayout {
+                    alignment: center; spacing: 10px;
+                    VerticalLayout { alignment: center; VectorIcon { kind: "search"; icon-size: 20px; icon-color: Theme.accent; } }
+                    Text { text: "Browse all applications"; color: Theme.text; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                }
+                TouchArea { clicked => { root.menu-open = true; root.quick-open = false; root.notif-open = false; root.calendar-open = false; } }
+            }
+            Text { text: root.last-launched == "" ? "Open apps using the panel or shortcuts." : root.feedback; color: Theme.text-muted; font-size: 12px; overflow: elide; }
+        }
+    }
+
+    if root.layout-mode != "tablet" : Rectangle {
+        x: parent.width - 168px; y: 92px; width: 136px; height: 136px; background: transparent;
+        Image { width: parent.width; height: parent.height; source: Theme.dark-mode ? @image-url("assets/cyberspaceos-01-drift-white.svg") : @image-url("assets/cyberspaceos-01-drift-black.svg"); image-fit: contain; }
+        TouchArea { clicked => { root.about-open = true; root.menu-open = false; root.quick-open = false; root.notif-open = false; root.calendar-open = false; } }
+    }
+
+    if root.layout-mode != "tablet" : Rectangle {
+        x: parent.width - 250px; y: parent.height - (root.external-taskbar ? 70px : 130px);
+        width: 222px; height: 48px; border-radius: 16px; background: Theme.surface.with-alpha(0.60);
+        HorizontalLayout {
+            padding-left: 12px; padding-right: 12px; spacing: 9px; alignment: center;
+            VerticalLayout { alignment: center; VectorIcon { kind: "start"; icon-size: 18px; icon-color: Theme.accent; } }
+            Text { text: "About CyberspaceOS"; color: Theme.text; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+        }
+        TouchArea { clicked => { root.about-open = true; root.menu-open = false; root.quick-open = false; root.notif-open = false; root.calendar-open = false; } }
+    }
+
+    if root.layout-mode == "tablet" : Rectangle {
+        x: 32px; y: 76px; width: parent.width - 64px;
+        height: max(160px, parent.height - (root.external-taskbar ? 86px : 162px));
+        background: transparent;
+        VerticalLayout {
+            spacing: 12px;
+            Rectangle {
+                height: 70px; border-radius: 28px; background: @linear-gradient(160deg,#d9ecff.with-alpha(0.25) 0%,#122746.with-alpha(0.80) 100%);border-width:1px;border-color:#eef7ff.with-alpha(0.47);
+                HorizontalLayout {
+                    padding-left: 20px; padding-right: 16px; spacing: 12px;
                     VerticalLayout {
-                        padding: 16px; spacing: 8px; alignment: center;
-                        HorizontalLayout {
-                            alignment: center;
-                            VectorIcon { kind: app.icon-kind; icon-size: 28px; icon-color: app.is-available ? Theme.accent : Theme.text-muted; }
-                        }
-                        Text { text: app.name; color: Theme.text; font-size: 15px; font-weight: 600; horizontal-alignment: center; }
-                        Text { text: app.availability-label; color: Theme.text-muted; font-size: 11px; horizontal-alignment: center; }
+                        alignment: center;
+                        Text { text: "CyberspaceOS"; color: #ffffff; font-size: 26px; font-weight: 700; }
+                        Text { text: root.feedback; color: #d5e4f8; font-size: 13px; }
                     }
-                    TouchArea { clicked => { root.launch-app(app.id); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        height: 48px; width: 108px; border-radius: 14px; background: #25354d;
+                        Text { text: "App library"; color: #ffffff; font-size: 14px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.menu-open = true; root.quick-open = false; root.notif-open = false; root.calendar-open = false; } }
+                    }
+                }
+            }
+            if root.personal-widgets : Rectangle {
+                height:90px;border-radius:30px;background:@linear-gradient(155deg,#e5f3ff.with-alpha(0.32) 0%,#102746.with-alpha(0.73) 100%);border-width:3px;border-color:#e6f5ff.with-alpha(0.66);
+                Rectangle{x:5px;y:5px;width:parent.width - 10px;height:parent.height - 10px;border-radius:25px;border-width:1px;border-color:#ffffff.with-alpha(0.32);background:transparent;}
+                HorizontalLayout {padding:14px;spacing:20px;
+                    Text{text:root.clock-text;color:#ffffff;font-size:32px;font-weight:root.personal-clock==1?400:700;vertical-alignment:center;}
+                    Text{text:root.date-text;color:#edf4ff;font-size:16px;vertical-alignment:center;}
+                    Text{text:"Battery "+root.battery-text;color:#d1e6ff;font-size:14px;vertical-alignment:center;}
+                }
+                TouchArea{clicked=>{root.studio-page=2;root.studio-open=true;}}
+            }
+            app-grid := Flickable {
+                property <int> columns: root.personal-compact ? (self.width >= 1000px ? 10 : (self.width >= 650px ? 7 : 4)) : (self.width >= 1000px ? 8 : (self.width >= 650px ? 5 : 3));
+                property <length> cell-width: self.width / self.columns;
+                property <length> cell-height: 116px;
+                content-height: max(self.height, ceil(root.home-apps.length / self.columns) * cell-height);
+                content-width: self.width;
+                vertical-stretch: 1;
+                for app[idx] in root.home-apps : Rectangle {
+                    x: mod(idx, app-grid.columns) * app-grid.cell-width;
+                    y: floor(idx / app-grid.columns) * app-grid.cell-height;
+                    width: app-grid.cell-width; height: app-grid.cell-height;
+                    background: transparent;
+                    Rectangle {
+                        x: (parent.width - 68px) / 2; y: 8px;
+                        width: 68px; height: 68px; border-radius: 22px;
+                        background: app.is-available ?
+                            (app.icon-kind == "files" ? #3579d9 :
+                            app.icon-kind == "terminal" ? #254457 :
+                            app.icon-kind == "settings" ? #65758c :
+                            app.icon-kind == "browser" ? #227c86 :
+                            app.icon-kind == "editor" ? #a55f44 :
+                            app.icon-kind == "monitor" ? #775ec2 : #496aab) : #354151;
+                        border-color: #ffffff.with-alpha(0.55); border-width: 1px;
+                        Rectangle {x:2px;y:2px;width:parent.width - 4px;height:parent.height - 4px;border-radius:20px;background:@linear-gradient(180deg,#ffffff.with-alpha(0.30) 0%,#ffffff.with-alpha(0.03) 58%,#000000.with-alpha(0.19) 100%);}
+                        VectorIcon { x: 18px; y: 18px; kind: app.icon-kind; icon-size: 32px; icon-color: app.is-available ? #ffffff : #a0abbb; }
+                    }
+                    Text {
+                        x: 4px; width: parent.width - 8px; y: 82px; height: 21px;
+                        text: app.name; color: Theme.text; font-size: 14px; font-weight: 600;
+                        horizontal-alignment: center; overflow: elide;
+                    }
+                    if !app.is-available : Text {
+                        x: 4px; width: parent.width - 8px; y: 103px;
+                        text: "Unavailable"; color: Theme.text-muted; horizontal-alignment: center; font-size: 10px;
+                    }
+                    TouchArea { enabled: app.is-available; clicked => { root.launch-app(app.id); } }
+                }
+                if root.home-apps.length == 0 : Text {
+                    x: 8px; y: 16px; text: "No matching apps"; color: #ffffff; font-size: 16px;
                 }
             }
         }
     }
 
     // Zorin-style 580x480 Start Menu (searchable, categories, profile, power).
-    if root.menu-open : Rectangle {
-        x: root.layout-mode == "dock" ? (parent.width - 580px) / 2 : 12px;
-        y: parent.height - 544px;
-        width: 580px;
-        height: 480px;
+    if root.menu-open : library-panel := Rectangle {
+        x: 14px;
+        y: max(72px, parent.height - self.height - (root.external-taskbar ? 14px : 82px));
+        width: min(parent.width - 28px, 660px);
+        height: max(180px, min(parent.height - (root.external-taskbar ? 88px : 156px), 536px));
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border-strong;
-        border-radius: Theme.radius-panel;
+        border-radius: 20px;
         VerticalLayout {
-            padding: 16px; spacing: 12px;
+            padding: 16px; spacing: 8px;
+            HorizontalLayout {
+                Text { text: "Applications"; color: Theme.text; font-size: 19px; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
+                Rectangle { height: 44px; width: 84px; border-radius: 12px; background: Theme.surface-raised; Text { text: "Close"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.menu-open = false; } } }
+            }
             // Search header
             Rectangle {
                 height: 44px;
@@ -208,17 +353,21 @@ export component ZorinDesktopShell inherits Window {
                         horizontal-stretch: 1;
                         edited => { root.search-changed(self.text); }
                     }
+                    Rectangle { width: 66px; height: 44px; border-radius: 10px; background: Theme.surface-raised; Text { text: "Clear"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.menu-search = ""; root.search-changed(""); root.category-selected("All"); } } }
                 }
             }
-            // Body: category sidebar + app list
+            Text { text: root.menu-search == "" ? "Find installed apps by name or category. Use Keyboard to type." : root.feedback; color: Theme.text-muted; font-size: 12px; overflow: elide; }
+            // Give the body a stable viewport even when search returns one row.
             HorizontalLayout {
-                vertical-stretch: 1;
+                height: max(70px, library-panel.height - 232px);
                 spacing: 12px;
-                VerticalLayout {
-                    width: 156px;
+                Flickable {
+                    width: 156px; content-height: 7 * 48px;
+                    VerticalLayout {
+                    alignment: start;
                     spacing: 4px;
                     for cat in ["All", "System", "Utilities", "Development", "Internet", "Graphics", "Media"] : Rectangle {
-                        height: 40px;
+                        height: 44px;
                         border-radius: Theme.radius-control;
                         background: root.active-category == cat ? Theme.accent : transparent;
                         HorizontalLayout {
@@ -233,13 +382,16 @@ export component ZorinDesktopShell inherits Window {
                         }
                         TouchArea { clicked => { root.category-selected(cat); } }
                     }
+                    }
                 }
                 Rectangle { width: 1px; background: Theme.border; }
                 Flickable {
                     horizontal-stretch: 1;
-                    content-height: root.apps.length * 52px;
+                    content-height: max(self.height, root.apps.length * 52px);
                     VerticalLayout {
+                        alignment: start;
                         spacing: 4px;
+                        if root.apps.length == 0 : Text { text: "No matching apps. Tap Clear to reset."; color: Theme.text-muted; font-size: 14px; }
                         for app in root.apps : Rectangle {
                             height: 48px;
                             border-radius: Theme.radius-control;
@@ -250,10 +402,10 @@ export component ZorinDesktopShell inherits Window {
                                 VerticalLayout {
                                     horizontal-stretch: 1; alignment: center;
                                     Text { text: app.name; color: Theme.text; font-size: 14px; font-weight: 600; overflow: elide; }
-                                    Text { text: app.category; color: Theme.text-muted; font-size: 11px; }
+                                    Text { text: app.is-available ? app.category : "Unavailable"; color: Theme.text-muted; font-size: 11px; }
                                 }
                             }
-                            TouchArea { clicked => { root.menu-open = false; root.launch-app(app.id); } }
+                            TouchArea { enabled: app.is-available; clicked => { root.launch-app(app.id); } }
                         }
                     }
                 }
@@ -264,27 +416,18 @@ export component ZorinDesktopShell inherits Window {
                 spacing: 8px;
                 Text { text: root.user-name; color: Theme.text; font-size: 14px; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
                 Rectangle {
-                    height: 40px; min-width: 82px; border-radius: Theme.radius-control; background: Theme.surface-raised;
-                    HorizontalLayout {
-                        alignment: center; spacing: 6px;
-                        VerticalLayout { alignment: center; VectorIcon { kind: "lock"; icon-size: 18px; icon-color: Theme.text; } }
-                        Text { text: "Lock"; color: Theme.text; font-size: 13px; vertical-alignment: center; }
-                    }
-                    TouchArea { clicked => { root.menu-open = false; root.lock-requested(); } }
-                }
-                Rectangle {
-                    height: 40px; min-width: 92px; border-radius: Theme.radius-control; background: Theme.surface-raised;
+                    height: 44px; min-width: 92px; border-radius: Theme.radius-control; background: Theme.surface-raised;
                     Text { text: "Restart"; color: Theme.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
-                    TouchArea { clicked => { root.menu-open = false; root.power-requested("reboot"); } }
+                    TouchArea { clicked => { root.menu-open = false; root.pending-power = "reboot"; } }
                 }
                 Rectangle {
-                    height: 40px; min-width: 98px; border-radius: Theme.radius-control; background: Theme.surface-raised;
+                    height: 44px; min-width: 98px; border-radius: Theme.radius-control; background: Theme.surface-raised;
                     HorizontalLayout {
                         alignment: center; spacing: 6px;
                         VerticalLayout { alignment: center; VectorIcon { kind: "power"; icon-size: 18px; icon-color: Theme.warning; } }
                         Text { text: "Power"; color: Theme.warning; font-size: 13px; font-weight: 600; vertical-alignment: center; }
                     }
-                    TouchArea { clicked => { root.menu-open = false; root.power-requested("poweroff"); } }
+                    TouchArea { clicked => { root.menu-open = false; root.pending-power = "poweroff"; } }
                 }
             }
         }
@@ -292,38 +435,41 @@ export component ZorinDesktopShell inherits Window {
 
     // Compact Floating Quick Settings Panel.
     if root.quick-open : Rectangle {
-        x: parent.width - 348px;
-        y: root.layout-mode == "desktop" ? parent.height - 436px : 44px;
+        x: parent.width - 350px;
+        y: max(8px, min(72px, parent.height - self.height - 8px));
         width: 336px;
-        height: 372px;
+        height: min(parent.height - 16px, 416px);
         background: Theme.surface;
         border-width: 1px;
         border-color: Theme.border-strong;
         border-radius: Theme.radius-panel;
         VerticalLayout {
             padding: 16px; spacing: 10px;
-            Text { text: "Quick Settings"; color: Theme.text; font-size: 15px; font-weight: 700; }
+            HorizontalLayout {
+                Text { text: "Controls"; color: Theme.text; font-size: 17px; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
+                Rectangle { width: 70px; height: 44px; border-radius: 12px; background: Theme.surface-raised; Text { text: "Close"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.quick-open = false; } } }
+            }
             HorizontalLayout {
                 spacing: 8px;
                 Rectangle {
                     height: 44px; horizontal-stretch: 1; border-radius: Theme.radius-control;
                     background: root.hw-wifi-present && root.wifi-on ? Theme.accent : Theme.surface-raised;
                     Text {
-                        text: !root.hw-wifi-present ? "Wi-Fi: N/A" : (root.wifi-on ? "Wi-Fi ON" : "Wi-Fi OFF");
+                        text: !root.hw-wifi-present || !root.wifi-state-known ? "Wi-Fi: N/A" : (root.wifi-on ? "Wi-Fi ON" : "Wi-Fi OFF");
                         color: root.hw-wifi-present && root.wifi-on ? Theme.text-on-accent : Theme.text;
                         font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
                     }
-                    TouchArea { clicked => { root.toggle-wifi(); } }
+                    TouchArea { enabled: root.hw-wifi-present && root.wifi-state-known; clicked => { root.toggle-wifi(); } }
                 }
                 Rectangle {
                     height: 44px; horizontal-stretch: 1; border-radius: Theme.radius-control;
                     background: root.hw-bt-present && root.bt-on ? Theme.accent : Theme.surface-raised;
                     Text {
-                        text: !root.hw-bt-present ? "BT: N/A" : (root.bt-on ? "BT ON" : "BT OFF");
+                        text: !root.hw-bt-present || !root.bt-state-known ? "BT: N/A" : (root.bt-on ? "BT ON" : "BT OFF");
                         color: root.hw-bt-present && root.bt-on ? Theme.text-on-accent : Theme.text;
                         font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
                     }
-                    TouchArea { clicked => { root.toggle-bt(); } }
+                    TouchArea { enabled: root.hw-bt-present && root.bt-state-known; clicked => { root.toggle-bt(); } }
                 }
             }
             HorizontalLayout {
@@ -352,33 +498,33 @@ export component ZorinDesktopShell inherits Window {
                 Rectangle {
                     height: 44px; min-width: 112px; border-radius: Theme.radius-control;
                     background: Theme.surface-raised; border-width: 1px; border-color: Theme.border;
-                    Text { text: "Rotate: " + root.rotation-label; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                    TouchArea { clicked => { root.cycle-rotation(); } }
+                    Text { text: "Rotation: N/A"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: false; }
                 }
             }
             HorizontalLayout {
                 spacing: 8px;
-                Text { text: "Brightness " + root.brightness-pct + "%"; color: Theme.text-muted; font-size: 13px; horizontal-stretch: 1; vertical-alignment: center; }
-                Rectangle { height: 36px; width: 44px; border-radius: 6px; background: Theme.surface-raised; Text { text: "-"; color: Theme.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.adjust-brightness(-10); } } }
-                Rectangle { height: 36px; width: 44px; border-radius: 6px; background: Theme.surface-raised; Text { text: "+"; color: Theme.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.adjust-brightness(10); } } }
+                Text { text: root.hw-brightness-present ? "Brightness " + root.brightness-pct + "%" : "Brightness: N/A"; color: Theme.text-muted; font-size: 13px; horizontal-stretch: 1; vertical-alignment: center; }
+                Rectangle { height: 44px; width: 44px; border-radius: 6px; background: Theme.surface-raised; Text { text: "-"; color: Theme.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: root.hw-brightness-present; clicked => { root.adjust-brightness(-10); } } }
+                Rectangle { height: 44px; width: 44px; border-radius: 6px; background: Theme.surface-raised; Text { text: "+"; color: Theme.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: root.hw-brightness-present; clicked => { root.adjust-brightness(10); } } }
             }
             HorizontalLayout {
                 spacing: 8px;
-                Text { text: root.hw-audio-present ? "Volume " + root.volume-pct + "%" : "Audio: Unavailable"; color: Theme.text-muted; font-size: 13px; horizontal-stretch: 1; vertical-alignment: center; }
-                Rectangle { height: 36px; width: 44px; border-radius: 6px; background: Theme.surface-raised; Text { text: "-"; color: Theme.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.adjust-volume(-10); } } }
-                Rectangle { height: 36px; width: 44px; border-radius: 6px; background: Theme.surface-raised; Text { text: "+"; color: Theme.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.adjust-volume(10); } } }
+                Text { text: root.hw-audio-present && root.volume-state-known ? "Volume " + root.volume-pct + "%" : "Audio: Unavailable"; color: Theme.text-muted; font-size: 13px; horizontal-stretch: 1; vertical-alignment: center; }
+                Rectangle { height: 44px; width: 44px; border-radius: 6px; background: Theme.surface-raised; Text { text: "-"; color: Theme.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: root.hw-audio-present && root.volume-state-known; clicked => { root.adjust-volume(-10); } } }
+                Rectangle { height: 44px; width: 44px; border-radius: 6px; background: Theme.surface-raised; Text { text: "+"; color: Theme.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; } TouchArea { enabled: root.hw-audio-present && root.volume-state-known; clicked => { root.adjust-volume(10); } } }
             }
             HorizontalLayout {
                 spacing: 8px;
                 Rectangle {
                     height: 44px; horizontal-stretch: 1; border-radius: Theme.radius-control; background: Theme.surface-raised;
-                    Text { text: "Profile: " + root.power-profile; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                    TouchArea { clicked => { root.cycle-power-profile(); } }
+                    Text { text: "Power profile: N/A"; color: Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { enabled: false; }
                 }
                 Rectangle {
-                    height: 44px; min-width: 78px; border-radius: Theme.radius-control;
+                    height: 44px; min-width: 96px; border-radius: Theme.radius-control;
                     background: root.dnd-on ? Theme.warning : Theme.surface-raised;
-                    Text { text: root.dnd-on ? "DND ON" : "DND"; color: root.dnd-on ? Theme.text-on-accent : Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: root.system-dnd-available ? (root.dnd-on ? "DND on" : "Do not disturb") : (root.dnd-on ? "Notices muted" : "Mute notices"); color: root.dnd-on ? Theme.text-on-accent : Theme.text; font-size: 12px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { clicked => { root.toggle-dnd(); } }
                 }
             }
@@ -388,7 +534,7 @@ export component ZorinDesktopShell inherits Window {
     // Calendar Popover.
     if root.calendar-open : Rectangle {
         x: parent.width - 268px;
-        y: root.layout-mode == "desktop" ? parent.height - 220px : 44px;
+        y: root.layout-mode == "desktop" ? parent.height - 220px : 62px;
         width: 256px;
         height: 156px;
         background: Theme.surface;
@@ -399,14 +545,14 @@ export component ZorinDesktopShell inherits Window {
             padding: 16px; spacing: 8px; alignment: center;
             Text { text: root.clock-text; color: Theme.text; font-size: 28px; font-weight: 700; horizontal-alignment: center; }
             Text { text: root.date-text; color: Theme.accent; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
-            Text { text: "UTC/System Time"; color: Theme.text-muted; font-size: 11px; horizontal-alignment: center; }
+            Text { text: "System Time"; color: Theme.text-muted; font-size: 11px; horizontal-alignment: center; }
         }
     }
 
     // Notification Centre Drawer.
     if root.notif-open : Rectangle {
         x: parent.width - 348px;
-        y: root.layout-mode == "desktop" ? parent.height - 396px : 44px;
+        y: max(8px, min(62px, parent.height - self.height - 8px));
         width: 336px;
         height: 332px;
         background: Theme.surface;
@@ -416,12 +562,13 @@ export component ZorinDesktopShell inherits Window {
         VerticalLayout {
             padding: 16px; spacing: 8px;
             HorizontalLayout {
-                Text { text: "Notifications"; color: Theme.text; font-size: 15px; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
+                Text { text: "Shell notices"; color: Theme.text; font-size: 15px; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
                 Rectangle {
-                    height: 32px; min-width: 72px; border-radius: 6px; background: Theme.surface-raised;
+                    height: 44px; min-width: 72px; border-radius: 6px; background: Theme.surface-raised;
                     Text { text: "Clear All"; color: Theme.text-muted; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { clicked => { root.clear-notifications(); } }
                 }
+                Rectangle { height: 44px; width: 70px; border-radius: 10px; background: Theme.surface-raised; Text { text: "Close"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; } TouchArea { clicked => { root.notif-open = false; } } }
             }
             if root.notifications.length == 0 : Text {
                 text: "No notifications";
@@ -445,8 +592,8 @@ export component ZorinDesktopShell inherits Window {
                                 Text { text: n.body; color: Theme.text-muted; font-size: 11px; overflow: elide; }
                             }
                             Rectangle {
-                                width: 32px; height: 32px; border-radius: 6px; background: Theme.surface;
-                                VectorIcon { x: 8px; y: 8px; kind: "close"; icon-size: 16px; icon-color: Theme.text-muted; }
+                                width: 44px; height: 44px; border-radius: 6px; background: Theme.surface;
+                                VectorIcon { x: 14px; y: 14px; kind: "close"; icon-size: 16px; icon-color: Theme.text-muted; }
                                 TouchArea { clicked => { root.dismiss-notification(n.id); } }
                             }
                         }
@@ -456,111 +603,147 @@ export component ZorinDesktopShell inherits Window {
         }
     }
 
-    // Genuine 52px Taskbar fallback (hidden automatically when Waybar owns layer-shell bar).
+    // Native fallback panel: real launch actions; live window list is provided by Waybar when installed.
     if !root.external-taskbar : Rectangle {
-        x: root.layout-mode == "dock" ? (parent.width - 420px) / 2 : 0;
-        y: root.layout-mode == "dock" ? parent.height - 64px : parent.height - Theme.taskbar-height;
-        width: root.layout-mode == "dock" ? 420px : parent.width;
-        height: Theme.taskbar-height;
-        border-radius: root.layout-mode == "dock" ? 12px : 0px;
-        background: Theme.surface.with-alpha(0.95);
-        border-width: 1px;
-        border-color: Theme.border;
+        x: 14px; y: parent.height - 76px; width: parent.width - 28px; height: 64px;
+        border-radius: 20px; background: Theme.surface.with-alpha(0.94);
+        border-color: Theme.border-strong.with-alpha(0.7); border-width: 1px;
         HorizontalLayout {
-            padding-left: 8px;
-            padding-right: 8px;
-            spacing: 4px;
-            alignment: root.layout-mode == "dock" ? center : start;
-
-            // Start button (44x44 touch target, 24px vector mark)
+            padding-left: 12px; padding-right: 12px; padding-top: 7px; padding-bottom: 7px; spacing: 8px;
             Rectangle {
-                height: 44px; width: 44px; border-radius: Theme.radius-control;
-                background: root.menu-open ? Theme.accent : Theme.surface-raised;
-                VectorIcon { x: 10px; y: 10px; kind: "start"; icon-size: 24px; icon-color: root.menu-open ? Theme.text-on-accent : Theme.accent; }
+                height: 50px; width: root.width > 720px ? 106px : 52px; border-radius: 14px; background: Theme.accent;
+                HorizontalLayout {
+                    alignment: center; spacing: 8px;
+                    VerticalLayout { alignment: center; VectorIcon { kind: "start"; icon-size: 23px; icon-color: #ffffff; brand-on-dark: true; } }
+                    if root.width > 720px : Text { text: "Apps"; color: #ffffff; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+                }
                 TouchArea { clicked => { root.menu-open = !root.menu-open; root.quick-open = false; root.notif-open = false; root.calendar-open = false; } }
             }
-            if root.layout-mode == "desktop" : Rectangle {
-                height: 44px; width: 44px; border-radius: Theme.radius-control; background: transparent;
-                VectorIcon { x: 10px; y: 10px; kind: "search"; icon-size: 24px; icon-color: Theme.text-muted; }
-                TouchArea { clicked => { root.menu-open = true; root.quick-open = false; root.notif-open = false; root.calendar-open = false; } }
-            }
-            // Pinned application icons (44x44 touch targets, 24px SVG icons)
             Rectangle {
-                height: 44px; width: 44px; border-radius: Theme.radius-control; background: transparent;
-                VectorIcon { x: 10px; y: 10px; kind: "files"; icon-size: 24px; icon-color: Theme.text; }
-                TouchArea { clicked => { root.launch-app("files"); } }
+                height: 50px; width: 52px; border-radius: 13px; background: Theme.surface-raised;
+                VectorIcon { x: 14px; y: 13px; kind: "show-desktop"; icon-size: 24px; icon-color: Theme.text; }
+                TouchArea { clicked => { root.menu-open = false; root.quick-open = false; root.notif-open = false; root.calendar-open = false; root.show-desktop(); } }
             }
-            Rectangle {
-                height: 44px; width: 44px; border-radius: Theme.radius-control; background: transparent;
-                VectorIcon { x: 10px; y: 10px; kind: "terminal"; icon-size: 24px; icon-color: Theme.text; }
-                TouchArea { clicked => { root.launch-app("terminal"); } }
+            Rectangle { width: 1px; background: Theme.border; }
+            for app[idx] in root.favorites : Rectangle {
+                visible: idx < (root.width > 980px ? 6 : 4);
+                width: root.width > 980px ? 62px : 48px; height: 50px; border-radius: 12px; background: Theme.surface-raised.with-alpha(0.70);
+                VerticalLayout {
+                    alignment: center; spacing: 1px;
+                    HorizontalLayout { alignment: center; VectorIcon { kind: app.icon-kind; icon-size: 25px; icon-color: Theme.accent; } }
+                    if root.width > 980px : Text { text: app.name; color: Theme.text; font-size: 10px; horizontal-alignment: center; overflow: elide; }
+                }
+                TouchArea { enabled: app.is-available; clicked => { root.launch-app(app.id); } }
             }
+            Rectangle { horizontal-stretch: 1; }
+            if root.width > 1040px && root.last-launched != "" : Text { text: "Last launched: " + root.last-launched; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; overflow: elide; }
+            Rectangle { width: 1px; background: Theme.border; }
             Rectangle {
-                height: 44px; width: 44px; border-radius: Theme.radius-control; background: transparent;
-                VectorIcon { x: 10px; y: 10px; kind: "browser"; icon-size: 24px; icon-color: Theme.text; }
-                TouchArea { clicked => { root.launch-app("browser"); } }
-            }
-            Rectangle {
-                height: 44px; width: 44px; border-radius: Theme.radius-control; background: transparent;
-                VectorIcon { x: 10px; y: 10px; kind: "editor"; icon-size: 24px; icon-color: Theme.text; }
-                TouchArea { clicked => { root.launch-app("editor"); } }
-            }
-            Rectangle {
-                height: 44px; width: 44px; border-radius: Theme.radius-control; background: transparent;
-                VectorIcon { x: 10px; y: 10px; kind: "settings"; icon-size: 24px; icon-color: Theme.text; }
-                TouchArea { clicked => { root.launch-app("settings"); } }
-            }
-            Rectangle {
-                height: 44px; width: 44px; border-radius: Theme.radius-control; background: transparent;
-                VectorIcon { x: 10px; y: 10px; kind: "keyboard"; icon-size: 24px; icon-color: Theme.text; }
+                height: 50px; width: root.width > 830px ? 112px : 56px; border-radius: 12px; background: Theme.surface-raised;
+                HorizontalLayout {
+                    alignment: center; spacing: 6px;
+                    VerticalLayout { alignment: center; VectorIcon { kind: "keyboard"; icon-size: 24px; icon-color: Theme.text; } }
+                    if root.width > 830px : Text { text: "Keyboard"; color: Theme.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                }
                 TouchArea { clicked => { root.toggle-keyboard(); } }
             }
-
-            if root.layout-mode == "desktop" : Rectangle { horizontal-stretch: 1; }
-
-            // System Tray (Desktop mode)
-            if root.layout-mode == "desktop" : HorizontalLayout {
-                spacing: 4px;
-                Rectangle {
-                    height: 44px; width: 36px; border-radius: Theme.radius-control; background: transparent;
-                    VectorIcon { x: 6px; y: 12px; kind: "wifi"; icon-size: 20px; icon-color: root.hw-wifi-present && root.wifi-on ? Theme.accent : Theme.text-muted; }
-                    TouchArea { clicked => { root.quick-open = !root.quick-open; root.notif-open = false; root.menu-open = false; root.calendar-open = false; } }
+            Rectangle {
+                height: 50px; width: 92px; border-radius: 12px; background: Theme.surface-raised;
+                VerticalLayout {
+                    alignment: center; spacing: 0px;
+                    Text { text: root.clock-text; color: Theme.text; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
+                    Text { text: root.date-text; color: Theme.text-muted; font-size: 10px; horizontal-alignment: center; }
                 }
-                Rectangle {
-                    height: 44px; width: 36px; border-radius: Theme.radius-control; background: transparent;
-                    VectorIcon { x: 6px; y: 12px; kind: "bluetooth"; icon-size: 20px; icon-color: root.hw-bt-present && root.bt-on ? Theme.accent : Theme.text-muted; }
-                    TouchArea { clicked => { root.quick-open = !root.quick-open; root.notif-open = false; root.menu-open = false; root.calendar-open = false; } }
-                }
-                Rectangle {
-                    height: 44px; width: 36px; border-radius: Theme.radius-control; background: transparent;
-                    VectorIcon { x: 6px; y: 12px; kind: "volume"; icon-size: 20px; icon-color: root.hw-audio-present ? Theme.text : Theme.text-muted; }
-                    TouchArea { clicked => { root.quick-open = !root.quick-open; root.notif-open = false; root.menu-open = false; root.calendar-open = false; } }
-                }
-                Rectangle {
-                    height: 44px; width: 36px; border-radius: Theme.radius-control; background: transparent;
-                    VectorIcon { x: 6px; y: 12px; kind: "battery"; icon-size: 20px; icon-color: Theme.text-muted; }
-                    TouchArea { clicked => { root.quick-open = !root.quick-open; root.notif-open = false; root.menu-open = false; root.calendar-open = false; } }
-                }
-                Rectangle {
-                    height: 44px; width: 44px; border-radius: Theme.radius-control; background: transparent;
-                    VectorIcon { x: 12px; y: 12px; kind: "bell"; icon-size: 20px; icon-color: root.unread-count > 0 ? Theme.accent : Theme.text-muted; }
-                    TouchArea { clicked => { root.notif-open = !root.notif-open; root.quick-open = false; root.menu-open = false; root.calendar-open = false; } }
-                }
-                Rectangle {
-                    height: 44px; min-width: 72px; border-radius: Theme.radius-control; background: transparent;
+                TouchArea { clicked => { root.calendar-open = !root.calendar-open; root.menu-open = false; root.quick-open = false; root.notif-open = false; } }
+            }
+            Rectangle {
+                height: 50px; width: 56px; border-radius: 12px; background: root.quick-open ? Theme.accent : Theme.surface-raised;
+                VectorIcon { x: 16px; y: 13px; kind: "settings"; icon-size: 24px; icon-color: root.quick-open ? #ffffff : Theme.text; }
+                TouchArea { clicked => { root.quick-open = !root.quick-open; root.menu-open = false; root.notif-open = false; root.calendar-open = false; } }
+            }
+        }
+    }
+    if root.about-open : Rectangle {
+        width: parent.width; height: parent.height; background: #00000077;
+        TouchArea { clicked => { root.about-open = false; } }
+        Rectangle {
+            width: min(parent.width - 32px, 580px); height: min(parent.height - 32px, 474px);
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            background: Theme.surface; border-radius: 22px; border-width: 1px; border-color: Theme.border-strong;
+            VerticalLayout {
+                padding: 22px; spacing: 11px;
+                HorizontalLayout {
+                    spacing: 15px;
+                    Image { width: 84px; height: 84px; source: Theme.dark-mode ? @image-url("assets/cyberspaceos-01-drift-white.svg") : @image-url("assets/cyberspaceos-01-drift-black.svg"); image-fit: contain; }
                     VerticalLayout {
-                        alignment: center;
-                        Text { text: root.clock-text; color: Theme.text; font-size: 13px; font-weight: 600; horizontal-alignment: center; }
-                        Text { text: root.date-text; color: Theme.text-muted; font-size: 10px; horizontal-alignment: center; }
+                        alignment: center; spacing: 4px;
+                        Text { text: "CyberspaceOS"; color: Theme.text; font-size: 25px; font-weight: 700; }
+                        Text { text: "Phase 16 · Debian 13 Linux"; color: Theme.text-muted; font-size: 14px; }
+                        Text { text: "Touch-first workspace"; color: Theme.accent; font-size: 12px; font-weight: 600; }
                     }
-                    TouchArea { clicked => { root.calendar-open = !root.calendar-open; root.quick-open = false; root.notif-open = false; root.menu-open = false; } }
                 }
-                // Show Desktop edge button
-                Rectangle {
-                    height: 44px; width: 16px; border-radius: 3px; background: Theme.border;
-                    TouchArea { clicked => { root.show-desktop(); } }
+                Rectangle { height: 1px; background: Theme.border; }
+                Text { text: "Architecture: " + root.system-architecture; color: Theme.text; font-size: 14px; font-weight: 600; }
+                Text { text: "Kernel: " + root.system-kernel; color: Theme.text; font-size: 13px; overflow: elide; }
+                Text { text: "Runtime device: " + root.system-device; color: Theme.text; font-size: 13px; overflow: elide; }
+                Text { text: "Session: " + root.system-session; color: Theme.text; font-size: 13px; overflow: elide; }
+                Rectangle { height: 1px; background: Theme.border; }
+                Text { text: "Hardware features depend on verified drivers. Wi-Fi, Bluetooth, camera, LTE, GPS, GPU and secure touch lock are not yet certified on the tablet."; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle { height: 48px; horizontal-stretch: 1; border-radius: 12px; background: Theme.surface-raised;
+                        Text { text: "System overview"; color: Theme.text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.launch-app("system-overview"); root.about-open = false; } }
+                    }
+                    Rectangle { height: 48px; horizontal-stretch: 1; border-radius: 12px; background: Theme.surface-raised;
+                        Text { text: root.screenshot-available ? "Save screenshot" : "Screenshot N/A"; color: root.screenshot-available ? Theme.text : Theme.text-muted; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { enabled: root.screenshot-available; clicked => { root.screenshot-requested(); } }
+                    }
+                    Rectangle { height: 48px; width: 88px; border-radius: 12px; background: Theme.accent;
+                        Text { text: "Close"; color: #ffffff; font-size: 14px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.about-open = false; } }
+                    }
                 }
             }
         }
+    }
+
+    // Require a second explicit tap before losing this volatile RAM session.
+    if root.pending-power != "" : Rectangle {
+        width: parent.width; height: parent.height; background: #00000088;
+        TouchArea { clicked => { root.pending-power = ""; } }
+        Rectangle {
+            width: min(parent.width - 32px, 420px); height: 192px;
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            background: Theme.surface; border-radius: 22px;
+            VerticalLayout {
+                padding: 20px; spacing: 12px;
+                Text { text: root.pending-power == "reboot" ? "Restart CyberspaceOS?" : "Power off CyberspaceOS?"; color: Theme.text; font-size: 21px; }
+                Text { text: "Unsaved RAM-session changes will be lost."; color: Theme.text-muted; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Rectangle {
+                        height: 48px; border-radius: 12px; background: Theme.surface-raised;
+                        Text { text: "Cancel"; color: Theme.text; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.pending-power = ""; } }
+                    }
+                    Rectangle {
+                        height: 48px; border-radius: 12px; background: #a23e46;
+                        Text { text: "Confirm"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.power-requested(root.pending-power); root.pending-power = ""; } }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.studio-open : ScreenStudio {
+        width:parent.width;height:parent.height;
+        page <=> root.studio-page; immersive <=> root.studio-immersive;
+        wallpaper:root.personal-wallpaper;clock-style:root.personal-clock;widgets:root.personal-widgets;compact:root.personal-compact;motion:root.personal-motion;phase:root.personal-phase;
+        clock-text:root.clock-text;date-text:root.date-text;battery-text:root.battery-text;save-status:root.personal-status;
+        change(action)=>{root.personalize(action);}
+        close()=>{root.studio-open=false;root.studio-immersive=false;}
     }
 }

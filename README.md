@@ -1,4 +1,11 @@
-# CyberDeck OS
+> **CyberspaceOS — Phase 17 experimental source candidate:** Kinetic Glass personalization, separately verified ARM64 kernel and manually opted-in Waydroid integration for TB-X304L. [Integration and safety guide](docs/phase-reports/phase-17.md). Not an installable release. No physical acceptance, no GApps bundled, do not flash.
+
+# CyberspaceOS
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="crates/shell/ui/assets/cyberspaceos-01-drift-white-wordmark.svg">
+  <img alt="CyberspaceOS Drift" src="crates/shell/ui/assets/cyberspaceos-01-drift-black-wordmark.svg" width="310">
+</picture>
 
 Native minimal Debian 13 (`trixie`) Linux distribution built phase by phase following [CYBERDECK_PLAYBOOK.md](./CYBERDECK_PLAYBOOK.md).
 
@@ -7,7 +14,7 @@ Native minimal Debian 13 (`trixie`) Linux distribution built phase by phase foll
 - **Host workflow:** Windows 11 Home (Windows PowerShell 5.1) orchestrates repository checks, artifact verification, and future CI/remote Linux builds. WSL and Docker Desktop are not required.
 
 ## Current Phase
-Phase `00` — Repository, Host Doctor, Guardrails. See [STATE.json](./STATE.json) and [docs/phase-reports/phase-00.md](./docs/phase-reports/phase-00.md).
+Phase `17` — source integration candidate (BLOCKED pending combined ARM64 rootfs, matched RAM-only build and physical acceptance). See [STATE.json](./STATE.json) and [Phase17 guide](./docs/phase-reports/phase-17.md). Original Phase16 guide and p14b-b07 rollback remain separate.
 
 ## Windows Commands (Implemented in Phase 00)
 

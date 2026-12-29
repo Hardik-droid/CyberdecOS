@@ -4,6 +4,11 @@
 // Enter/Space activates focused target, R triggers IPC retry/refresh.
 // Zero endless animations or CPU-saturating effects.
 
+import "assets/fonts/inter-4.1/Inter-Light.ttf";
+import "assets/fonts/inter-4.1/Inter-Regular.ttf";
+import "assets/fonts/inter-4.1/Inter-Medium.ttf";
+import "assets/fonts/inter-4.1/Inter-SemiBold.ttf";
+import "assets/fonts/inter-4.1/Inter-Bold.ttf";
 import { Theme, AppEntryData, NetworkEntryData } from "theme.slint";
 import { StatusBar } from "status_bar.slint";
 import { AppTile } from "app_tile.slint";
@@ -21,7 +26,8 @@ import { ZorinDesktopShell, NotificationRowData } from "desktop_shell.slint";
 export { Theme, AppEntryData, NetworkEntryData, FileRowData, GameRowData, FirstBootWindow, ZorinDesktopShell, NotificationRowData }
 
 export component CyberDeckShell inherits Window {
-    title: "CyberDeck OS Shell";
+    default-font-family: "Inter";
+    title: "CyberspaceOS Shell";
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 1024px;
@@ -95,6 +101,7 @@ export component CyberDeckShell inherits Window {
     callback files-create-folder();
     callback files-rename-selected();
     callback files-copy-selected();
+    callback files-open-selected();
     callback files-delete-selected();
     callback files-open-terminal-here();
     callback net-refresh();
@@ -270,6 +277,7 @@ export component CyberDeckShell inherits Window {
                     create-folder => { root.files-create-folder(); }
                     rename-selected => { root.files-rename-selected(); }
                     copy-selected => { root.files-copy-selected(); }
+                    open-selected => { root.files-open-selected(); }
                     delete-selected => { root.files-delete-selected(); }
                     toggle-keyboard => { root.kb-visible = !root.kb-visible; }
                     open-terminal-here => { root.files-open-terminal-here(); }

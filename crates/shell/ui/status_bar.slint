@@ -71,8 +71,9 @@ export component StatusBar inherits Rectangle {
             spacing: Theme.space-md;
             alignment: start;
 
+            VerticalLayout { alignment: center; Image { width: 27px; height: 27px; image-fit: contain; source: Theme.dark-mode ? @image-url("assets/cyberspaceos-01-drift-white.svg") : @image-url("assets/cyberspaceos-01-drift-black.svg"); } }
             Text {
-                text: "CYBERDECK";
+                text: "CyberspaceOS";
                 color: Theme.text;
                 font-size: Theme.font-title;
                 font-weight: 700;
