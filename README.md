@@ -59,4 +59,4 @@ This repository does not flash, erase, unlock, or modify any tablet hardware dur
 
 ## Contributing
 
-This repository is public for development and technical review. Please start with a focused issue, preserve the [engineering and device safety rules](./AGENTS.md), and include reproducible test evidence. Do not include credentials, personal device identifiers, proprietary firmware or Google apps. Licensing of the original project code is pending owner selection; third-party components retain their upstream licenses.
+This repository is public for development and technical review. Please start with a focused issue, preserve the [engineering and device safety rules](./AGENTS.md), and include reproducible test evidence. Do not include credentials, personal device identifiers, proprietary firmware or Google apps. Original project-owned userspace and documentation are licensed under [GPL-3.0-only](./LICENSE), within the [license scope](./LICENSE_SCOPE.md). Third-party materials retain their own terms; see [third-party notices](./THIRD_PARTY_NOTICES.md).
