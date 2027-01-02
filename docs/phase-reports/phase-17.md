@@ -14,3 +14,35 @@ Manual-only build-phase17-experimental-rootfs workflow requires separate already
 Any subsequent matched RAM-only release must use exact new modules and rebuilt rootfs/hash, physical memory gate, truthful build provenance and previous safe rollback. The old Phase16 packaging script pins prior kernel provenance; do not use it for this experiment. Waydroid cannot be assumed viable on 2GB RAM-only hardware; if storage or memory gate fails, remain blocked. Google apps require legitimate compatible licensed image, Google compatibility/certification, actual signer identity, real Play Store sign-in/install and physical tests. No proprietary Google material provided, no attestation bypass, no credentials, no source archive boot.
 
 **Status:** x86 native UI verified separately; ARM64 kernel/modules verified separately; exact integrated five ARM binaries, combined rootfs, matched boot, physical tablet and GApps runtime NOT_TESTED. No GitHub publish verified. See [Windows patch publication guide](phase-17-publish-windows.md).
+
+
+## Subsequent Linux candidate and first-demo verification (2027-01-02T09:04:27Z)
+
+The original test branch at commit `885c6aea247a203547aba08ab3b3de625a0bbb17`
+successfully completed [RAM candidate CI run 52587215064](https://github.com/Hardik-droid/CyberdecOS/actions/runs/52587215064);
+the ARM64 job and artifact upload completed. Artifact `18172833858`
+(CyberspaceOS17-RAM-52587215064, 214499576 bytes) was reported by GitHub
+with SHA256 `0923e6d08269b94fb9d1816c62a42bf764b6eaa28c2d14afe6cbfd607b178b3f`.
+The run and artifact metadata were verified; no fresh device boot was performed.
+
+The new [first demo](../../demos/phase17-first-demo/README.md) is an isolated
+native GTK3/Cairo renderer and input prototype from the later Phase 17
+motion update, with an original code-drawn teal globe tile for Browser.
+It leaves the integrated Rust shell, Drift assets, kernel and existing boot
+files unchanged. No device-specific launchers, host
+companions, prebuilt executable, deployment tool or Android package/image
+was added.
+
+| Check | Environment / command | Result |
+|---|---|---|
+| Source integration guards on original test branch | Linux x86-64, `python -B -m unittest discover -s tests/vm -p test_phase17_source_integration.py -v` | exit 0, 5 tests passed |
+| Native demo layout and input | Linux x86-64 GCC 14.2.0 + GTK3/Cairo runtime, `bash run-tests` in demo directory | exit 0, 16 viewport/panel combinations and 184 simulated GDK sequence checks passed |
+| Native rendered desktop area | Same environment, `bash build` in demo directory | exit 0, 5 PNG previews generated |
+| Captured synthetic animation timeline | Same environment, `bash preview-video`, then ffprobe | exit 0, 585 frames at 800×1232 and 60 samples/second verified |
+
+The fixture harness records app launches; preview readings are illustrative.
+The animation sampling rate is not a measured display frame rate.
+Neither these checks nor the older CI artifact proves the new demo works
+on the physical tablet. No display-rate change, device boot, partition write
+or Android runtime acceptance is implied. Phase 17 remains BLOCKED on
+physical and combined-system acceptance.

@@ -6,11 +6,11 @@
     "17": {
       "title": "CyberspaceOS Phase17 Kinetic Glass source integration and opt-in Android compatibility experiment",
       "status": "BLOCKED",
-      "updated_at": "2026-12-29T14:40:00Z",
+      "updated_at": "2027-01-02T09:04:27Z",
       "blockers": [
         "All five latest ARM64 Rust binaries must be rebuilt from exact integrated source commit",
         "A complete combined ARM64 rootfs has not passed package and RAM-budget verification",
-        "A matched RAM-only boot image has not been built; no physical TB-X304L or Android/GApps runtime acceptance",
+        "Linux-only matched RAM candidate CI succeeded; no combined Android RAM build or physical TB-X304L or GApps runtime acceptance",
         "Authorized persistent external storage, graphics, memory headroom and Google licensing/certification require independent proof"
       ],
       "component_validation": {
@@ -32,7 +32,31 @@
         "optional_65hz_patch": "SOURCE_ONLY_SEPARATE_UNAPPLIED",
         "allow_flash": false,
         "emmc_writes_allowed": false,
-        "gapps_bundled": false
+        "gapps_bundled": false,
+        "linux_ram_candidate_ci": {
+          "status": "PASS",
+          "source_commit": "885c6aea247a203547aba08ab3b3de625a0bbb17",
+          "run_id": 52587215064,
+          "job_id": 162719092433,
+          "artifact_id": 18172833858,
+          "artifact_size_bytes": 214499576,
+          "artifact_sha256": "0923e6d08269b94fb9d1816c62a42bf764b6eaa28c2d14afe6cbfd607b178b3f",
+          "physical_acceptance": "NOT_TESTED"
+        },
+        "first_demo_native": {
+          "source_path": "demos/phase17-first-demo",
+          "environment": "Linux x86_64 GCC 14.2.0 GTK3/Cairo",
+          "layout_combinations_passed": 16,
+          "simulated_gdk_checks_passed": 184,
+          "png_previews_rendered": 5,
+          "animation_preview": {"width": 800, "height": 1232, "frames": 585, "sample_rate_fps": 60},
+          "physical_touch_and_performance": "NOT_TESTED",
+          "combined_os_boot": "NOT_TESTED",
+          "test": "bash run-tests && bash build && bash preview-video",
+          "test_exit_code": 0,
+          "result": "PASS",
+          "report_path": "docs/phase-reports/phase-17.md"
+        }
       },
       "rollback": "p14b-b07",
       "report_path": "docs/phase-reports/phase-17.md"

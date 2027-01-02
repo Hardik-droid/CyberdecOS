@@ -1,0 +1,4 @@
+set -eu
+libs=$(sed -n 's/^libs="\(.*\)"$/\1/p' build)
+gcc -Wall -Wextra -Werror -O2 demo.c $libs -o demo
+./demo | ffmpeg -y -loglevel error -f rawvideo -pix_fmt bgra -s 800x1232 -r 60 -i - -c:v libx264 -threads 3 -preset veryfast -crf 18 -pix_fmt yuv420p -movflags +faststart phase17-first-demo.mp4

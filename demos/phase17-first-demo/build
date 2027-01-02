@@ -1,0 +1,8 @@
+set -e
+libs="-l:libgtk-3.so.0 -l:libgdk-3.so.0 -l:libgobject-2.0.so.0 -l:libglib-2.0.so.0 -l:libcairo.so.2 -l:libgtk-layer-shell.so.0 -lm"
+gcc -Wall -Wextra -O2 desk.c $libs -o preview
+./preview --preview 800 1232 0
+./preview --preview 1280 752 0
+./preview --preview 800 1232 1
+./preview --preview 1280 752 2
+./preview --preview 1280 752 3

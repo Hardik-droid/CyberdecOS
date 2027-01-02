@@ -14,7 +14,21 @@ Native minimal Debian 13 (`trixie`) Linux distribution built phase by phase foll
 - **Host workflow:** Windows 11 Home (Windows PowerShell 5.1) orchestrates repository checks, artifact verification, and future CI/remote Linux builds. WSL and Docker Desktop are not required.
 
 ## Current Phase
-Phase `17` — source integration candidate (BLOCKED pending combined ARM64 rootfs, matched RAM-only build and physical acceptance). See [STATE.json](./STATE.json) and [Phase17 guide](./docs/phase-reports/phase-17.md). Original Phase16 guide and p14b-b07 rollback remain separate.
+Phase `17` — experimental development. The [Linux-only ARM64 RAM candidate build](https://github.com/Hardik-droid/CyberdecOS/actions/runs/52587215064) completed successfully on the original test branch. Physical acceptance and combined Android runtime validation remain blocked. See [STATE.json](./STATE.json) and the [Phase 17 guide](./docs/phase-reports/phase-17.md). The original Phase16 guide and p14b-b07 rollback remain separate.
+
+### First demo
+
+[Build and preview the native glass desktop-area demo](demos/phase17-first-demo/README.md).
+This source-only GTK3/Cairo prototype contains the gesture, motion, rendering
+and test code. Fresh Linux x86-64 checks passed 16 viewport/panel combinations
+and 184 simulated GDK event checks; the renderer produced five PNG previews
+and a synthetic motion video. This does not establish physical tablet performance or an installable OS.
+
+### Licensing
+
+Original project-owned userspace and documentation are GPL-3.0-only within
+the [license scope](LICENSE_SCOPE.md). See [LICENSE](LICENSE) and
+[third-party notices](THIRD_PARTY_NOTICES.md) for preserved upstream terms.
 
 ## Windows Commands (Implemented in Phase 00)
 
