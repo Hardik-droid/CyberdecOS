@@ -4,6 +4,14 @@ CyberspaceOS is an experimental, touch-first Linux workspace for low-resource ta
 
 > **Development preview, not an installable release.** Explore the [Phase 17 first demo](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-first-demo/demos/phase17-first-demo), a standalone native GTK3/Cairo UI preview. The separate integrated Rust/Slint source candidate remains on the [Phase 17 development branch](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-liquid-ram-test01). The matched experimental ARM64 RAM candidate [built successfully in CI](https://github.com/Hardik-droid/CyberdecOS/actions/runs/52587215064); final physical tablet UI acceptance and Android or Google apps runtime are not verified. Do not flash this source candidate.
 
+## Phase 17 preview gallery
+
+![CyberspaceOS landscape home, native GTK3/Cairo renderer preview](https://raw.githubusercontent.com/Hardik-droid/CyberdecOS/f7c80934715c029b09254f633eb54ee9bb82ae0b/docs/screenshots/phase17-first-demo/landscape-home.png)
+
+*Actual Linux desktop-area render (1280 × 752), with example system readings. This is a preview, not a photograph of a physical tablet or verified device telemetry.*
+
+[View all five verified renders: landscape and portrait Home, Applications, Control Center, and Calendar](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-first-demo/demos/phase17-first-demo#screenshot-gallery).
+
 ## Project status
 
 | Development line | Status |
