@@ -24,6 +24,22 @@ and test code. Fresh Linux x86-64 checks passed 16 viewport/panel combinations
 and 184 simulated GDK event checks; the renderer produced five PNG previews
 and a synthetic motion video. This does not establish physical tablet performance or an installable OS.
 
+#### Screenshot gallery
+
+![CyberspaceOS first demo, landscape Home preview](docs/screenshots/phase17-first-demo/landscape-home.png)
+
+Landscape Home, 1280 × 752. These are actual native Linux desktop-area
+preview renders. Time, date, battery and memory are illustrative fixture
+values, not readings from a physical tablet.
+
+[Portrait Home](docs/screenshots/phase17-first-demo/portrait-home.png) ·
+[Applications](docs/screenshots/phase17-first-demo/portrait-applications.png) ·
+[Control Center](docs/screenshots/phase17-first-demo/landscape-controls.png) ·
+[Calendar](docs/screenshots/phase17-first-demo/landscape-calendar.png)
+
+[View the complete screenshot gallery](demos/phase17-first-demo/README.md#screenshot-gallery).
+
+
 ### Licensing
 
 Original project-owned userspace and documentation are GPL-3.0-only within
