@@ -1,15 +1,28 @@
-# CyberDeck OS
+# CyberspaceOS (formerly CyberDeck OS)
 
-Native minimal Debian 13 (`trixie`) Linux distribution built phase by phase following [CYBERDECK_PLAYBOOK.md](./CYBERDECK_PLAYBOOK.md).
+CyberspaceOS is an experimental, touch-first Linux workspace for low-resource tablets, built on Debian 13 (Trixie). The native desktop uses Rust, Slint and Wayland. The goal is a lightweight, customizable Linux experience with optional Android application compatibility.
+
+> **Development preview, not an installable release.** The current Phase 17 source candidate is on the [Phase 17 first demo branch](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-liquid-ram-test01). Android runtime, Google apps, the integrated boot image and final tablet UI acceptance are not verified. Do not flash this source candidate.
+
+## Project status
+
+| Development line | Status |
+| --- | --- |
+| `main` (Phase 03) | Virtual x86_64 Debian build and QEMU serial boot verified; GUI and physical tablet not verified on this branch. |
+| [Phase 17](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-liquid-ram-test01) | Kinetic Glass desktop and Drift identity; native UI component tests, a separately verified ARM64 kernel, and opt-in Waydroid compatibility research. Combined ARM64 build and physical acceptance remain experimental. |
+
+Read the [Phase 17 integration and safety guide](https://github.com/Hardik-droid/CyberdecOS/blob/phase17-liquid-ram-test01/docs/phase-reports/phase-17.md) before attempting any build. The project does not bundle proprietary Google apps.
+
+## Targets
 
 - **Primary target:** `virtual-x86_64` — Debian `amd64`, generic Debian kernel, QEMU direct Linux boot.
 - **Secondary target:** `tablet-tbx304l` — Debian `arm64`, custom MSM8917 kernel and verified board DTB for Lenovo Tab 4 10 LTE (TB-X304L). Independent hardware port; **no tablet writes in Phases 00–09**.
 - **Host workflow:** Windows 11 Home (Windows PowerShell 5.1) orchestrates repository checks, artifact verification, and future CI/remote Linux builds. WSL and Docker Desktop are not required.
 
 ## Current Phase
-Phase `00` — Repository, Host Doctor, Guardrails. See [STATE.json](./STATE.json) and [docs/phase-reports/phase-00.md](./docs/phase-reports/phase-00.md).
+The default branch records Phase `03` (verified virtual Linux boot). The current development preview lives on the Phase 17 branch linked above. See [STATE.json](./STATE.json) and [Phase 03 report](./docs/phase-reports/phase-03.md) for the baseline, and the separate Phase 17 state for its development limitations.
 
-## Windows Commands (Implemented in Phase 00)
+## Safe Windows entry points
 
 ```powershell
 # Inspect host environment, tool availability, and disk space (exits 0 when optional tools are absent)
@@ -28,7 +41,7 @@ powershell -NoProfile -File .\cyberdeck.ps1 status
 powershell -NoProfile -File .\cyberdeck.ps1 help
 ```
 
-Unimplemented future commands (`build`, `verify`, `boot`, `vm`, `flash`, `release`, etc.) explicitly exit nonzero with a clear message.
+Refer to the playbook and branch-specific phase reports for implemented build and smoke-test commands. Never use unverified installation or flash commands.
 
 ## Key Files
 - [AGENTS.md](./AGENTS.md) — Permanent engineering, device safety, security, and architecture rules.
@@ -42,3 +55,8 @@ Unimplemented future commands (`build`, `verify`, `boot`, `vm`, `flash`, `releas
 
 ## Safety Boundary
 This repository does not flash, erase, unlock, or modify any tablet hardware during Phases 00–09. Never boot a VM image on the TB-X304L.
+
+
+## Contributing
+
+This repository is public for development and technical review. Please start with a focused issue, preserve the [engineering and device safety rules](./AGENTS.md), and include reproducible test evidence. Do not include credentials, personal device identifiers, proprietary firmware or Google apps. Licensing of the original project code is pending owner selection; third-party components retain their upstream licenses.
