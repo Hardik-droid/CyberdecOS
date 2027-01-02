@@ -2,7 +2,7 @@
 
 CyberspaceOS is an experimental, touch-first Linux workspace for low-resource tablets, built on Debian 13 (Trixie). The native desktop uses Rust, Slint and Wayland. The goal is a lightweight, customizable Linux experience with optional Android application compatibility.
 
-> **Development preview, not an installable release.** The current Phase 17 source candidate is on the [Phase 17 first demo branch](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-liquid-ram-test01). The matched experimental ARM64 RAM candidate [built successfully in CI](https://github.com/Hardik-droid/CyberdecOS/actions/runs/52587215064); final physical tablet UI acceptance and Android or Google apps runtime are not verified. Do not flash this source candidate.
+> **Development preview, not an installable release.** Explore the [Phase 17 first demo](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-first-demo/demos/phase17-first-demo), a standalone native GTK3/Cairo UI preview. The separate integrated Rust/Slint source candidate remains on the [Phase 17 development branch](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-liquid-ram-test01). The matched experimental ARM64 RAM candidate [built successfully in CI](https://github.com/Hardik-droid/CyberdecOS/actions/runs/52587215064); final physical tablet UI acceptance and Android or Google apps runtime are not verified. Do not flash this source candidate.
 
 ## Project status
 
@@ -10,6 +10,7 @@ CyberspaceOS is an experimental, touch-first Linux workspace for low-resource ta
 | --- | --- |
 | `main` (Phase 03) | Virtual x86_64 Debian build and QEMU serial boot verified; GUI and physical tablet not verified on this branch. |
 | [Phase 17](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-liquid-ram-test01) | Kinetic Glass desktop and Drift identity; native UI component tests, a separately verified ARM64 kernel, and opt-in Waydroid compatibility research. Matched ARM64 RAM candidate built successfully in CI; physical acceptance and Android runtime remain unverified. |
+| [Phase 17 first demo](https://github.com/Hardik-droid/CyberdecOS/tree/phase17-first-demo/demos/phase17-first-demo) | Standalone GTK3/Cairo native preview, 16 layout checks, 184 simulated input-event checks and five actual rendered views. Not integrated with the device desktop and not an installer. |
 
 Read the [Phase 17 integration and safety guide](https://github.com/Hardik-droid/CyberdecOS/blob/phase17-liquid-ram-test01/docs/phase-reports/phase-17.md) before attempting any build. The project does not bundle proprietary Google apps.
 
