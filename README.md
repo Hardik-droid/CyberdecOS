@@ -1,4 +1,4 @@
-# CyberspaceOS (formerly CyberDeck OS)
+# CyberspaceOS
 
 CyberspaceOS is an experimental, touch-first Linux workspace for low-resource tablets, built on Debian 13 (Trixie). The native desktop uses Rust, Slint and Wayland. The goal is a lightweight, customizable Linux experience with optional Android application compatibility.
 
